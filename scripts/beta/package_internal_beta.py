@@ -13,9 +13,9 @@ import zipfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = 'P20261116.1'
-VERSION = '0.1.0-beta.11'
-VERSION_CODE = 112
+REVISION = 'P20261202.3'
+VERSION = '0.1.0-beta.22'
+VERSION_CODE = 124
 ARM_ABIS = ['arm64-v8a', 'armeabi-v7a']
 APPLICATION_ID = 'app.mihon.tachiyomiat.dev'
 DEBUG_COMPONENTS = (
@@ -128,14 +128,16 @@ def validate_compiled_build(badging, manifest, application_id):
             'profileable_by_shell': False, 'compiled_identity_verified': True}
 
 
-def verify_universal_architectures(archive):
+def verify_universal_architectures(archive, expected_abis=ARM_ABIS):
     names = archive.namelist()
     if len(names) != len(set(names)):
-        raise ValueError('Duplicate entries in universal APK')
+        raise ValueError('Duplicate entries in APK')
     libraries = {abi: {name.split('/')[-1] for name in names if name.startswith(f'lib/{abi}/')}
-                 for abi in ARM_ABIS}
+                 for abi in expected_abis}
     all_abis = {name.split('/')[1] for name in names if name.startswith('lib/') and name.endswith('.so')}
-    if all_abis != set(ARM_ABIS):
+    if all_abis != set(expected_abis):
+        if len(expected_abis) == 1:
+            raise ValueError(f'Split APK must contain only {expected_abis[0]} native libraries')
         raise ValueError('Universal phone APK must contain exactly ARM32 and ARM64 native libraries')
     required = {'libimagedecoder.so', 'libarchive-jni.so', 'libsqliteJni.so',
                 'libmlkit_google_ocr_pipeline.so', 'libtranslate_jni.so', 'liblanguage_id_l2c_jni.so',
@@ -211,7 +213,31 @@ def validate_update_identity(application_id, signer, previous):
     return {'status': 'SAME_ID_AND_SIGNER', 'previous_version': previous.get('version')}
 
 
-def package(apks, output, comparison, apksigner, previous_manifest=None):
+def select_apks(elements, prefer_arm_splits):
+    universal = [entry for entry in elements if not entry.get('filters')]
+    if len(universal) != 1:
+        raise ValueError('Expected exactly one universal APK in tested output metadata')
+    selected = {'universal': universal[0]}
+    if not prefer_arm_splits:
+        return selected
+    for entry in elements:
+        filters = entry.get('filters') or []
+        if not filters:
+            continue
+        if len(filters) != 1 or filters[0].get('filterType') != 'ABI':
+            raise ValueError('Unexpected APK filter in ARM split build')
+        abi = filters[0].get('value')
+        if abi not in ARM_ABIS or abi in selected:
+            raise ValueError('Unexpected or duplicate ABI in ARM split build')
+        selected[abi] = entry
+    if any(abi not in selected for abi in ARM_ABIS):
+        raise ValueError('Expected both ARM splits and the universal APK')
+    if len({entry['outputFile'] for entry in selected.values()}) != len(selected):
+        raise ValueError('APK variants must use different files')
+    return selected
+
+
+def package(apks, output, comparison, apksigner, previous_manifest=None, prefer_arm_splits=False):
     if output.exists():
         raise ValueError('Choose a new beta output directory; existing files are never replaced')
     evidence = json.loads(comparison.read_text())
@@ -230,12 +256,10 @@ def package(apks, output, comparison, apksigner, previous_manifest=None):
         previous = json.loads(previous_manifest.read_text())
         if not isinstance(previous, dict):
             raise ValueError('Previous manifest must be an object')
-    selected = []
+    selected = {}
     signer_hash = None
-    entries = [e for e in metadata['elements'] if not e.get('filters')]
-    if len(entries) != 1:
-        raise ValueError('Expected exactly one universal APK in tested output metadata')
-    for entry in entries:
+    entries = select_apks(metadata['elements'], prefer_arm_splits)
+    for variant, entry in entries.items():
         if entry['versionCode'] != VERSION_CODE or entry['versionName'] != VERSION:
             raise ValueError('Stale beta APK version metadata')
         name = entry['outputFile']
@@ -253,23 +277,23 @@ def package(apks, output, comparison, apksigner, previous_manifest=None):
         with zipfile.ZipFile(apk) as archive:
             if not any(REVISION.encode() in archive.read(n) for n in archive.namelist() if n.endswith('.dex')):
                 raise ValueError('Beta revision missing from APK')
-            verify_universal_architectures(archive)
+            verify_universal_architectures(archive, ARM_ABIS if variant == "universal" else [variant])
             production_classes = verify_production_classes(archive)
         branding = verify_branding(apk, apksigner, metadata['applicationId'])
-        selected.append(apk)
+        selected[variant] = apk
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix='.polaris-beta-', dir=output.parent))
     try:
-        artifacts = []
-        for apk in selected:
-            name = f'Polaris-{VERSION}-universal.apk'
+        descriptors = {}
+        for variant, apk in selected.items():
+            name = f'Polaris-{VERSION}-{variant}.apk'
             shutil.copy2(apk, temporary / name)
-            digest = sha256(apk)
-            # Older Polaris updaters select an exact ABI descriptor. Both entries deliberately
-            # refer to the SAME asset; users download and install one APK, never two copies.
-            artifacts.extend({'abi': abi, 'file': name, 'bytes': apk.stat().st_size, 'sha256': digest}
-                             for abi in ARM_ABIS)
-        shutil.copy2(ROOT / 'docs/COMECE_AQUI_BETA11.md', temporary / 'COMECE_AQUI.md')
+            descriptors[variant] = {'file': name, 'bytes': apk.stat().st_size, 'sha256': sha256(apk)}
+        artifacts = [
+            {'abi': abi, **descriptors[abi if prefer_arm_splits else 'universal']}
+            for abi in ARM_ABIS
+        ]
+        shutil.copy2(ROOT / 'docs/CORRECOES_TESTE_GALAXY.md', temporary / 'COMECE_AQUI.md')
         shutil.copy2(ROOT / 'docs/EXTENSOES_BETA11.md', temporary / 'ISOLAMENTO_DE_EXTENSOES.md')
         shutil.copytree(ROOT / 'integration/internal-beta/language-fixtures', temporary / 'testes/idiomas')
         shutil.copytree(ROOT / 'integration/document-reader/fixtures', temporary / 'testes/documentos')
@@ -280,13 +304,16 @@ def package(apks, output, comparison, apksigner, previous_manifest=None):
                     'artifacts': artifacts, 'unit_comparison': evidence,
                     'display_name': 'Polaris', 'branding_verified': True,
                     'physical_device_acceptance': 'PENDING', 'cjk_ocr_quality': 'PENDING',
-                    'distribution': 'universal-arm', 'apk_files': 1,
+                    'distribution': 'split-arm' if prefer_arm_splits else 'universal-arm',
+                    'apk_files': len(descriptors),
                     'update_compatibility': compatibility}
+        if prefer_arm_splits:
+            manifest['universal_fallback'] = descriptors['universal']
         manifest['build_safety'] = branding['build_safety']
         manifest['production_classes'] = production_classes
         (temporary / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         (temporary / 'SHA256SUMS.txt').write_text(''.join(
-            f"{a['sha256']}  {a['file']}\n" for a in {a['file']: a for a in artifacts}.values()), encoding='utf-8')
+            f"{a['sha256']}  {a['file']}\n" for a in descriptors.values()), encoding='utf-8')
         temporary.rename(output)
     finally:
         if temporary.exists():
@@ -302,6 +329,8 @@ def main():
     parser.add_argument('--apksigner', type=Path)
     parser.add_argument('--previous-manifest', type=Path, required=True,
                         help='Require the same application ID and signing certificate as this prior release')
+    parser.add_argument('--prefer-arm-splits', action='store_true',
+                        help='Select per-ABI downloads and keep the universal APK as a fallback')
     args = parser.parse_args()
     signer = args.apksigner
     if signer is None:
@@ -313,8 +342,8 @@ def main():
         if not candidates:
             parser.error('Android build-tools apksigner is missing')
         signer = sorted(candidates, key=lambda p: tuple(int(x) for x in re.findall(r'\d+', p.parent.name)))[-1]
-    result = package(args.apks, args.output, args.comparison, signer, args.previous_manifest)
-    print(f"INTERNAL_BETA_CANDIDATE_EXPORTED: {args.output} (one universal ARM32/ARM64 APK)")
+    result = package(args.apks, args.output, args.comparison, signer, args.previous_manifest, args.prefer_arm_splits)
+    print(f"INTERNAL_BETA_CANDIDATE_EXPORTED: {args.output} ({result['apk_files']} APKs)")
 
 
 if __name__ == '__main__':
