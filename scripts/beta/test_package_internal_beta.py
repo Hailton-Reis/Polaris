@@ -1,7 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
-from package_internal_beta import package, signer_digest, validate_branding, verify_universal_architectures, validate_update_identity
+from package_internal_beta import package, select_apks, signer_digest, validate_branding, verify_universal_architectures, validate_update_identity
 import zipfile
 import hashlib
 import struct
@@ -14,7 +14,7 @@ class UniversalPackagingTests(unittest.TestCase):
                 'libmlkit_google_ocr_pipeline.so', 'libtranslate_jni.so', 'liblanguage_id_l2c_jni.so',
                 'libonnxruntime.so', 'libonnxruntime4j_jni.so', 'libopencv_java4.so']
 
-    def check(self, abis, missing=None):
+    def check(self, abis, missing=None, expected=None):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'universal.apk'
             with zipfile.ZipFile(path, 'w') as archive:
@@ -24,7 +24,7 @@ class UniversalPackagingTests(unittest.TestCase):
                         if (abi, name) != missing:
                             archive.writestr(f'lib/{abi}/{name}', b'fixture')
             with zipfile.ZipFile(path) as archive:
-                return verify_universal_architectures(archive)
+                return verify_universal_architectures(archive) if expected is None else verify_universal_architectures(archive, expected)
 
     def test_both_arm_architectures_share_one_asset_tree(self):
         self.assertEqual({'arm64-v8a', 'armeabi-v7a'}, set(self.check(['arm64-v8a', 'armeabi-v7a'])))
@@ -38,6 +38,32 @@ class UniversalPackagingTests(unittest.TestCase):
         for library in ('libonnxruntime.so', 'liblanguage_id_l2c_jni.so'):
             with self.subTest(library=library), self.assertRaisesRegex(ValueError, 'Missing required'):
                 self.check(['arm64-v8a', 'armeabi-v7a'], ('armeabi-v7a', library))
+
+    def test_split_rejects_extra_native_architectures(self):
+        self.assertEqual({'arm64-v8a'}, set(self.check(['arm64-v8a'], expected=['arm64-v8a'])))
+        with self.assertRaisesRegex(ValueError, 'only arm64-v8a'):
+            self.check(['arm64-v8a', 'armeabi-v7a'], expected=['arm64-v8a'])
+
+
+class SplitSelectionTests(unittest.TestCase):
+    universal = {'filters': [], 'outputFile': 'universal.apk'}
+    arm32 = {'filters': [{'filterType': 'ABI', 'value': 'armeabi-v7a'}], 'outputFile': 'arm32.apk'}
+    arm64 = {'filters': [{'filterType': 'ABI', 'value': 'arm64-v8a'}], 'outputFile': 'arm64.apk'}
+
+    def test_split_mode_includes_universal_fallback_and_both_device_variants(self):
+        entries = [self.arm64, self.universal, self.arm32]
+        self.assertEqual({'universal', 'arm64-v8a', 'armeabi-v7a'}, set(select_apks(entries, True)))
+        self.assertEqual({'universal': self.universal}, select_apks(entries, False))
+
+    def test_split_mode_rejects_missing_duplicate_or_aliased_variant(self):
+        for entries in [
+            [self.universal, self.arm32],
+            [self.universal, self.arm32, self.arm64, self.arm64],
+            [self.universal, self.arm32, {**self.arm64, 'outputFile': self.arm32['outputFile']}],
+        ]:
+            with self.assertRaises(ValueError):
+                select_apks(entries, True)
+
 
 class BetaPackagingTests(unittest.TestCase):
     def test_sdk_36_and_37_certificate_formats_are_accepted(self):

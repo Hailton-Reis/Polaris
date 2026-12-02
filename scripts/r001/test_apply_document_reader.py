@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -69,7 +70,11 @@ class DocumentOverlayTests(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.root), 'diff', '--check'], check=True)
         self.assertFalse((self.root / 'data/src/main/sqldelight/tachiyomi/migrations/15.sqm').exists())
         about = self.root / 'app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt'
-        self.assertIn('P20261124.2', about.read_text())
+        packaging = runpy.run_path(str(PROJECT / 'scripts/beta/package_internal_beta.py'))
+        self.assertIn(f'POLARIS_READER_REVISION = "{packaging["REVISION"]}"', about.read_text())
+        gradle = (self.root / 'app/build.gradle.kts').read_text()
+        self.assertIn(f'versionName = "{packaging["VERSION"]}"', gradle)
+        self.assertIn(f'versionCode = {packaging["VERSION_CODE"]}', gradle)
         self.verify_sandbox_removed()
         self.verify_generated_icons()
         self.assertTrue((self.root / 'app/src/main/java/eu/kanade/tachiyomi/source/selection/UnifiedWorkSearch.kt').exists())
