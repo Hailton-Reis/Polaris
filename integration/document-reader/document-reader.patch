@@ -21,7 +21,7 @@ index 79aff85..c2e70c6 100644
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698..3d94179 100644
+index 63e2698..3126f16 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,6 +3,7 @@ import mihon.gradle.getBuildTime
@@ -63,8 +63,8 @@ index 63e2698..3d94179 100644
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 122
-+        versionName = "0.1.0-beta.20"
++        versionCode = 123
++        versionName = "0.1.0-beta.21"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -5675,7 +5675,7 @@ index 44de96e..8d57fc2 100644
                      selectingDisplayMode = false
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/components/ExtensionRiskNotice.kt b/app/src/main/java/eu/kanade/presentation/browse/components/ExtensionRiskNotice.kt
 new file mode 100644
-index 0000000..8d2aae3
+index 0000000..efe2682
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/browse/components/ExtensionRiskNotice.kt
 @@ -0,0 +1,122 @@
@@ -5704,7 +5704,7 @@ index 0000000..8d2aae3
 +
 +/** One acknowledgement shared by manual installs, updates, batches and novel plugins. */
 +@Composable
-+fun rememberExtensionRiskNotice(): (() -> Unit) -> Unit {
++fun rememberExtensionRiskNotice(reviewPausedExtensionsOnEntry: Boolean = true): (() -> Unit) -> Unit {
 +    val context = LocalContext.current
 +    val preferences = remember { Injekt.get<SourcePreferences>() }
 +    val risk =
@@ -5722,7 +5722,7 @@ index 0000000..8d2aae3
 +
 +    // An old experimental selection is never silently switched to the shared app process.
 +    LaunchedEffect(Unit) {
-+        if (preferences.isolatedExtensions.get().isNotEmpty()) {
++        if (reviewPausedExtensionsOnEntry && preferences.isolatedExtensions.get().isNotEmpty()) {
 +            if (risk.isAcknowledged) resumeReviewedExtensions()
 +            else if (pending == null) pending = {}
 +        }
@@ -7775,10 +7775,24 @@ index 8bcfcbe..d575038 100644
      }
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt b/app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt
-index a7b7f3e..3508ded 100644
+index a7b7f3e..f2fe542 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt
-@@ -36,14 +36,11 @@ fun MoreScreen(
+@@ -18,6 +18,7 @@ import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
+ import eu.kanade.tachiyomi.R
+ import eu.kanade.tachiyomi.ui.more.DownloadQueueState
+ import tachiyomi.i18n.MR
++import tachiyomi.i18n.at.ATMR
+ import tachiyomi.presentation.core.components.ScrollbarLazyColumn
+ import tachiyomi.presentation.core.components.material.Scaffold
+ import tachiyomi.presentation.core.i18n.pluralStringResource
+@@ -32,18 +33,16 @@ fun MoreScreen(
+     onIncognitoModeChange: (Boolean) -> Unit,
+     onClickDownloadQueue: () -> Unit,
+     onClickCategories: () -> Unit,
+-    onClickStats: () -> Unit,
++    onClickJourney: () -> Unit,
++    onClickReadingStats: () -> Unit,
      onClickDataAndStorage: () -> Unit,
      onClickSettings: () -> Unit,
      onClickAbout: () -> Unit,
@@ -7795,7 +7809,7 @@ index a7b7f3e..3508ded 100644
              item {
                  SwitchPreferenceWidget(
                      title = stringResource(MR.strings.label_downloaded_only),
-@@ -63,33 +60,36 @@ fun MoreScreen(
+@@ -63,33 +62,36 @@ fun MoreScreen(
                  )
              }
  
@@ -7829,14 +7843,6 @@ index a7b7f3e..3508ded 100644
                                      )
                                  }"
 +                                }
-+                            }
-+                            is DownloadQueueState.Downloading -> {
-+                                val pending = downloadQueueState.pending
-+                                pluralStringResource(
-+                                    MR.plurals.download_queue_summary,
-+                                    count = pending,
-+                                    pending,
-+                                )
                              }
 -                        }
 -                        is DownloadQueueState.Downloading -> {
@@ -7844,20 +7850,38 @@ index a7b7f3e..3508ded 100644
 -                            pluralStringResource(MR.plurals.download_queue_summary, count = pending, pending)
 -                        }
 -                    },
++                            is DownloadQueueState.Downloading -> {
++                                val pending = downloadQueueState.pending
++                                pluralStringResource(
++                                    MR.plurals.download_queue_summary,
++                                    count = pending,
++                                    pending,
++                                )
++                            }
 +                        },
                      icon = Icons.Outlined.GetApp,
                      onPreferenceClick = onClickDownloadQueue,
                  )
-@@ -103,7 +103,7 @@ fun MoreScreen(
+@@ -103,9 +105,16 @@ fun MoreScreen(
              }
              item {
                  TextPreferenceWidget(
 -                    title = "Perfil Yomotsu",
 +                    title = stringResource(tachiyomi.i18n.at.ATMR.strings.polaris_journey),
++                    icon = Icons.Outlined.QueryStats,
++                    onPreferenceClick = onClickJourney,
++                )
++            }
++            item {
++                TextPreferenceWidget(
++                    title = stringResource(ATMR.strings.polaris_reading_stats),
                      icon = Icons.Outlined.QueryStats,
-                     onPreferenceClick = onClickStats,
+-                    onPreferenceClick = onClickStats,
++                    onPreferenceClick = onClickReadingStats,
                  )
-@@ -115,8 +115,13 @@ fun MoreScreen(
+             }
+             item {
+@@ -115,8 +124,13 @@ fun MoreScreen(
                      onPreferenceClick = onClickDataAndStorage,
                  )
              }
@@ -10297,7 +10321,7 @@ index a198c3f..9a3e84f 100644
                      preference = translationPreferences.translationEngineTemperature(),
                      title = stringResource(ATMR.strings.pref_engine_temperature),
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index 7f411fd..1f78f18 100644
+index 7f411fd..fa1766b 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -10362,7 +10386,7 @@ index 7f411fd..1f78f18 100644
  
      // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
 -    private const val POLARIS_READER_REVISION = "P20261031.2"
-+    private const val POLARIS_READER_REVISION = "P20261202.1"
++    private const val POLARIS_READER_REVISION = "P20261202.2"
  
      @Composable
      override fun Content() {
@@ -10745,10 +10769,10 @@ index 0000000..ea07c89
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt
 new file mode 100644
-index 0000000..31a7003
+index 0000000..b622e75
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt
-@@ -0,0 +1,527 @@
+@@ -0,0 +1,541 @@
 +package eu.kanade.presentation.more.settings.screen.browse.preparation
 +
 +import androidx.activity.compose.BackHandler
@@ -11242,6 +11266,20 @@ index 0000000..31a7003
 +                                )
 +                            }
 +                        }
++                        items(plan.repositoryChoices.entries.toList(), key = { "repo:${it.key}" }) { (pkg, options) ->
++                            Column(Modifier.padding(vertical = 4.dp)) {
++                                Text(options.first().name, style = MaterialTheme.typography.titleSmall)
++                                options.forEach { option ->
++                                    val identity = RepositoryIdentity.of(option.store)
++                                    PreparationCheck(
++                                        "${option.store.name} · ${option.store.indexUrl}",
++                                        state.preferredRepositories[pkg] == identity,
++                                        enabled = !state.busy,
++                                        onChange = { if (it) model.preferRepository(pkg, identity) },
++                                    )
++                                }
++                            }
++                        }
 +                        if (state.selection != PreparationSelection.MANUAL) {
 +                            items(plan.extensions, key = { it.pkgName }) { extension ->
 +                                Text(extension.name)
@@ -11278,10 +11316,10 @@ index 0000000..31a7003
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationViewModel.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationViewModel.kt
 new file mode 100644
-index 0000000..82307f3
+index 0000000..442e826
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationViewModel.kt
-@@ -0,0 +1,306 @@
+@@ -0,0 +1,322 @@
 +package eu.kanade.presentation.more.settings.screen.browse.preparation
 +
 +import androidx.lifecycle.ViewModel
@@ -11295,6 +11333,9 @@ index 0000000..82307f3
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CoroutineDispatcher
 +import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.coroutineScope
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.TimeoutCancellationException
 +import kotlinx.coroutines.currentCoroutineContext
@@ -11337,6 +11378,7 @@ index 0000000..82307f3
 +    val languages: Set<String> = setOf("pt-BR", "pt", "en"),
 +    val manualPackages: Set<String> = emptySet(),
 +    val includeNsfw: Boolean = false,
++    val preferredRepositories: Map<String, RepositoryIdentity> = emptyMap(),
 +) {
 +    val plan
 +        get() =
@@ -11350,6 +11392,7 @@ index 0000000..82307f3
 +                librarySources,
 +                manualPackages,
 +                includeNsfw,
++                preferredRepositories,
 +            )
 +}
 +
@@ -11503,6 +11546,10 @@ index 0000000..82307f3
 +        }
 +    }
 +
++    fun preferRepository(packageName: String, identity: RepositoryIdentity) {
++        state.update { it.copy(preferredRepositories = it.preferredRepositories + (packageName to identity)) }
++    }
++
 +    fun loadCatalog() =
 +        operate(PreparationError.CATALOG) {
 +            val snapshot = state.value
@@ -11512,23 +11559,30 @@ index 0000000..82307f3
 +                    RepositoryIdentity.of(it) in snapshot.selectedRepositories
 +                }
 +            check(selected.size == snapshot.selectedRepositories.size)
-+            val all = mutableListOf<Extension.Available>()
-+            val failures = mutableListOf<String>()
-+            for (store in selected) {
-+                try {
-+                    all +=
-+                        withTimeout(45_000) { service.getExtensions(store).getOrThrow() }
-+                            .filter {
-+                                RepositoryIdentity.of(it.store) == RepositoryIdentity.of(store)
-+                            }
-+                } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
-+                    failures += store.name
-+                } catch (error: CancellationException) {
-+                    throw error
-+                } catch (_: Exception) {
-+                    failures += store.name
-+                }
++            val results = coroutineScope {
++                val requests = kotlinx.coroutines.sync.Semaphore(3)
++                selected.map { store ->
++                    async {
++                        requests.acquire()
++                        try {
++                            withTimeout(45_000) { service.getExtensions(store).getOrThrow() }
++                                .filter {
++                                    RepositoryIdentity.of(it.store) == RepositoryIdentity.of(store)
++                                }
++                        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
++                            null
++                        } catch (error: CancellationException) {
++                            throw error
++                        } catch (_: Exception) {
++                            null
++                        } finally {
++                            requests.release()
++                        }
++                    }
++                }.awaitAll()
 +            }
++            val all = results.filterNotNull().flatten()
++            val failures = selected.filterIndexed { index, _ -> results[index] == null }.map { it.name }
 +            val library = favorites.await().map { it.source }.toSet()
 +            state.update {
 +                it.copy(
@@ -12696,10 +12750,18 @@ index d8c786f..9d1812e 100644
                  },
              )
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/App.kt b/app/src/main/java/eu/kanade/tachiyomi/App.kt
-index 6707d1a..f9862d3 100644
+index 6707d1a..dc6569e 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/App.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/App.kt
-@@ -40,13 +40,17 @@ import eu.kanade.tachiyomi.di.PreferenceModule
+@@ -20,7 +20,6 @@ import coil3.memory.MemoryCache
+ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+ import coil3.request.allowRgb565
+ import coil3.request.crossfade
+-import coil3.util.DebugLogger
+ import dev.mihon.injekt.patchInjekt
+ import eu.kanade.domain.DomainModule
+ import eu.kanade.domain.base.BasePreferences
+@@ -40,13 +39,17 @@ import eu.kanade.tachiyomi.di.PreferenceModule
  import eu.kanade.tachiyomi.network.NetworkHelper
  import eu.kanade.tachiyomi.network.NetworkPreferences
  import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegate
@@ -12717,7 +12779,7 @@ index 6707d1a..f9862d3 100644
  import kotlinx.coroutines.flow.launchIn
  import kotlinx.coroutines.flow.onEach
  import logcat.AndroidLogcatLogger
-@@ -66,7 +70,6 @@ import tachiyomi.presentation.widget.WidgetManager
+@@ -66,7 +69,6 @@ import tachiyomi.presentation.widget.WidgetManager
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
  import uy.kohesive.injekt.injectLazy
@@ -12725,7 +12787,7 @@ index 6707d1a..f9862d3 100644
  
  class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factory {
  
-@@ -76,6 +79,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -76,6 +78,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
  
      private val disableIncognitoReceiver = DisableIncognitoReceiver()
  
@@ -12738,7 +12800,7 @@ index 6707d1a..f9862d3 100644
      @SuppressLint("LaunchActivityFromNotification")
      override fun onCreate() {
          super<Application>.onCreate()
-@@ -84,7 +93,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -84,7 +92,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
          patchInjekt()
          TelemetryConfig.init(applicationContext)
  
@@ -12748,7 +12810,7 @@ index 6707d1a..f9862d3 100644
  
          // TLS 1.3 support for Android < 10
          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-@@ -107,26 +117,52 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -107,26 +116,52 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
  
          val scope = ProcessLifecycleOwner.get().lifecycleScope
  
@@ -12812,7 +12874,7 @@ index 6707d1a..f9862d3 100644
                          setContentIntent(pendingIntent)
                      }
                  } else {
-@@ -150,7 +186,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -150,7 +185,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
              if (!preference.isSet()) preference.set(GLUtil.DEVICE_TEXTURE_LIMIT)
          }
  
@@ -12822,7 +12884,7 @@ index 6707d1a..f9862d3 100644
              .onEach { ImageUtil.hardwareBitmapThreshold = it }
              .launchIn(scope)
  
-@@ -160,11 +197,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -160,11 +196,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
          WidgetManager(Injekt.get(), Injekt.get()).apply { init(scope) }
  
          if (!LogcatLogger.isInstalled) {
@@ -12840,7 +12902,7 @@ index 6707d1a..f9862d3 100644
              LogcatLogger.install()
              LogcatLogger.loggers += AndroidLogcatLogger(minLogPriority)
          }
-@@ -188,59 +226,66 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -188,59 +225,65 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
      }
  
      override fun newImageLoader(context: Context): ImageLoader {
@@ -12893,7 +12955,6 @@ index 6707d1a..f9862d3 100644
 -            if (networkPreferences.verboseLogging.get()) logger(DebugLogger())
 +                crossfade((300 * this@App.animatorDurationScale).toInt())
 +                allowRgb565(DeviceUtil.isLowRamDevice(this@App))
-+                if (networkPreferences.verboseLogging.get()) logger(DebugLogger())
  
 -            // Coil spawns a new thread for every image load by default
 -            fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(8))
@@ -13301,7 +13362,7 @@ index 2f7ed91..0c80060 100644
              logcat(LogPriority.ERROR, e)
              if (!isAutoBackup) notifier.showBackupError(e.message)
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt b/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
-index 98036c0..f63c430 100644
+index 98036c0..1902d50 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
 @@ -4,7 +4,9 @@ import android.content.Context
@@ -13315,11 +13376,12 @@ index 98036c0..f63c430 100644
  import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
  import eu.kanade.tachiyomi.data.backup.create.creators.ExtensionStoresBackupCreator
  import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
-@@ -17,114 +19,267 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
+@@ -17,114 +19,269 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
  import eu.kanade.tachiyomi.data.backup.models.BackupPreference
  import eu.kanade.tachiyomi.data.backup.models.BackupSource
  import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 +import eu.kanade.tachiyomi.data.sync.LibrarySyncSnapshot
++import eu.kanade.tachiyomi.data.sync.SyncSourceRestorer
 +import java.io.IOException
 +import kotlin.time.Clock
 +import kotlinx.coroutines.CancellationException
@@ -13407,7 +13469,7 @@ index 98036c0..f63c430 100644
 +        withContext(Dispatchers.IO) {
 +            backupMutex.withLock {
 +                val options = BackupOptions(tracking = false)
-+                val sources = Injekt.get<SourceManager>().getOnlineSources()
++                val sources = Injekt.get<SourceManager>().getOnlineSources().sortedBy { it.id }
 +                LibrarySyncSnapshot.fromBackup(
 +                    Backup(
 +                        backupManga = backupLibraryEntries(options, portable = false),
@@ -13416,6 +13478,7 @@ index 98036c0..f63c430 100644
 +                ).copy(
 +                    installedSources = sources.map { it.id }.toSet(),
 +                    sourceNames = sources.associate { it.id to "${it.name} (${it.lang})" },
++                    sourceInventory = SyncSourceRestorer().inventory(),
 +                )
              }
 +        }
@@ -13653,7 +13716,7 @@ index 98036c0..f63c430 100644
          }
      }
  
-@@ -134,10 +289,15 @@ class BackupCreator(
+@@ -134,10 +291,15 @@ class BackupCreator(
          return categoriesBackupCreator()
      }
  
@@ -13671,7 +13734,7 @@ index 98036c0..f63c430 100644
      }
  
      private fun backupSources(mangas: List<BackupManga>): List<BackupSource> {
-@@ -147,7 +307,9 @@ class BackupCreator(
+@@ -147,7 +309,9 @@ class BackupCreator(
      private fun backupAppPreferences(options: BackupOptions): List<BackupPreference> {
          if (!options.appSettings) return emptyList()
  
@@ -13682,7 +13745,7 @@ index 98036c0..f63c430 100644
      }
  
      private suspend fun backupExtensionStores(options: BackupOptions): List<BackupExtensionStore> {
-@@ -159,16 +321,17 @@ class BackupCreator(
+@@ -159,16 +323,17 @@ class BackupCreator(
      private fun backupSourcePreferences(options: BackupOptions): List<BackupSourcePreferences> {
          if (!options.sourceSettings) return emptyList()
  
@@ -17408,14 +17471,15 @@ index de59138..a949e38 100644
      }
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt b/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt
-index 8255de7..a13a0f7 100644
+index 8255de7..32d55e9 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt
-@@ -22,19 +22,30 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
+@@ -22,19 +22,32 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
  import eu.kanade.tachiyomi.data.notification.Notifications
  import eu.kanade.tachiyomi.source.model.SManga
  import eu.kanade.tachiyomi.source.model.UpdateStrategy
 +import eu.kanade.tachiyomi.source.selection.AutomaticSourceCatalog
++import eu.kanade.tachiyomi.source.selection.WorkRefreshGate
  import eu.kanade.tachiyomi.util.storage.getUriCompat
  import eu.kanade.tachiyomi.util.system.createFileInCacheDir
  import eu.kanade.tachiyomi.util.system.isConnectedToWifi
@@ -17423,6 +17487,7 @@ index 8255de7..a13a0f7 100644
  import eu.kanade.tachiyomi.util.system.setForegroundSafely
  import eu.kanade.tachiyomi.util.system.workManager
 +import java.io.File
++import java.util.concurrent.ConcurrentLinkedQueue
 +import java.util.concurrent.CopyOnWriteArrayList
 +import java.util.concurrent.TimeUnit
 +import kotlin.concurrent.atomics.AtomicBoolean
@@ -17442,7 +17507,7 @@ index 8255de7..a13a0f7 100644
  import kotlinx.datetime.TimeZone
  import kotlinx.datetime.toLocalDateTime
  import logcat.LogPriority
-@@ -60,20 +71,12 @@ import tachiyomi.domain.manga.interactor.FetchInterval
+@@ -60,20 +73,12 @@ import tachiyomi.domain.manga.interactor.FetchInterval
  import tachiyomi.domain.manga.interactor.GetLibraryManga
  import tachiyomi.domain.manga.interactor.GetManga
  import tachiyomi.domain.manga.model.Manga
@@ -17464,7 +17529,7 @@ index 8255de7..a13a0f7 100644
  
  @OptIn(ExperimentalAtomicApi::class)
  class LibraryUpdateJob(private val context: Context, workerParams: WorkerParameters) :
-@@ -87,12 +90,19 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+@@ -87,12 +92,18 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      private val fetchInterval: FetchInterval = Injekt.get()
      private val filterChaptersForDownload: FilterChaptersForDownload = Injekt.get()
      private val updateMangaFromRemote: UpdateMangaFromRemote = Injekt.get()
@@ -17475,16 +17540,54 @@ index 8255de7..a13a0f7 100644
  
      private var mangaToUpdate: List<LibraryManga> = mutableListOf()
 +    private val recoverSources = inputData.getBoolean(KEY_RECOVER_SOURCES, false)
++    private val deepRecovery = inputData.getBoolean(KEY_DEEP_RECOVERY, false)
++    private val manualRefresh = WORK_NAME_MANUAL in tags && !recoverSources
  
      override suspend fun doWork(): Result {
 +        if (recoverSources && context.workManager.isRunning(WORK_NAME_AUTO)) return Result.retry()
-+        if (withTimeoutOrNull(30_000L) { sourceManager.isInitialized.first { it } } != true) {
-+            return Result.retry()
-+        }
          if (tags.contains(WORK_NAME_AUTO)) {
              if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
                  val preferences = Injekt.get<LibraryPreferences>()
-@@ -154,64 +164,92 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+@@ -110,20 +121,17 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+ 
+         setForegroundSafely()
+ 
+-        libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
+-
+-        val categoryId = inputData.getLong(KEY_CATEGORY, -1L)
+-        addMangaToQueue(categoryId)
+-
+         return withIOContext {
+             try {
++                if (withTimeoutOrNull(60_000L) { sourceManager.isInitialized.first { it } } != true) {
++                    return@withIOContext Result.retry()
++                }
++                libraryPreferences.lastUpdatedTimestamp.set(Clock.System.now().toEpochMilliseconds())
++                addMangaToQueue(inputData.getLong(KEY_CATEGORY, -1L))
+                 updateChapterList()
+                 Result.success()
+             } catch (e: Exception) {
+-                if (e is CancellationException) {
+-                    // Assume success although cancelled
+-                    Result.success()
+-                } else {
++                if (e is CancellationException) throw e else {
+                     logcat(LogPriority.ERROR, e)
+                     Result.failure()
+                 }
+@@ -134,10 +142,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+     }
+ 
+     override suspend fun getForegroundInfo(): ForegroundInfo {
+-        val notifier = LibraryUpdateNotifier(context)
+         return ForegroundInfo(
+             Notifications.ID_LIBRARY_PROGRESS,
+-            notifier.progressNotificationBuilder.build(),
++            notifier.preparingNotification(),
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+             } else {
+@@ -154,64 +161,92 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      private suspend fun addMangaToQueue(categoryId: Long) {
          val libraryManga = getLibraryManga.await()
  
@@ -17535,7 +17638,7 @@ index 8255de7..a13a0f7 100644
 +                .filter {
 +                    when {
 +                        recoverSources -> true
-+                        WORK_NAME_MANUAL in tags && needsManualRecovery(it) -> true
++                        manualRefresh && needsManualRecovery(it) -> true
 +                        it.manga.updateStrategy == UpdateStrategy.ONLY_FETCH_ONCE &&
 +                            it.totalChapters > 0L -> {
 +                            skippedUpdates.add(
@@ -17623,7 +17726,7 @@ index 8255de7..a13a0f7 100644
  
          notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
  
-@@ -220,32 +258,42 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+@@ -220,79 +255,114 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
              logcat {
                  skippedUpdates
                      .groupBy { it.second }
@@ -17649,41 +17752,69 @@ index 8255de7..a13a0f7 100644
       */
      private suspend fun updateChapterList() {
 -        val semaphore = Semaphore(5)
-+        val semaphore =
-+            Semaphore(
-+                if (recoverSources) 1
-+                else
-+                    eu.kanade.tachiyomi.util.system.DeviceWorkloadPolicy.current(context)
-+                        .librarySources
-+            )
++        val semaphore = Semaphore(
++            eu.kanade.tachiyomi.util.system.DeviceWorkloadPolicy.current(context).librarySources
++        )
          val progressCount = AtomicInt(0)
          val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
-         val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
-         val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String?>>()
+-        val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
+-        val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String?>>()
++        val newUpdates = ConcurrentLinkedQueue<Pair<Manga, Array<Chapter>>>()
++        val failedUpdates = ConcurrentLinkedQueue<Pair<Manga, String?>>()
++        val deferredRecovery = ConcurrentLinkedQueue<LibraryManga>()
          val hasDownloads = AtomicBoolean(false)
          val timeZone = TimeZone.currentSystemDefault()
 -        val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
+-
+-        coroutineScope {
+-            mangaToUpdate.groupBy { it.manga.source }.values
 +        val fetchWindow =
 +            fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
- 
-         coroutineScope {
--            mangaToUpdate.groupBy { it.manga.source }.values
-+            mangaToUpdate
++
++        // Make visible progress before beginning the slower recovery pass.
++        val (recovery, routine) = mangaToUpdate.partition {
++            deepRecovery || sourceCatalog.needsLibraryRecovery(
++                it.manga,
++                missingChapters = it.totalChapters == 0L,
++                resumeIncompleteDiscovery = manualRefresh || recoverSources,
++            )
++        }
++        suspend fun runPhase(entries: List<LibraryManga>, repair: Boolean) = coroutineScope {
++            // Work waiting for the recovery slot must have its full timeout once started.
++            val phaseSlots = if (repair) recoverySlot else semaphore
++            entries
 +                .groupBy { it.manga.source }
 +                .values
++                .sortedByDescending { it.size }
                  .map { mangaInSource ->
                      async {
-                         semaphore.withPermit {
-@@ -264,33 +312,45 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+-                        semaphore.withPermit {
++                        phaseSlots.withPermit {
+                             mangaInSource.forEach { libraryManga ->
+                                 val manga = libraryManga.manga
+                                 ensureActive()
+ 
+-                                // Don't continue to update if manga is not in library
+-                                if (getManga.await(manga.id)?.favorite != true) {
+-                                    return@forEach
+-                                }
+-
+                                 withUpdateNotification(
+                                     currentlyUpdatingManga,
+                                     progressCount,
                                      manga,
                                  ) {
                                      try {
 -                                        val newChapters = updateManga(manga, fetchWindow)
 -                                            .sortedByDescending { it.sourceOrder }
-+                                        val newChapters =
-+                                            updateManga(libraryManga, fetchWindow).sortedByDescending {
++                                        if (getManga.await(manga.id)?.favorite != true) return@withUpdateNotification true
++                                        val newChapters = withTimeoutOrNull(75_000) {
++                                            updateManga(libraryManga, fetchWindow, repair)
++                                        }?.sortedByDescending {
 +                                                it.sourceOrder
-+                                            }
++                                            } ?: throw java.io.IOException(
++                                            context.stringResource(tachiyomi.i18n.at.ATMR.strings.polaris_library_update_timeout),
++                                        )
  
                                          if (newChapters.isNotEmpty()) {
 -                                            val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
@@ -17716,8 +17847,12 @@ index 8255de7..a13a0f7 100644
 -                                                MR.strings.loader_not_implemented_error,
 -                                            )
 -                                            else -> e.message
--                                        }
 +                                        if (e is CancellationException) throw e
++                                        if (e is WorkRefreshGate.DeferredToReader) return@withUpdateNotification true
++                                        if (!repair && (e is NoChaptersException || e is SourceNotInstalledException)) {
++                                            deferredRecovery.add(libraryManga)
++                                            return@withUpdateNotification false
+                                         }
 +                                        val errorMessage =
 +                                            when (e) {
 +                                                is NoChaptersException ->
@@ -17734,9 +17869,16 @@ index 8255de7..a13a0f7 100644
 +                                            }
                                          failedUpdates.add(manga to errorMessage)
                                      }
++                                    true
                                  }
-@@ -302,6 +362,11 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+                             }
+                         }
+@@ -300,18 +370,25 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+                 }
+                 .awaitAll()
          }
++        runPhase(routine, repair = false)
++        runPhase(recovery + deferredRecovery, repair = true)
  
          notifier.cancelProgressNotification()
 +        if (recoverSources) {
@@ -17746,8 +17888,20 @@ index 8255de7..a13a0f7 100644
 +        }
  
          if (newUpdates.isNotEmpty()) {
-             notifier.showUpdateNotifications(newUpdates)
-@@ -331,18 +396,35 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+-            notifier.showUpdateNotifications(newUpdates)
++            notifier.showUpdateNotifications(newUpdates.toList())
+             if (hasDownloads.load()) {
+                 downloadManager.startDownloads()
+             }
+         }
+ 
+         if (failedUpdates.isNotEmpty()) {
+-            val errorFile = writeErrorFile(failedUpdates)
++            val errorFile = writeErrorFile(failedUpdates.toList())
+             notifier.showUpdateErrorNotification(
+                 failedUpdates.size,
+                 errorFile.getUriCompat(context),
+@@ -331,18 +408,27 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
       * @param manga the manga to update.
       * @return a pair of the inserted and removed chapters.
       */
@@ -17760,14 +17914,10 @@ index 8255de7..a13a0f7 100644
 +            resumeIncompleteDiscovery = true,
 +        )
  
--        val update = updateMangaFromRemote(
-+    private suspend fun updateManga(entry: LibraryManga, fetchWindow: Pair<Long, Long>): List<Chapter> {
++    private suspend fun updateManga(entry: LibraryManga, fetchWindow: Pair<Long, Long>, repair: Boolean): List<Chapter> {
 +        val manga = entry.manga
 +        val source = sourceManager.getOrStub(manga.source)
-+        val manual = WORK_NAME_MANUAL in tags
-+        val repair = recoverSources || sourceCatalog.needsLibraryRecovery(manga) ||
-+            (manual && needsManualRecovery(entry))
-+        suspend fun refresh() = updateMangaFromRemote(
+         val update = updateMangaFromRemote(
              source = source,
              manga = manga,
 -            fetchDetails = libraryPreferences.autoUpdateMetadata.get(),
@@ -17776,42 +17926,52 @@ index 8255de7..a13a0f7 100644
              fetchWindow = fetchWindow,
 -        )
 -            .getOrThrow()
-+            allowSourceDiscovery = repair || manual,
+-
++            allowSourceDiscovery = repair,
 +            recoverOnly = repair,
-+            completeDiscovery = manual,
++            completeDiscovery = repair && (manualRefresh || deepRecovery),
++            libraryBackground = true,
 +        ).getOrThrow()
- 
-+        val update = if (repair || manual && sourceCatalog.needsDiscovery(manga)) {
-+            recoverySlot.withPermit { refresh() }
-+        } else {
-+            refresh()
-+        }
          return if (update.manga.favorite) update.newChapters else emptyList()
      }
  
-@@ -355,11 +437,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+@@ -350,52 +436,49 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+         updatingManga: CopyOnWriteArrayList<Manga>,
+         completed: AtomicInt,
+         manga: Manga,
+-        block: suspend () -> Unit,
++        block: suspend () -> Boolean,
+     ) = coroutineScope {
          ensureActive()
  
-         updatingManga.add(manga)
+-        updatingManga.add(manga)
 -        notifier.showProgressNotification(
 -            updatingManga,
 -            completed.load(),
 -            mangaToUpdate.size,
 -        )
-+        notifier.showProgressNotification(updatingManga, completed.load(), mangaToUpdate.size)
++        synchronized(notifier) {
++            updatingManga.add(manga)
++            notifier.showProgressNotification(updatingManga, completed.load(), mangaToUpdate.size)
++        }
  
-         block()
+-        block()
++        val finished = block()
  
-@@ -367,35 +445,32 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+         ensureActive()
  
-         updatingManga.remove(manga)
-         completed.incrementAndFetch()
+-        updatingManga.remove(manga)
+-        completed.incrementAndFetch()
 -        notifier.showProgressNotification(
 -            updatingManga,
 -            completed.load(),
 -            mangaToUpdate.size,
 -        )
-+        notifier.showProgressNotification(updatingManga, completed.load(), mangaToUpdate.size)
++        synchronized(notifier) {
++            updatingManga.remove(manga)
++            if (finished) completed.incrementAndFetch()
++            notifier.showProgressNotification(updatingManga, completed.load(), mangaToUpdate.size)
++        }
      }
  
 -    /**
@@ -17851,7 +18011,7 @@ index 8255de7..a13a0f7 100644
                      }
                  }
                  return file
-@@ -410,56 +485,75 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+@@ -410,56 +493,76 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
          private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
  
          private const val ERROR_LOG_HELP_URL =
@@ -17866,12 +18026,13 @@ index 8255de7..a13a0f7 100644
 +        /** Key for category to update. */
          private const val KEY_CATEGORY = "category"
 +        private const val KEY_RECOVER_SOURCES = "recover_sources"
++        private const val KEY_DEEP_RECOVERY = "deep_recovery"
  
 -        fun setupTask(
 -            context: Context,
 -            prefInterval: Int? = null,
 -        ) {
-+        fun startSourceRecovery(context: Context) {
++        fun startSourceRecovery(context: Context, deep: Boolean = false) {
 +            val request =
 +                OneTimeWorkRequestBuilder<LibraryUpdateJob>()
 +                    .addTag(TAG)
@@ -17879,7 +18040,7 @@ index 8255de7..a13a0f7 100644
 +                    .setConstraints(
 +                        Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 +                    )
-+                    .setInputData(workDataOf(KEY_RECOVER_SOURCES to true))
++                    .setInputData(workDataOf(KEY_RECOVER_SOURCES to true, KEY_DEEP_RECOVERY to deep))
 +                    .build()
 +            context.workManager.enqueueUniqueWork(
 +                WORK_NAME_MANUAL,
@@ -17966,7 +18127,7 @@ index 8255de7..a13a0f7 100644
  
                  context.workManager.enqueueUniquePeriodicWork(
                      WORK_NAME_AUTO,
-@@ -471,24 +565,20 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+@@ -471,24 +574,20 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
              }
          }
  
@@ -17999,7 +18160,7 @@ index 8255de7..a13a0f7 100644
              wm.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request)
  
              return true
-@@ -496,10 +586,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
+@@ -496,10 +595,12 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
  
          fun stop(context: Context) {
              val wm = context.workManager
@@ -18017,7 +18178,7 @@ index 8255de7..a13a0f7 100644
                  .forEach {
                      wm.cancelWorkById(it.id)
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateNotifier.kt b/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateNotifier.kt
-index 4cee125..1bb655e 100644
+index 4cee125..6b8819a 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateNotifier.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateNotifier.kt
 @@ -28,6 +28,8 @@ import eu.kanade.tachiyomi.util.system.cancelNotification
@@ -18029,8 +18190,11 @@ index 4cee125..1bb655e 100644
  import tachiyomi.core.common.Constants
  import tachiyomi.core.common.i18n.pluralStringResource
  import tachiyomi.core.common.i18n.stringResource
-@@ -39,8 +41,6 @@ import tachiyomi.domain.source.service.SourceManager
+@@ -37,10 +39,9 @@ import tachiyomi.domain.library.model.LibraryManga
+ import tachiyomi.domain.manga.model.Manga
+ import tachiyomi.domain.source.service.SourceManager
  import tachiyomi.i18n.MR
++import tachiyomi.i18n.at.ATMR
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
 -import java.math.RoundingMode
@@ -18038,7 +18202,7 @@ index 4cee125..1bb655e 100644
  
  class LibraryUpdateNotifier(
      private val context: Context,
-@@ -48,28 +48,23 @@ class LibraryUpdateNotifier(
+@@ -48,28 +49,23 @@ class LibraryUpdateNotifier(
      private val sourceManager: SourceManager = Injekt.get(),
  ) {
  
@@ -18075,7 +18239,7 @@ index 4cee125..1bb655e 100644
      val progressNotificationBuilder by lazy {
          context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
              setContentTitle(context.stringResource(MR.strings.app_name))
-@@ -77,7 +72,11 @@ class LibraryUpdateNotifier(
+@@ -77,10 +73,20 @@ class LibraryUpdateNotifier(
              setLargeIcon(notificationBitmap)
              setOngoing(true)
              setOnlyAlertOnce(true)
@@ -18088,7 +18252,16 @@ index 4cee125..1bb655e 100644
          }
      }
  
-@@ -89,35 +88,33 @@ class LibraryUpdateNotifier(
++    fun preparingNotification(): Notification =
++        progressNotificationBuilder
++            .setContentText(context.stringResource(ATMR.strings.polaris_library_preparing_sources))
++            .setProgress(0, 0, true)
++            .build()
++
+     /**
+      * Shows the notification containing the currently updating manga and the progress.
+      *
+@@ -89,35 +95,34 @@ class LibraryUpdateNotifier(
       * @param total the total progress.
       */
      fun showProgressNotification(manga: List<Manga>, current: Int, total: Int) {
@@ -18098,10 +18271,11 @@ index 4cee125..1bb655e 100644
 -                    MR.strings.notification_updating_progress,
 -                    percentFormatter.format(current.toFloat() / total),
 -                ),
-+        progressNotificationBuilder.setContentTitle(
++        val percent = percentFormatter.format(current.toFloat() / total)
++        progressNotificationBuilder.setContentText(null).setContentTitle(
 +            context.stringResource(
 +                MR.strings.notification_updating_progress,
-+                percentFormatter.format(current.toFloat() / total),
++                "$percent · $current/$total",
              )
 +        )
  
@@ -18139,7 +18313,7 @@ index 4cee125..1bb655e 100644
  
          if (maxUpdatesFromSource <= MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD) {
              return
-@@ -129,7 +126,8 @@ class LibraryUpdateNotifier(
+@@ -129,7 +134,8 @@ class LibraryUpdateNotifier(
          ) {
              setContentTitle(context.stringResource(MR.strings.label_warning))
              setStyle(
@@ -18149,7 +18323,7 @@ index 4cee125..1bb655e 100644
              )
              setSmallIcon(R.drawable.ic_warning_white_24dp)
              setTimeoutAfter(Downloader.WARNING_NOTIF_TIMEOUT_MS)
-@@ -148,11 +146,10 @@ class LibraryUpdateNotifier(
+@@ -148,11 +154,10 @@ class LibraryUpdateNotifier(
              return
          }
  
@@ -18165,7 +18339,7 @@ index 4cee125..1bb655e 100644
              setContentText(context.stringResource(MR.strings.action_show_errors))
              setSmallIcon(R.drawable.ic_mihon)
  
-@@ -167,10 +164,7 @@ class LibraryUpdateNotifier(
+@@ -167,10 +172,7 @@ class LibraryUpdateNotifier(
       */
      fun showUpdateNotifications(updates: List<Pair<Manga, Array<Chapter>>>) {
          // Parent group notification
@@ -18177,7 +18351,7 @@ index 4cee125..1bb655e 100644
              setContentTitle(context.stringResource(MR.strings.notification_new_chapters))
              if (updates.size == 1 && !securityPreferences.hideNotificationContent.get()) {
                  setContentText(updates.first().first.title.chop(NOTIF_TITLE_MAX_LEN))
-@@ -180,16 +174,17 @@ class LibraryUpdateNotifier(
+@@ -180,16 +182,17 @@ class LibraryUpdateNotifier(
                          MR.plurals.notification_new_chapters_summary,
                          updates.size,
                          updates.size,
@@ -18201,7 +18375,7 @@ index 4cee125..1bb655e 100644
                      )
                  }
              }
-@@ -215,96 +210,107 @@ class LibraryUpdateNotifier(
+@@ -215,96 +218,107 @@ class LibraryUpdateNotifier(
                              manga.id.hashCode(),
                              createNewChaptersNotification(manga, chapters),
                          )
@@ -18367,7 +18541,7 @@ index 4cee125..1bb655e 100644
  
          return when (displayableChapterNumbers.size) {
              // No sensible chapter numbers to show (i.e. no chapters have parsed chapter number)
-@@ -340,9 +346,8 @@ class LibraryUpdateNotifier(
+@@ -340,9 +354,8 @@ class LibraryUpdateNotifier(
                  if (shouldTruncate) {
                      // "Chapters 1, 2.5, 3, 4, 5 and 10 more"
                      val remaining = displayableChapterNumbers.size - NOTIF_MAX_CHAPTERS
@@ -18379,7 +18553,7 @@ index 4cee125..1bb655e 100644
                      context.pluralStringResource(
                          MR.plurals.notification_chapters_multiple_and_more,
                          remaining,
-@@ -360,14 +365,13 @@ class LibraryUpdateNotifier(
+@@ -360,14 +373,13 @@ class LibraryUpdateNotifier(
          }
      }
  
@@ -18400,7 +18574,7 @@ index 4cee125..1bb655e 100644
          return PendingIntent.getActivity(
              context,
              0,
-@@ -378,7 +382,7 @@ class LibraryUpdateNotifier(
+@@ -378,7 +390,7 @@ class LibraryUpdateNotifier(
  
      companion object {
          const val HELP_WARNING_URL =
@@ -22445,7 +22619,7 @@ index 0000000..0d005a6
 +    fun shouldCheck(force: Boolean): Boolean = force || automatic().get()
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-index 699e074..39be0fc 100644
+index 699e074..b40b404 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 @@ -1,7 +1,10 @@
@@ -22505,7 +22679,7 @@ index 699e074..39be0fc 100644
  
  /**
   * The manager of extensions installed as another apk which extend the available sources. It handles
-@@ -45,119 +62,243 @@ class ExtensionManager(
+@@ -45,119 +62,255 @@ class ExtensionManager(
      private val trustExtension: TrustExtension = Injekt.get(),
  ) {
  
@@ -22543,6 +22717,9 @@ index 699e074..39be0fc 100644
 +            scope = scope,
 +            isAuthorized = ::repositoryStillAuthorized,
 +            onComplete = { batch ->
++                if (batch.entries.any { it.status == PreparationStatus.READY }) {
++                    eu.kanade.tachiyomi.data.sync.AutomaticLibrarySync.enqueue(context)
++                }
 +                if (
 +                    preferences.sourceRecoveryPending.get() &&
 +                        batch.entries.any { it.status == PreparationStatus.READY }
@@ -22621,19 +22798,21 @@ index 699e074..39be0fc 100644
 +                },
 +        )
 +    }
-+
-+    private val iconCache = LruCache<Pair<String, Long>, ImageBitmap>(48)
-+    private val iconLoadLock = Mutex()
  
 -    private val installedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Installed>())
++    private val iconCache = LruCache<Pair<String, Long>, ImageBitmap>(48)
++    private val iconLoadLock = Mutex()
++
 +    private val installedExtensionMapFlow =
 +        MutableStateFlow(emptyMap<String, Extension.Installed>())
      val installedExtensionsFlow = installedExtensionMapFlow.mapExtensions(scope)
++    internal val installedExtensionsForSources = installedExtensionMapFlow.map { it.values }
  
 -    private val availableExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Available>())
 +    private val availableExtensionMapFlow =
 +        MutableStateFlow(emptyMap<String, Extension.Available>())
      val availableExtensionsFlow = availableExtensionMapFlow.mapExtensions(scope)
++    private val catalogByPackage = MutableStateFlow<Map<String, List<Extension.Available>>>(emptyMap())
  
 -    private val untrustedExtensionMapFlow = MutableStateFlow(emptyMap<String, Extension.Untrusted>())
 +    private val untrustedExtensionMapFlow =
@@ -22784,9 +22963,17 @@ index 699e074..39be0fc 100644
          enableAdditionalSubLanguages(extensions)
  
 -        availableExtensionMapFlow.value = extensions.associateBy { it.pkgName }
+-        updatedInstalledExtensionsStatuses(extensions)
 +        isInitialized.first { it }
-+        availableExtensionMapFlow.value = extensions.distinctBy { it.pkgName }.associateBy { it.pkgName }
-         updatedInstalledExtensionsStatuses(extensions)
++        val catalog = extensions.groupBy { it.pkgName }
++        catalogByPackage.value = catalog
++        val installed = installedExtensionMapFlow.value
++        availableExtensionMapFlow.value = catalog.mapNotNull { (name, candidates) ->
++            val current = installed[name]
++            val candidate = if (current == null) candidates.first() else ExtensionUpdateCandidate.choose(current, candidates)
++            candidate?.let { name to it }
++        }.toMap()
++        updatedInstalledExtensionsStatuses(catalog)
          setupAvailableExtensionsSourcesDataMap(extensions)
      }
  
@@ -22807,7 +22994,7 @@ index 699e074..39be0fc 100644
       */
      private fun enableAdditionalSubLanguages(extensions: List<Extension.Available>) {
          if (subLanguagesEnabledOnFirstRun || extensions.isEmpty()) {
-@@ -165,16 +306,16 @@ class ExtensionManager(
+@@ -165,16 +318,16 @@ class ExtensionManager(
          }
  
          // Use the source lang as some aren't present on the extension level.
@@ -22831,10 +23018,11 @@ index 699e074..39be0fc 100644
  
          preferences.enabledLanguages.set(defaultLanguages + languagesToEnable)
          subLanguagesEnabledOnFirstRun = true
-@@ -186,62 +327,49 @@ class ExtensionManager(
+@@ -185,63 +338,50 @@ class ExtensionManager(
+      *
       * @param availableExtensions The list of extensions given by the [api].
       */
-     private fun updatedInstalledExtensionsStatuses(availableExtensions: List<Extension.Available>) {
+-    private fun updatedInstalledExtensionsStatuses(availableExtensions: List<Extension.Available>) {
 -        if (availableExtensions.isEmpty()) {
 -            preferences.extensionUpdatesCount.set(0)
 -            return
@@ -22861,14 +23049,15 @@ index 699e074..39be0fc 100644
 -                    )
 -                }
 -                changed = true
-+        val availableByPackage = availableExtensions.distinctBy { it.pkgName }.associateBy { it.pkgName }
++    private fun updatedInstalledExtensionsStatuses(availableByPackage: Map<String, List<Extension.Available>>) {
 +        installedExtensionMapFlow.update { installed ->
 +            installed.mapValues { (pkgName, extension) ->
-+                val available = availableByPackage[pkgName]
++                val candidates = availableByPackage[pkgName].orEmpty()
++                val available = ExtensionUpdateCandidate.choose(extension, candidates)
 +                if (available != null) {
 +                    extension.copy(hasUpdate = extension.updateExists(available), isObsolete = false, store = available.store)
 +                } else if (availableByPackage.isNotEmpty()) {
-+                    extension.copy(isObsolete = true, hasUpdate = false)
++                    extension.copy(isObsolete = candidates.isEmpty(), hasUpdate = false, store = null)
 +                } else extension
              }
          }
@@ -22907,7 +23096,7 @@ index 699e074..39be0fc 100644
      fun updateExtension(extension: Extension.Installed): Flow<InstallStep> {
 -        val availableExt = availableExtensionMapFlow.value[extension.pkgName] ?: return emptyFlow()
 +        if (!risk.isAcknowledged) return kotlinx.coroutines.flow.flowOf(InstallStep.Error)
-+        val availableExt = availableExtensionMapFlow.value[extension.pkgName]
++        val availableExt = ExtensionUpdateCandidate.choose(extension, catalogByPackage.value[extension.pkgName].orEmpty())
 +            ?: return kotlinx.coroutines.flow.flowOf(InstallStep.RepositoryUnavailable)
          val isUpdateForPrivatelyInstalled = !extension.isShared
 -        return installer.downloadAndInstall(availableExt.apkUrl, availableExt, isUpdateForPrivatelyInstalled)
@@ -22919,7 +23108,7 @@ index 699e074..39be0fc 100644
      }
  
      fun cancelInstallUpdateExtension(extension: Extension) {
-@@ -267,7 +395,7 @@ class ExtensionManager(
+@@ -267,7 +407,7 @@ class ExtensionManager(
       * @param extension The extension to uninstall.
       */
      fun uninstallExtension(extension: Extension) {
@@ -22928,7 +23117,7 @@ index 699e074..39be0fc 100644
      }
  
      /**
-@@ -279,88 +407,71 @@ class ExtensionManager(
+@@ -279,88 +419,71 @@ class ExtensionManager(
      suspend fun trust(extension: Extension.Untrusted) {
          untrustedExtensionMapFlow.value[extension.pkgName] ?: return
  
@@ -22985,7 +23174,7 @@ index 699e074..39be0fc 100644
 -    private fun unregisterExtension(pkgName: String) {
 -        installedExtensionMapFlow.value -= pkgName
 -        untrustedExtensionMapFlow.value -= pkgName
-+        val available = availableExtensionMapFlow.value[extension.pkgName]
++        val available = ExtensionUpdateCandidate.choose(extension, catalogByPackage.value[extension.pkgName].orEmpty())
 +        val entry = if (available == null) extension
 +            else extension.copy(hasUpdate = extension.updateExists(available), isObsolete = false, store = available.store)
 +        untrustedExtensionMapFlow.update { it - entry.pkgName }
@@ -23071,7 +23260,7 @@ index 699e074..39be0fc 100644
  
          return (availableExt.versionCode > versionCode || availableExt.libVersion > libVersion)
      }
-@@ -373,9 +484,13 @@ class ExtensionManager(
+@@ -373,9 +496,13 @@ class ExtensionManager(
          }
      }
  
@@ -23131,20 +23320,21 @@ index 0000000..58ad4c4
 +        }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/api/ExtensionApi.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/api/ExtensionApi.kt
-index 864f955..6f4cdb4 100644
+index 864f955..b9435c7 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/api/ExtensionApi.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/api/ExtensionApi.kt
-@@ -2,8 +2,7 @@ package eu.kanade.tachiyomi.extension.api
+@@ -2,8 +2,8 @@ package eu.kanade.tachiyomi.extension.api
  
  import android.content.Context
  import eu.kanade.tachiyomi.extension.model.Extension
 -import eu.kanade.tachiyomi.extension.model.LoadResult
 -import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 +import eu.kanade.tachiyomi.extension.ExtensionManager
++import eu.kanade.tachiyomi.extension.ExtensionUpdateCandidate
  import mihon.domain.extension.interactor.UpdateExtensionStores
  import mihon.domain.extension.repository.ExtensionStoreRepository
  import tachiyomi.core.common.util.lang.withIOContext
-@@ -14,24 +13,22 @@ internal class ExtensionApi {
+@@ -14,24 +14,22 @@ internal class ExtensionApi {
      private val repository: ExtensionStoreRepository by injectLazy()
  
      private val updateExtensionStores: UpdateExtensionStores by injectLazy()
@@ -23163,14 +23353,14 @@ index 864f955..6f4cdb4 100644
 -        val installedExtensions = ExtensionLoader.loadExtensions(context)
 -            .filterIsInstance<LoadResult.Success>()
 -            .map { it.extension }
-+        val extensions = findExtensions().distinctBy { it.pkgName }.associateBy { it.pkgName }
++        val extensions = findExtensions().groupBy { it.pkgName }
 +        val installedExtensions = extensionManager.installedSnapshot()
  
          val extensionsWithUpdate = mutableListOf<Extension.Installed>()
          for (installedExt in installedExtensions) {
              val pkgName = installedExt.pkgName
 -            val availableExt = extensions.find { it.pkgName == pkgName } ?: continue
-+            val availableExt = extensions[pkgName] ?: continue
++            val availableExt = ExtensionUpdateCandidate.choose(installedExt, extensions[pkgName].orEmpty()) ?: continue
              val hasUpdatedVer = availableExt.versionCode > installedExt.versionCode
              val hasUpdatedLib = availableExt.libVersion > installedExt.libVersion
              val hasUpdate = hasUpdatedVer || hasUpdatedLib
@@ -24042,10 +24232,10 @@ index 0000000..917729d
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/preparation/PreparationPlan.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/preparation/PreparationPlan.kt
 new file mode 100644
-index 0000000..e998eaf
+index 0000000..8e765af
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/preparation/PreparationPlan.kt
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,128 @@
 +package eu.kanade.tachiyomi.extension.preparation
 +
 +import eu.kanade.tachiyomi.extension.model.Extension
@@ -24087,6 +24277,7 @@ index 0000000..e998eaf
 +    val conflicts: Set<String>,
 +    val missingSourceIds: Set<Long>,
 +    val unsupportedPackages: Set<String> = emptySet(),
++    val repositoryChoices: Map<String, List<Extension.Available>> = emptyMap(),
 +)
 +
 +object PreparationPlanner {
@@ -24100,6 +24291,7 @@ index 0000000..e998eaf
 +        librarySources: Set<Long>,
 +        manualPackages: Set<String>,
 +        includeNsfw: Boolean,
++        preferredRepositories: Map<String, RepositoryIdentity> = emptyMap(),
 +    ): PreparationPlan {
 +        val eligible =
 +            available.filter { extension ->
@@ -24117,7 +24309,13 @@ index 0000000..e998eaf
 +                    }
 +            }
 +        // Never choose a repository/key for a duplicate package on the user's behalf.
-+        val grouped = eligible.groupBy { it.pkgName }
++        val allOptions = eligible.groupBy { it.pkgName }
++        val choices = allOptions.filterValues { options -> options.map { RepositoryIdentity.of(it.store) }.distinct().size > 1 }
++        val grouped = allOptions.mapValues { (name, versions) ->
++            val preferred = preferredRepositories[name]
++            versions.filter { preferred == null || RepositoryIdentity.of(it.store) == preferred }
++                .ifEmpty { versions }
++        }
 +        val conflicts =
 +            grouped
 +                .filterValues { versions ->
@@ -24143,6 +24341,11 @@ index 0000000..e998eaf
 +                }
 +                .sortedBy { it.name },
 +            conflicts = conflicts,
++            repositoryChoices = choices.mapValues { (_, versions) ->
++                versions.groupBy { RepositoryIdentity.of(it.store) }.values.map { options ->
++                    options.maxBy { it.versionCode }
++                }
++            },
 +            unsupportedPackages =
 +            eligible
 +                .filter {
@@ -24573,7 +24776,7 @@ index 4d9493f..d6742b0 100644
          const val EXTRA_DOWNLOAD_ID = "ExtensionInstaller.extra.DOWNLOAD_ID"
      }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
-index 962fafa..5ab6411 100644
+index 962fafa..017faef 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
 @@ -1,5 +1,6 @@
@@ -25003,7 +25206,7 @@ index 962fafa..5ab6411 100644
          if (libVersion == null || libVersion !in SUPPORTED_LIB_VERSIONS) {
              logcat(LogPriority.WARN) {
                  "Lib version is $libVersion, while only version(s) ${SUPPORTED_LIB_VERSIONS.joinToString()} are supported"
-@@ -255,80 +324,133 @@ internal object ExtensionLoader {
+@@ -255,80 +324,134 @@ internal object ExtensionLoader {
              return LoadResult.Error
          }
  
@@ -25189,11 +25392,12 @@ index 962fafa..5ab6411 100644
 +                securityWarnings = warnings,
 +                executionMode =
 +                    if (pausedSelection) "isolation_paused" else "compatibility",
++                signingCertSha256 = signatures.last(),
 +            )
          return LoadResult.Success(extension)
      }
  
-@@ -338,15 +460,19 @@ internal object ExtensionLoader {
+@@ -338,15 +461,19 @@ internal object ExtensionLoader {
       * @param shared extension installed to system
       * @param private extension installed to data directory
       */
@@ -25216,7 +25420,7 @@ index 962fafa..5ab6411 100644
          ) {
              shared
          } else {
-@@ -359,6 +485,14 @@ internal object ExtensionLoader {
+@@ -359,6 +486,14 @@ internal object ExtensionLoader {
       *
       * @param pkgInfo The package info of the application.
       */
@@ -25231,7 +25435,7 @@ index 962fafa..5ab6411 100644
      private fun isPackageAnExtension(pkgInfo: PackageInfo): Boolean {
          return pkgInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE }
      }
-@@ -371,23 +505,22 @@ internal object ExtensionLoader {
+@@ -371,23 +506,22 @@ internal object ExtensionLoader {
       */
      private fun getSignatures(pkgInfo: PackageInfo): List<String>? {
          return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -25264,7 +25468,7 @@ index 962fafa..5ab6411 100644
       */
      private fun ApplicationInfo.fixBasePaths(apkPath: String) {
          if (sourceDir == null) {
-@@ -398,8 +531,5 @@ internal object ExtensionLoader {
+@@ -398,8 +532,5 @@ internal object ExtensionLoader {
          }
      }
  
@@ -25603,7 +25807,7 @@ index 0000000..43b5fc1
 +            .joinToString("") { "%02x".format(it) }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt b/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
-index 147e589..3430974 100644
+index 147e589..43ddf98 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
 @@ -4,17 +4,23 @@ import android.content.Context
@@ -25674,7 +25878,7 @@ index 147e589..3430974 100644
 +            extensionManager.isInitialized.first { it }
 +            kotlinx.coroutines.flow
 +                .combine(
-+                    extensionManager.installedExtensionsFlow,
++                    extensionManager.installedExtensionsForSources,
 +                    novelExtensionManager.installedExtensions,
 +                ) { mangaExtensions, novelExtensions ->
 +                    val mutableMap =
@@ -25935,10 +26139,10 @@ index 0000000..7c3c569
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
 new file mode 100644
-index 0000000..023b1ee
+index 0000000..43f4a56
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
-@@ -0,0 +1,815 @@
+@@ -0,0 +1,854 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -25964,8 +26168,6 @@ index 0000000..023b1ee
 +import kotlinx.coroutines.flow.firstOrNull
 +import kotlinx.coroutines.flow.flatMapMerge
 +import kotlinx.coroutines.flow.flow
-+import kotlinx.coroutines.sync.Mutex
-+import kotlinx.coroutines.sync.withLock
 +import kotlinx.coroutines.withTimeoutOrNull
 +import kotlinx.serialization.json.JsonObject
 +import tachiyomi.domain.chapter.model.Chapter
@@ -26032,11 +26234,12 @@ index 0000000..023b1ee
 +            CoverLinkFailures.failedAt(manga.thumbnailUrl)?.let { it > settings.checkedAt } == true
 +    }
 +
-+    fun needsDiscovery(manga: Manga): Boolean {
++    fun needsDiscovery(manga: Manga): Boolean = needsDiscovery(manga, enabledSources())
++
++    private fun needsDiscovery(manga: Manga, enabled: List<HttpSource>, currentFingerprint: String? = null): Boolean {
 +        val settings = WorkSources.from(manga.memo)
 +        val provider = sourceManager.get(manga.source)
 +        if (provider != null && (provider !is HttpSource || provider is INovelSource)) return false
-+        val enabled = enabledSources()
 +        if (settings.pinned != null) return false
 +        val now = System.currentTimeMillis()
 +        val active = settings.candidates.filter { it.active }
@@ -26052,20 +26255,22 @@ index 0000000..023b1ee
 +            missingFavoriteCover ||
 +            now - settings.checkedAt >= ttl ||
 +            failedSamples ||
-+            settings.installedFingerprint != fingerprint(enabled)
++            settings.installedFingerprint != (currentFingerprint ?: fingerprint(enabled))
 +    }
 +
-+    private fun enabledSources(): List<HttpSource> {
-+        return sourceManager
-+            .getOnlineSources()
-+            .filter {
-+                it !is INovelSource &&
-+                    it.id.toString() !in preferences.disabledSources.get() &&
-+                    (it.lang in preferences.enabledLanguages.get() ||
-+                        it.lang.lowercase().replace('_', '-') in setOf("en", "pt", "pt-br"))
-+            }
-+            .sortedWith(compareBy<HttpSource> { languageRank(it.lang) }.thenBy { it.id })
++    private fun enabledSourceFilter(): (HttpSource) -> Boolean {
++        val disabled = preferences.disabledSources.get()
++        val languages = preferences.enabledLanguages.get()
++        return { source ->
++            source !is INovelSource && source.id.toString() !in disabled &&
++                (source.lang in languages || source.lang.lowercase().replace('_', '-') in DEFAULT_SEARCH_LANGUAGES)
++        }
 +    }
++
++    private fun enabledSources(): List<HttpSource> =
++        sourceManager.getOnlineSources()
++            .filter(enabledSourceFilter())
++            .sortedWith(compareBy<HttpSource> { languageRank(it.lang) }.thenBy { it.id })
 +
 +    private fun fingerprint(sources: List<HttpSource>): String =
 +        MessageDigest.getInstance("SHA-256")
@@ -26076,8 +26281,11 @@ index 0000000..023b1ee
 +            )
 +            .joinToString("") { "%02x".format(it) }
 +
-+    suspend fun <T> withWorkLock(id: Long, action: suspend () -> T): T =
-+        locks.getOrPut(id) { Mutex() }.withLock { action() }
++    suspend fun <T> withWorkLock(id: Long, foreground: Boolean, action: suspend () -> T): T =
++        workGate.withLock(id, foreground, action)
++
++    internal suspend fun <T> libraryNetwork(id: Long, action: suspend () -> T): T =
++        workGate.libraryNetwork(id, action)
 +
 +    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 +    suspend fun fetch(
@@ -26091,11 +26299,13 @@ index 0000000..023b1ee
 +        foreground: Boolean = false,
 +        requestedChapter: ChapterVersions.Key? = null,
 +        completeDiscovery: Boolean = false,
++        libraryBackground: Boolean = false,
 +        onCatalogueCover: suspend (String) -> Unit = {},
 +    ): SMangaUpdate? = coroutineScope {
 +        if (!fetchChapters || manga.source == MERGED_SOURCE_ID || source is INovelSource)
 +            return@coroutineScope null
 +        val settings = WorkSources.from(manga.memo)
++        val quickLibraryPass = libraryBackground && !recoverOnly
 +        val pinned = settings.pinned
 +        val original = source as? HttpSource
 +        if (original == null && source !is StubSource && settings.candidates.isEmpty()) return@coroutineScope null
@@ -26126,7 +26336,7 @@ index 0000000..023b1ee
 +                (!coverNeedsRecovery || hasUsableCover(it.coverUrl) || now - it.checkedAt < PARTIAL_DISCOVERY_TTL)
 +        }
 +        val earlyCoverLookup = if (
-+            canRecoverCover &&
++            canRecoverCover && !quickLibraryPass &&
 +                contentFilter.snapshot().allows(saved)
 +        ) {
 +            async {
@@ -26144,21 +26354,29 @@ index 0000000..023b1ee
 +        if (foreground && manga.favorite && source is StubSource && !sourceManager.isInitialized.value) {
 +            withTimeoutOrNull(SOURCE_STARTUP_TIMEOUT) { sourceManager.isInitialized.first { it } }
 +        }
-+        val enabled = enabledSources()
-+        val fingerprint = fingerprint(enabled)
-+        var discover = pinned == null && (allowDiscovery || source is StubSource) &&
-+            (needsDiscovery(manga) || failedCoverNeedsRecovery)
++        val enabled by lazy(LazyThreadSafetyMode.NONE) { enabledSources() }
++        val fingerprint by lazy(LazyThreadSafetyMode.NONE) { fingerprint(enabled) }
++        var discover = !quickLibraryPass && pinned == null && (allowDiscovery || source is StubSource) &&
++            (needsDiscovery(manga, enabled, fingerprint) || failedCoverNeedsRecovery)
 +        val catalogs = mutableListOf<Catalog>()
 +        val coverCandidates = mutableListOf<Catalog>()
 +        val bindings = mutableListOf<WorkSource>()
 +        suspend fun loadSafely(binding: WorkSource): Outcome {
 +            val provider = sourceManager.get(binding.sourceId) as? HttpSource
++            val rootRequest = binding.key == root.key
++            if (libraryBackground && sourceBackoff.isCooling(binding.sourceId, System.currentTimeMillis())) {
++                return Outcome(binding, null, timedOut = true)
++            }
 +            return try {
 +                if (provider == null) {
 +                    Outcome(binding, null)
 +                } else {
-+                    val timeout = if (requestedChapter != null) READER_CATALOG_TIMEOUT else CATALOG_TIMEOUT
-+                    withTimeoutOrNull(timeout) {
++                    val timeout = when {
++                        requestedChapter != null -> READER_CATALOG_TIMEOUT
++                        libraryBackground -> LIBRARY_CATALOG_TIMEOUT
++                        else -> CATALOG_TIMEOUT
++                    }
++                    val loaded = withTimeoutOrNull(timeout) {
 +                        Outcome(
 +                            binding,
 +                            load(
@@ -26173,7 +26391,12 @@ index 0000000..023b1ee
 +                                },
 +                            ),
 +                        )
-+                    } ?: Outcome(binding, null, timedOut = true)
++                    }
++                    if (rootRequest && loaded != null) sourceBackoff.succeeded(binding.sourceId)
++                    if (rootRequest && libraryBackground && loaded == null) {
++                        sourceBackoff.timeout(binding.sourceId, manga.id, System.currentTimeMillis())
++                    }
++                    loaded ?: Outcome(binding, null, timedOut = true)
 +                }
 +            } catch (error: CancellationException) {
 +                throw error
@@ -26199,7 +26422,7 @@ index 0000000..023b1ee
 +        // A restored missing provider and a failing provider can recover without changing source
 +        // IDs.
 +        // Healthy background updates still do not search every extension.
-+        if (pinned == null && (rootCatalog == null || rootCatalog.chapters.isEmpty())) {
++        if (!quickLibraryPass && pinned == null && (rootCatalog == null || rootCatalog.chapters.isEmpty())) {
 +            discover = true
 +        }
 +        rootCatalog?.let { catalogs += it }
@@ -26407,12 +26630,12 @@ index 0000000..023b1ee
 +        }
 +        suspend fun runProvider(binding: WorkSource? = null, request: suspend () -> Prepared): Prepared {
 +            val completed = if (completeDiscovery) {
-+                providerConcurrency.withPermit(priority = foreground) {
++                providerConcurrency.withPermit(priority = foreground, libraryBackground = libraryBackground) {
 +                    withTimeoutOrNull(PROVIDER_PIPELINE_TIMEOUT) { request() }
 +                }
 +            } else {
 +                withTimeoutOrNull(PROVIDER_PIPELINE_TIMEOUT) {
-+                    providerConcurrency.withPermit(priority = foreground) { request() }
++                    providerConcurrency.withPermit(priority = foreground, libraryBackground = libraryBackground) { request() }
 +                }
 +            }
 +            return completed ?: Prepared(Outcome(binding, null, timedOut = true), null)
@@ -26423,9 +26646,15 @@ index 0000000..023b1ee
 +                collect(prepare(loadSafely(binding)))
 +            }
 +        } else {
-+            val enabledIds = enabled.mapTo(hashSetOf()) { it.id }
-+            settings.candidates
-+                .filter { it.active && it.key != root.key && it.sourceId in enabledIds }
++            val remembered = settings.candidates.filter { it.active && it.key != root.key }
++            val enabledRemembered = if (quickLibraryPass) {
++                val isEnabled = enabledSourceFilter()
++                remembered.filter { (sourceManager.get(it.sourceId) as? HttpSource)?.let(isEnabled) == true }
++            } else {
++                val enabledIds = enabled.mapTo(hashSetOf()) { it.id }
++                remembered.filter { it.sourceId in enabledIds }
++            }
++            enabledRemembered
 +                .distinctBy { it.key }
 +                .asFlow()
 +                .flatMapMerge(concurrency = PARALLEL_PROVIDERS) { binding ->
@@ -26457,7 +26686,9 @@ index 0000000..023b1ee
 +                            }
 +                    }
 +
-+                val providers = enabled.filter { it.id !in refreshed }
++                val providers = enabled.filter {
++                    it.id !in refreshed && (!libraryBackground || !sourceBackoff.isCooling(it.id, System.currentTimeMillis()))
++                }
 +                fun candidates(providers: List<HttpSource>) =
 +                    providers.asFlow()
 +                        .flatMapMerge(concurrency = PARALLEL_PROVIDERS) { provider ->
@@ -26485,7 +26716,15 @@ index 0000000..023b1ee
 +                }
 +
 +                if (completeDiscovery) {
-+                    candidates(providers).collect(::collect)
++                    if (libraryBackground) {
++                        val finished = withTimeoutOrNull(LIBRARY_DISCOVERY_BUDGET) {
++                            candidates(providers).collect(::collect)
++                            true
++                        }
++                        incomplete = incomplete || finished != true
++                    } else {
++                        candidates(providers).collect(::collect)
++                    }
 +                } else if (recoveringFavorite) {
 +                    for ((priority, group) in providers.groupBy { languageRank(it.lang) }) {
 +                        val stopped = searchProviders(group, RECOVERY_LANGUAGE_TIMEOUT) { hasUsableAlternative(priority) }
@@ -26737,8 +26976,10 @@ index 0000000..023b1ee
 +                else -> 3
 +            }
 +
++        private val DEFAULT_SEARCH_LANGUAGES = setOf("en", "pt", "pt-br")
 +        private const val HEALTH_TTL = 10 * 60 * 1000L
-+        private val locks = ConcurrentHashMap<Long, Mutex>()
++        private val workGate = WorkRefreshGate()
++        private val sourceBackoff = LibrarySourceBackoff()
 +        private const val DISCOVERY_TTL = 24 * 60 * 60 * 1000L
 +        private const val PARTIAL_DISCOVERY_TTL = 60_000L
 +        private const val PARALLEL_PROVIDERS = SourceDiscoveryConcurrency.FOREGROUND_LIMIT
@@ -26748,6 +26989,8 @@ index 0000000..023b1ee
 +        private const val RECOVERY_PROVIDER_TIMEOUT = 6_000L
 +        private const val RECOVERY_LANGUAGE_TIMEOUT = 16_000L
 +        private const val READER_CATALOG_TIMEOUT = 4_000L
++        private const val LIBRARY_CATALOG_TIMEOUT = 12_000L
++        private const val LIBRARY_DISCOVERY_BUDGET = 30_000L
 +        private const val CATALOG_TIMEOUT = 30_000L
 +        private const val DISCOVERY_TIMEOUT = 60_000L
 +        private const val MAX_ACTIVE_CATALOGS = 4
@@ -27083,10 +27326,10 @@ index 0000000..5f26b8f
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceDiscoveryConcurrency.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceDiscoveryConcurrency.kt
 new file mode 100644
-index 0000000..b135eb0
+index 0000000..51c0e71
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceDiscoveryConcurrency.kt
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,82 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import kotlinx.coroutines.CompletableDeferred
@@ -27095,7 +27338,7 @@ index 0000000..b135eb0
 +
 +/** Admission for alternative sources, with foreground requests queued before background work. */
 +class SourceDiscoveryConcurrency(initialForeground: Boolean = false) {
-+    private class Waiter(val priority: Boolean) {
++    private class Waiter(val priority: Boolean, val libraryBackground: Boolean) {
 +        val ready = CompletableDeferred<Unit>()
 +        var admitted = false
 +    }
@@ -27114,8 +27357,12 @@ index 0000000..b135eb0
 +        ready.forEach { it.ready.complete(Unit) }
 +    }
 +
-+    suspend fun <T> withPermit(priority: Boolean = false, block: suspend () -> T): T {
-+        val waiter = Waiter(priority)
++    suspend fun <T> withPermit(
++        priority: Boolean = false,
++        libraryBackground: Boolean = false,
++        block: suspend () -> T,
++    ): T {
++        val waiter = Waiter(priority, libraryBackground)
 +        val ready =
 +            synchronized(lock) {
 +                val aheadOf = if (priority) waiting.indexOfFirst { !it.priority } else -1
@@ -27151,6 +27398,7 @@ index 0000000..b135eb0
 +    private fun admitWaiting(): List<Waiter> = buildList {
 +        val limit = if (foreground) FOREGROUND_LIMIT else BACKGROUND_LIMIT
 +        while (active < limit && waiting.isNotEmpty()) {
++            if (foreground && active == limit - 1 && waiting.first().libraryBackground) break
 +            val waiter = waiting.removeFirst()
 +            waiter.admitted = true
 +            active++
@@ -28075,7 +28323,7 @@ index c666b82..d97b4b4 100644
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/extension/ExtensionsTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/extension/ExtensionsTab.kt
-index efc3654..384bcac 100644
+index efc3654..9c1f616 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/extension/ExtensionsTab.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/extension/ExtensionsTab.kt
 @@ -1,6 +1,22 @@
@@ -28168,7 +28416,7 @@ index efc3654..384bcac 100644
 +                ),
 +                AppBar.OverflowAction(
 +                    title = stringResource(ATMR.strings.recover_library_sources),
-+                    onClick = { LibraryUpdateJob.startSourceRecovery(context) },
++                    onClick = { LibraryUpdateJob.startSourceRecovery(context, deep = true) },
 +                ),
 +                AppBar.OverflowAction(
 +                    title = stringResource(ATMR.strings.repository_discovery),
@@ -35255,7 +35503,7 @@ index 54a5838..c038cdf 100644
      @Immutable
      data class Item(
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/more/MoreTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/more/MoreTab.kt
-index a6e576c..a198a04 100644
+index a6e576c..8dbe3eb 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/more/MoreTab.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/more/MoreTab.kt
 @@ -24,7 +24,6 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -35266,15 +35514,16 @@ index a6e576c..a198a04 100644
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.StateFlow
  import kotlinx.coroutines.flow.asStateFlow
-@@ -67,10 +66,17 @@ data object MoreTab : Tab {
+@@ -67,10 +66,18 @@ data object MoreTab : Tab {
              onIncognitoModeChange = { viewModel.incognitoMode = it },
              onClickDownloadQueue = { navigator.push(DownloadQueueScreen) },
              onClickCategories = { navigator.push(CategoryScreen()) },
 -            onClickStats = { navigator.push(eu.kanade.tachiyomi.ui.profile.YomotsuProfileScreen()) },
 -            onClickDataAndStorage = { navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage)) },
-+            onClickStats = {
++            onClickJourney = {
 +                navigator.push(eu.kanade.tachiyomi.ui.profile.PolarisProfileScreen())
 +            },
++            onClickReadingStats = { navigator.push(eu.kanade.tachiyomi.ui.stats.StatsScreen()) },
 +            onClickDataAndStorage = {
 +                navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage))
 +            },
@@ -35286,7 +35535,7 @@ index a6e576c..a198a04 100644
          )
      }
  }
-@@ -83,23 +89,26 @@ class MoreViewModel(
+@@ -83,23 +90,26 @@ class MoreViewModel(
      var downloadedOnly by preferences.downloadedOnly.asState(viewModelScope)
      var incognitoMode by preferences.incognitoMode.asState(viewModelScope)
  
@@ -35323,7 +35572,7 @@ index a6e576c..a198a04 100644
                  }
          }
      }
-@@ -107,6 +116,8 @@ class MoreViewModel(
+@@ -107,6 +117,8 @@ class MoreViewModel(
  
  sealed interface DownloadQueueState {
      data object Stopped : DownloadQueueState
@@ -44126,10 +44375,10 @@ index cf639e4..6d59dd0 100644
              updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
          } catch (e: Throwable) {
 diff --git a/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt b/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
-index d016eaa..c2af13a 100644
+index d016eaa..13f8899 100644
 --- a/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
 +++ b/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
-@@ -1,26 +1,32 @@
+@@ -1,26 +1,34 @@
  package mihon.domain.source.interactor
  
  import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
@@ -44141,7 +44390,9 @@ index d016eaa..c2af13a 100644
  import eu.kanade.tachiyomi.data.download.DownloadManager
  import eu.kanade.tachiyomi.source.Source
  import eu.kanade.tachiyomi.source.model.SManga
++import eu.kanade.tachiyomi.source.model.SMangaUpdate
 +import eu.kanade.tachiyomi.source.selection.AutomaticSourceCatalog
++import eu.kanade.tachiyomi.source.selection.WorkRefreshGate
 +import kotlin.time.Clock
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.serialization.json.JsonObject
@@ -44164,7 +44415,7 @@ index d016eaa..c2af13a 100644
  
  class UpdateMangaFromRemote(
      private val sourceManager: SourceManager,
-@@ -30,6 +36,7 @@ class UpdateMangaFromRemote(
+@@ -30,6 +38,7 @@ class UpdateMangaFromRemote(
      private val coverCache: CoverCache,
      private val libraryPreferences: LibraryPreferences,
      private val downloadManager: DownloadManager,
@@ -44172,7 +44423,7 @@ index d016eaa..c2af13a 100644
  ) {
      suspend operator fun invoke(
          manga: Manga,
-@@ -37,6 +44,11 @@ class UpdateMangaFromRemote(
+@@ -37,6 +46,12 @@ class UpdateMangaFromRemote(
          fetchChapters: Boolean = false,
          manualFetch: Boolean = false,
          fetchWindow: Pair<Long, Long> = Pair(0, 0),
@@ -44181,10 +44432,11 @@ index d016eaa..c2af13a 100644
 +        foreground: Boolean = false,
 +        requestedChapter: ChapterVersions.Key? = null,
 +        completeDiscovery: Boolean = false,
++        libraryBackground: Boolean = false,
      ): Result<RemoteMangaUpdate> {
          val source = sourceManager.getOrStub(manga.source)
          return invoke(
-@@ -45,6 +57,12 @@ class UpdateMangaFromRemote(
+@@ -45,6 +60,13 @@ class UpdateMangaFromRemote(
              fetchDetails = fetchDetails,
              fetchChapters = fetchChapters,
              manualFetch = manualFetch,
@@ -44194,10 +44446,11 @@ index d016eaa..c2af13a 100644
 +            foreground = foreground,
 +            requestedChapter = requestedChapter,
 +            completeDiscovery = completeDiscovery,
++            libraryBackground = libraryBackground,
          )
      }
  
-@@ -55,87 +73,187 @@ class UpdateMangaFromRemote(
+@@ -55,87 +77,193 @@ class UpdateMangaFromRemote(
          fetchChapters: Boolean = false,
          manualFetch: Boolean = false,
          fetchWindow: Pair<Long, Long> = Pair(0, 0),
@@ -44206,6 +44459,7 @@ index d016eaa..c2af13a 100644
 +        foreground: Boolean = false,
 +        requestedChapter: ChapterVersions.Key? = null,
 +        completeDiscovery: Boolean = false,
++        libraryBackground: Boolean = false,
      ): Result<RemoteMangaUpdate> {
          return try {
 -            val chapters = chapterRepository.getChapterByMangaId(manga.id)
@@ -44227,46 +44481,50 @@ index d016eaa..c2af13a 100644
 -                fetchWindow = fetchWindow,
 -            )
 -            val updatedManga = mangaRepository.getMangaById(manga.id)
-+            sourceCatalog.withWorkLock(manga.id) {
++            sourceCatalog.withWorkLock(manga.id, foreground) {
 +                val manga = mangaRepository.getMangaById(manga.id)
 +                val chapters =
 +                    chapterRepository.getChapterByMangaId(manga.id).sortedBy { it.sourceOrder }
 +                var savedCover: String? = null
-+                val update = withIOContext {
-+                    sourceCatalog.fetch(
-+                        source,
-+                        manga,
-+                        chapters,
-+                        fetchDetails,
-+                        fetchChapters,
-+                        allowSourceDiscovery,
-+                        recoverOnly = recoverOnly,
-+                        foreground = foreground,
-+                        requestedChapter = requestedChapter,
-+                        completeDiscovery = completeDiscovery,
-+                        onCatalogueCover = { cover ->
-+                            if (saveCatalogueCover(manga, cover)) savedCover = cover
-+                        },
-+                    )
-+                        ?: source.getMangaUpdate(
-+                            manga =
-+                                manga.toSManga().also { remote ->
-+                                    remote.memo =
-+                                        JsonObject(
-+                                            remote.memo.filterKeys { !it.startsWith("polaris.") }
-+                                        )
-+                                },
-+                            chapters =
-+                                chapters
-+                                    .filter {
-+                                        (ChapterOrigin.from(it.memo)?.sourceId ?: manga.source) ==
-+                                            source.id
-+                                    }
-+                                    .map(Chapter::toRemoteSChapter),
-+                            fetchDetails = fetchDetails,
-+                            fetchChapters = fetchChapters,
++                val request: suspend () -> SMangaUpdate = {
++                    withIOContext {
++                        sourceCatalog.fetch(
++                            source,
++                            manga,
++                            chapters,
++                            fetchDetails,
++                            fetchChapters,
++                            allowSourceDiscovery,
++                            recoverOnly = recoverOnly,
++                            foreground = foreground,
++                            requestedChapter = requestedChapter,
++                            completeDiscovery = completeDiscovery,
++                            libraryBackground = libraryBackground,
++                            onCatalogueCover = { cover ->
++                                if (saveCatalogueCover(manga, cover)) savedCover = cover
++                            },
 +                        )
++                            ?: source.getMangaUpdate(
++                                manga =
++                                    manga.toSManga().also { remote ->
++                                        remote.memo =
++                                            JsonObject(
++                                                remote.memo.filterKeys { !it.startsWith("polaris.") }
++                                            )
++                                    },
++                                chapters =
++                                    chapters
++                                        .filter {
++                                            (ChapterOrigin.from(it.memo)?.sourceId ?: manga.source) ==
++                                                source.id
++                                        }
++                                        .map(Chapter::toRemoteSChapter),
++                                fetchDetails = fetchDetails,
++                                fetchChapters = fetchChapters,
++                            )
++                    }
 +                }
++                val update = if (libraryBackground) sourceCatalog.libraryNetwork(manga.id, request) else request()
 +                // A source pin chosen during a network refresh must never be overwritten by its old
 +                // snapshot.
 +                mangaRepository.updateMemo(manga.id) { latest ->
@@ -44297,23 +44555,24 @@ index d016eaa..c2af13a 100644
 +                val updatedManga = mangaRepository.getMangaById(manga.id)
  
 -            Result.success(RemoteMangaUpdate(manga = updatedManga, newChapters = newChapters))
-+                val oldKeys = chapters.map(ChapterVersions::key).toSet()
-+                val allUpdated = chapterRepository.getChapterByMangaId(manga.id)
-+                val logicalNew =
++                val logicalNew = if (newChapters.isEmpty()) {
++                    emptyList()
++                } else {
++                    val oldKeys = chapters.mapTo(hashSetOf(), ChapterVersions::key)
++                    val newIds = newChapters.mapTo(hashSetOf()) { it.id }
++                    val allUpdated = chapterRepository.getChapterByMangaId(manga.id)
 +                    ChapterVersions.sequence(
-+                            allUpdated,
-+                            manga.source,
-+                            WorkSources.from(updatedManga.memo).pinned?.sourceId,
-+                        )
-+                        .filter {
-+                            it.group.key !in oldKeys &&
-+                                it.group.versions.any { version ->
-+                                    newChapters.any { n -> n.id == version.id }
-+                                }
-+                        }
++                        allUpdated,
++                        manga.source,
++                        WorkSources.from(updatedManga.memo).pinned?.sourceId,
++                    )
++                        .filter { it.group.key !in oldKeys && it.group.versions.any { version -> version.id in newIds } }
 +                        .map { it.chapter }
++                }
 +                Result.success(RemoteMangaUpdate(manga = updatedManga, newChapters = logicalNew))
 +            }
++        } catch (e: WorkRefreshGate.DeferredToReader) {
++            Result.failure(e)
 +        } catch (e: CancellationException) {
 +            throw e
          } catch (e: Exception) {
@@ -67637,10 +67896,10 @@ index 0000000..f10fe88
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
 new file mode 100644
-index 0000000..ce703ff
+index 0000000..9190dd6
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
-@@ -0,0 +1,573 @@
+@@ -0,0 +1,576 @@
 +package eu.kanade.tachiyomi.data.backup.restore
 +
 +import android.content.ContentResolver
@@ -67876,6 +68135,9 @@ index 0000000..ce703ff
 +        assertEquals(400L, progress.lastReadAt)
 +        assertEquals(25L, progress.readDuration)
 +        assertEquals(0L, progress.page)
++        val recorded = database.historyQueries.getReadingStatsEntries().awaitAsList().single()
++        assertEquals(work.id, recorded._id)
++        assertEquals(25L, recorded.duration)
 +    }
 +
 +    @Test
@@ -70242,10 +70504,10 @@ index 0000000..e75faf5
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/extension/preparation/PreparationPlanTest.kt b/app/src/test/java/eu/kanade/tachiyomi/extension/preparation/PreparationPlanTest.kt
 new file mode 100644
-index 0000000..8daa45e
+index 0000000..ae34163
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/extension/preparation/PreparationPlanTest.kt
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,211 @@
 +package eu.kanade.tachiyomi.extension.preparation
 +
 +import eu.kanade.tachiyomi.extension.model.Extension
@@ -70358,6 +70620,24 @@ index 0000000..8daa45e
 +        assertEquals(setOf(first.pkgName), both.conflicts)
 +        assertTrue(both.extensions.isEmpty())
 +        assertEquals(listOf(first), plan(listOf(first, other)).extensions)
++    }
++
++    @Test
++    fun `both repositories can be prepared together after choosing the origin of an overlap`() {
++        val a = store("a")
++        val b = store("b", "b".repeat(64))
++        val fromA = extension("overlap", a)
++        val fromB = extension("overlap", b)
++        val unique = extension("unique", b)
++        val selected = setOf(RepositoryIdentity.of(a), RepositoryIdentity.of(b))
++        val plan = PreparationPlanner.create(
++            listOf(fromA, fromB, unique), selected, emptyMap(), emptySet(),
++            PreparationSelection.LANGUAGES, setOf("en"), emptySet(), emptySet(), false,
++            preferredRepositories = mapOf("overlap" to RepositoryIdentity.of(a)),
++        )
++        assertEquals(setOf(fromA, unique), plan.extensions.toSet())
++        assertEquals(setOf(fromA, fromB), plan.repositoryChoices.getValue("overlap").toSet())
++        assertTrue(plan.conflicts.isEmpty())
 +    }
 +
 +    @Test
@@ -71509,10 +71789,10 @@ index 0000000..a64600f
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt
 new file mode 100644
-index 0000000..ae34d5f
+index 0000000..858997b
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt
-@@ -0,0 +1,1602 @@
+@@ -0,0 +1,1638 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.source.service.SourcePreferences
@@ -71633,6 +71913,7 @@ index 0000000..ae34d5f
 +    }
 +
 +    private class Manager(private val providers: List<Provider>) : SourceManager {
++        var inventoryReads = 0
 +        override val isInitialized = MutableStateFlow(true)
 +        override val sources = MutableStateFlow<List<Source>>(providers)
 +
@@ -71642,7 +71923,10 @@ index 0000000..ae34d5f
 +
 +        override fun getAll(): List<Source> = providers
 +
-+        override fun getOnlineSources(): List<HttpSource> = providers
++        override fun getOnlineSources(): List<HttpSource> {
++            inventoryReads++
++            return providers
++        }
 +
 +        override fun getStubSources(): List<StubSource> = emptyList()
 +    }
@@ -72797,6 +73081,38 @@ index 0000000..ae34d5f
 +            saved.copy(thumbnailUrl = null, memo = WorkSources(pinned = pin).attach(saved.memo)),
 +        ))
 +        assertFalse(catalog.needsLibraryRecovery(saved.copy(source = 42, favorite = false)))
++    }
++
++    @Test
++    fun `quick library pass leaves unavailable works for recovery without querying alternatives`() = runTest {
++        val title = "A Jornada do Retorno"
++        val alternative = Provider(2, 3, "pt-br", title, matchQuery = true)
++        val original = StubSource(1, "", "Old source")
++        val saved = work().copy(title = title, favorite = true)
++        val catalog = catalog(Manager(listOf(alternative)), preferences())
++        val update = runCatching {
++            catalog.fetch(original, saved, emptyList(), false, true, false, libraryBackground = true)
++        }
++        assertTrue(update.exceptionOrNull() is tachiyomi.domain.chapter.model.NoChaptersException)
++        assertEquals(0, alternative.searches)
++    }
++
++    @Test
++    fun `quick library pass refreshes remembered sources without enumerating the installed inventory`() = runTest {
++        val original = Provider(1, 3)
++        val alternative = Provider(2, 4)
++        val manager = Manager(listOf(original, alternative))
++        val saved = work().copy(favorite = true)
++        val binding = WorkSource(2, alternative.name, "en", "/work", saved.title, saved.author)
++        val memo = WorkSources(candidates = listOf(binding), installedFingerprint = "existing")
++            .attach(saved.memo)
++
++        val result = catalog(manager, preferences())
++            .fetch(original, saved.copy(memo = memo), emptyList(), false, true, false, libraryBackground = true)!!
++
++        assertTrue(result.chapters.any { ChapterOrigin.from(it.memo)?.sourceId == alternative.id })
++        assertEquals("existing", WorkSources.from(result.manga.memo).installedFingerprint)
++        assertEquals(0, manager.inventoryReads)
 +    }
 +
 +    @Test
@@ -74028,10 +74344,10 @@ index 0000000..d44b93c
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/SourceDiscoveryConcurrencyTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/SourceDiscoveryConcurrencyTest.kt
 new file mode 100644
-index 0000000..5949f76
+index 0000000..8caa19c
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/SourceDiscoveryConcurrencyTest.kt
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,290 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import java.util.concurrent.atomic.AtomicBoolean
@@ -74053,6 +74369,27 @@ index 0000000..5949f76
 +import org.junit.jupiter.api.Test
 +
 +class SourceDiscoveryConcurrencyTest {
++    @Test
++    fun `library refresh leaves one slot for the open work`() = runTest {
++        val limiter = SourceDiscoveryConcurrency(initialForeground = true)
++        val release = CompletableDeferred<Unit>()
++        var libraryCalls = 0
++        val library = List(4) {
++            async {
++                limiter.withPermit(libraryBackground = true) {
++                    libraryCalls++
++                    release.await()
++                }
++            }
++        }
++        runCurrent()
++        assertEquals(3, libraryCalls)
++        assertEquals("reader", limiter.withPermit(priority = true) { "reader" })
++        release.complete(Unit)
++        library.awaitAll()
++        assertEquals(4, libraryCalls)
++    }
++
 +    @Test
 +    fun `foreground requests pass background waiters without interrupting active work`() = runTest {
 +        val limiter = SourceDiscoveryConcurrency()
@@ -83008,11 +83345,14 @@ index f9322e8..ed79f47 100644
      }
  }
 diff --git a/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/NetworkHelper.kt b/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/NetworkHelper.kt
-index 9580db6..2daf42c 100644
+index 9580db6..f9880fc 100644
 --- a/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/NetworkHelper.kt
 +++ b/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/NetworkHelper.kt
-@@ -4,39 +4,53 @@ import android.content.Context
+@@ -2,42 +2,58 @@ package eu.kanade.tachiyomi.network
+ 
+ import android.content.Context
  import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
++import eu.kanade.tachiyomi.network.interceptor.NetworkDiagnosticsInterceptor
  import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
  import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 -import okhttp3.Cache
@@ -83021,9 +83361,10 @@ index 9580db6..2daf42c 100644
  import java.io.File
  import kotlin.time.Duration.Companion.minutes
  import kotlin.time.Duration.Companion.seconds
++import logcat.LogPriority
++import logcat.logcat
 +import okhttp3.Cache
 +import okhttp3.OkHttpClient
-+import okhttp3.logging.HttpLoggingInterceptor
  
 -class NetworkHelper(
 -    private val context: Context,
@@ -83038,13 +83379,13 @@ index 9580db6..2daf42c 100644
 +        context: Context,
 +        preferences: NetworkPreferences,
 +    ) : this(context, preferences, null)
-+
+ 
+-    val cookieJar = AndroidCookieJar()
 +    companion object {
 +        /** No disk cache, WebView, global cookies or host preferences in the isolated worker. */
 +        fun isolated(client: OkHttpClient): NetworkHelper = NetworkHelper(null, null, client)
 +    }
- 
--    val cookieJar = AndroidCookieJar()
++
 +    val cookieJar = AndroidCookieJar(memoryOnly = isolatedClient != null)
  
      private val clientBuilder: OkHttpClient.Builder = run {
@@ -83083,12 +83424,14 @@ index 9580db6..2daf42c 100644
 -            val httpLoggingInterceptor = HttpLoggingInterceptor().apply {
 -                level = HttpLoggingInterceptor.Level.HEADERS
 -            }
-+            val httpLoggingInterceptor =
-+                HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.HEADERS }
-             builder.addNetworkInterceptor(httpLoggingInterceptor)
+-            builder.addNetworkInterceptor(httpLoggingInterceptor)
++            builder.addNetworkInterceptor(
++                NetworkDiagnosticsInterceptor { message -> logcat(LogPriority.DEBUG) { message } },
++            )
          }
  
-@@ -57,18 +71,23 @@ class NetworkHelper(
+         when (preferences.dohProvider.get()) {
+@@ -57,18 +73,23 @@ class NetworkHelper(
          }
      }
  
@@ -83212,10 +83555,10 @@ index 00fed03..a330e96 100644
              settings,
              UserAgentMetadata.Builder(metadata)
 diff --git a/data/src/main/java/mihon/data/extension/repository/ExtensionStoreRepositoryImpl.kt b/data/src/main/java/mihon/data/extension/repository/ExtensionStoreRepositoryImpl.kt
-index fbd4317..f25dd44 100644
+index fbd4317..24f0c0b 100644
 --- a/data/src/main/java/mihon/data/extension/repository/ExtensionStoreRepositoryImpl.kt
 +++ b/data/src/main/java/mihon/data/extension/repository/ExtensionStoreRepositoryImpl.kt
-@@ -23,6 +23,15 @@ class ExtensionStoreRepositoryImpl(
+@@ -23,6 +23,31 @@ class ExtensionStoreRepositoryImpl(
          return service.fetch(indexUrl).mapCatching { upsert(it) }
      }
  
@@ -83228,10 +83571,26 @@ index fbd4317..f25dd44 100644
 +        }
 +    }
 +
++    override suspend fun insertVerifiedIfMissing(store: ExtensionStore): Result<Boolean> {
++        return service.fetch(store.indexUrl).mapCatching { fetched ->
++            check(fetched.indexUrl == store.indexUrl && fetched.signingKey == store.signingKey)
++            database.transactionWithResult {
++                val existing = getAll().firstOrNull { it.indexUrl == store.indexUrl }
++                if (existing != null) {
++                    check(existing.signingKey.equals(store.signingKey, ignoreCase = true))
++                    false
++                } else {
++                    upsert(fetched)
++                    true
++                }
++            }
++        }
++    }
++
      override suspend fun insertFromPreference(indexUrl: String, name: String) {
          database.extension_storeQueries.upsert(
              indexUrl = indexUrl,
-@@ -41,6 +50,9 @@ class ExtensionStoreRepositoryImpl(
+@@ -41,6 +66,9 @@ class ExtensionStoreRepositoryImpl(
              database.extension_storeQueries.getAll().awaitAsList().forEach { store ->
                  service.fetch(store.index_url)
                      .mapCatching {
@@ -83768,19 +84127,20 @@ index cd42533..ddb1409 100644
      compilerOptions {
          freeCompilerArgs.add("-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi")
 diff --git a/domain/src/main/java/eu/kanade/tachiyomi/extension/model/Extension.kt b/domain/src/main/java/eu/kanade/tachiyomi/extension/model/Extension.kt
-index 2d6d204..60d242b 100644
+index 2d6d204..69bf692 100644
 --- a/domain/src/main/java/eu/kanade/tachiyomi/extension/model/Extension.kt
 +++ b/domain/src/main/java/eu/kanade/tachiyomi/extension/model/Extension.kt
-@@ -30,6 +30,8 @@ sealed class Extension {
+@@ -30,6 +30,9 @@ sealed class Extension {
          val isObsolete: Boolean = false,
          val isShared: Boolean,
          val store: ExtensionStore? = null,
 +        val securityWarnings: List<String> = emptyList(),
 +        val executionMode: String = "compatibility",
++        val signingCertSha256: String? = null,
      ) : Extension()
  
      data class Available(
-@@ -46,18 +48,9 @@ sealed class Extension {
+@@ -46,18 +49,9 @@ sealed class Extension {
          val store: ExtensionStore,
      ) : Extension() {
  
@@ -83801,7 +84161,7 @@ index 2d6d204..60d242b 100644
              }
          }
      }
-@@ -69,6 +62,8 @@ sealed class Extension {
+@@ -69,6 +63,8 @@ sealed class Extension {
          override val versionCode: Long,
          override val libVersion: Double,
          val signatureHash: String,
@@ -83811,14 +84171,16 @@ index 2d6d204..60d242b 100644
          override val isNsfw: Boolean = false,
      ) : Extension()
 diff --git a/domain/src/main/java/mihon/domain/extension/repository/ExtensionStoreRepository.kt b/domain/src/main/java/mihon/domain/extension/repository/ExtensionStoreRepository.kt
-index 3ab4770..527bf8d 100644
+index 3ab4770..ebaacb8 100644
 --- a/domain/src/main/java/mihon/domain/extension/repository/ExtensionStoreRepository.kt
 +++ b/domain/src/main/java/mihon/domain/extension/repository/ExtensionStoreRepository.kt
-@@ -7,6 +7,8 @@ import mihon.domain.extension.model.ExtensionStore
+@@ -7,6 +7,10 @@ import mihon.domain.extension.model.ExtensionStore
  interface ExtensionStoreRepository {
      suspend fun insert(indexUrl: String): Result<Unit>
  
 +    suspend fun insertVerified(store: ExtensionStore): Result<Unit>
++
++    suspend fun insertVerifiedIfMissing(store: ExtensionStore): Result<Boolean>
 +
      suspend fun insertFromPreference(indexUrl: String, name: String)
  
@@ -84074,10 +84436,10 @@ index 0000000..5dbb16c
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterOrigin.kt b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterOrigin.kt
 new file mode 100644
-index 0000000..6f16661
+index 0000000..4672e38
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterOrigin.kt
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,46 @@
 +package tachiyomi.domain.chapter.model
 +
 +import kotlinx.serialization.Serializable
@@ -84106,11 +84468,14 @@ index 0000000..6f16661
 +        const val URL_PREFIX = "polaris://source/"
 +        private val json = Json { ignoreUnknownKeys = true }
 +
-+        fun from(memo: JsonObject): ChapterOrigin? = runCatching {
-+            json.decodeFromJsonElement<ChapterOrigin>(memo.getValue(KEY)).takeIf {
-+                it.chapterUrl.isNotBlank() && it.mangaUrl.isNotBlank() && it.rank >= 0
-+            }
-+        }.getOrNull()
++        fun from(memo: JsonObject): ChapterOrigin? {
++            val payload = memo[KEY] ?: return null
++            return runCatching {
++                json.decodeFromJsonElement<ChapterOrigin>(payload).takeIf {
++                    it.chapterUrl.isNotBlank() && it.mangaUrl.isNotBlank() && it.rank >= 0
++                }
++            }.getOrNull()
++        }
 +
 +        fun storedUrl(sourceId: Long, chapterUrl: String): String {
 +            require(chapterUrl.isNotBlank())
@@ -84803,7 +85168,7 @@ index 9713e54..230dd1f 100644
  }
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/LibraryWork.kt b/domain/src/main/java/tachiyomi/domain/manga/model/LibraryWork.kt
 new file mode 100644
-index 0000000..bdcef3c
+index 0000000..15a844e
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/manga/model/LibraryWork.kt
 @@ -0,0 +1,111 @@
@@ -84896,24 +85261,24 @@ index 0000000..bdcef3c
 +
 +        private val json = Json { ignoreUnknownKeys = true }
 +
-+        fun from(memo: JsonObject): LibraryWork? =
-+            runCatching {
-+                    json.decodeFromJsonElement<LibraryWork>(memo.getValue(KEY)).takeIf { group ->
-+                        group.editions.size in 2..16 &&
-+                            group.editions.map { it.source to it.url }.distinct().size ==
-+                                group.editions.size &&
-+                            group.editions.all {
-+                                it.source != 0L &&
-+                                    it.source != MERGED_SOURCE_ID &&
-+                                    it.url.length in 1..8192 &&
-+                                    it.title.length in 1..1000
-+                            } &&
-+                            group.editions.any {
-+                                it.source == group.primarySource && it.url == group.primaryUrl
-+                            }
-+                    }
++        fun from(memo: JsonObject): LibraryWork? {
++            val payload = memo[KEY] ?: return null
++            return runCatching {
++                json.decodeFromJsonElement<LibraryWork>(payload).takeIf { group ->
++                    group.editions.size in 2..16 &&
++                        group.editions.map { it.source to it.url }.distinct().size == group.editions.size &&
++                        group.editions.all {
++                            it.source != 0L &&
++                                it.source != MERGED_SOURCE_ID &&
++                                it.url.length in 1..8192 &&
++                                it.title.length in 1..1000
++                        } &&
++                        group.editions.any {
++                            it.source == group.primarySource && it.url == group.primaryUrl
++                        }
 +                }
-+                .getOrNull()
++            }.getOrNull()
++        }
 +
 +        fun without(memo: JsonObject) = JsonObject(memo - KEY)
 +    }
@@ -85062,10 +85427,10 @@ index 0000000..69eff95
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/WorkSources.kt b/domain/src/main/java/tachiyomi/domain/manga/model/WorkSources.kt
 new file mode 100644
-index 0000000..ddf36f0
+index 0000000..178b513
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/manga/model/WorkSources.kt
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,55 @@
 +package tachiyomi.domain.manga.model
 +
 +import kotlinx.serialization.Serializable
@@ -85113,9 +85478,12 @@ index 0000000..ddf36f0
 +        const val KEY = "polaris.work.sources.v1"
 +        private val json = Json { ignoreUnknownKeys = true }
 +
-+        fun from(memo: JsonObject): WorkSources =
-+            runCatching { json.decodeFromJsonElement<WorkSources>(memo.getValue(KEY)) }
-+                .getOrDefault(WorkSources())
++        private val empty = WorkSources()
++
++        fun from(memo: JsonObject): WorkSources {
++            val payload = memo[KEY] ?: return empty
++            return runCatching { json.decodeFromJsonElement<WorkSources>(payload) }.getOrDefault(empty)
++        }
 +    }
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/repository/LibraryWorkRepository.kt b/domain/src/main/java/tachiyomi/domain/manga/repository/LibraryWorkRepository.kt
@@ -85809,7 +86177,7 @@ index 9839272..0ac8bdd 100644
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index 7ed4795..f902eb6 100644
+index 7ed4795..fd1d7ec 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -85821,7 +86189,7 @@ index 7ed4795..f902eb6 100644
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -73,12 +73,383 @@
+@@ -73,12 +73,400 @@
      <string name="repository_add_error">Could not add this repository. Check your connection and try again.</string>
      <string name="repository_refresh_error">Repository added, but extension listings could not be refreshed. Refresh the Extensions screen.</string>
      <string name="chapter_group_version">Group/version: %1$s</string>
@@ -86001,7 +86369,7 @@ index 7ed4795..f902eb6 100644
 +    <string name="preparation_language_help">The proposed languages provide alternatives for old backups and missing chapters in repositories you reviewed. Review the batch before preparing it; your browsing filters stay unchanged.</string>
 +    <string name="preparation_all_languages">Select all languages</string>
 +    <string name="preparation_missing">%1$d library sources were not found in the loaded catalogs. Their books and progress will be kept.</string>
-+    <string name="preparation_conflicts">%1$d packages appear in conflicting repositories or versions and were excluded. Go back and select only one repository for them.</string>
++    <string name="preparation_conflicts">%1$d packages need review. Choose a repository where options are shown. The other packages can still be prepared together.</string>
 +    <string name="preparation_review_count">%1$d extensions selected for preparation.</string>
 +    <string name="preparation_download_notice">Extensions will be installed inside Polaris. Extensions already installed as Android apps will be kept. Downloads may use significant data and storage; total size is not supplied by the catalogs. Nothing starts until you confirm.</string>
 +    <string name="preparation_empty">No new extensions in this selection. They may already be installed; check the languages, repositories or manual selection.</string>
@@ -86164,6 +86532,23 @@ index 7ed4795..f902eb6 100644
 +    <string name="library_duplicate_preferred_title">Suggested title: %1$s</string>
 +    <string name="library_duplicate_help">Open each work to compare the title, source, and chapters. Suggestions leave the library records in place.</string>
 +    <string name="polaris_crash_title">Polaris closed unexpectedly</string>
++    <string name="polaris_sync_restore_sources">Restore sources</string>
++    <string name="polaris_sync_auto_sources">Sync sources with your library</string>
++    <string name="polaris_sync_auto_sources_consent">Polaris will add verified repositories from this account and prepare compatible extensions during automatic sync. Sources unavailable on this device will stay pending.</string>
++    <string name="polaris_sync_auto_sources_enable">Enable</string>
++    <string name="polaris_reading_stats">Reading stats</string>
++    <string name="polaris_library_preparing_sources">Preparing sources and the library queue…</string>
++    <string name="polaris_library_update_timeout">This work took too long to refresh. Open it to try again.</string>
++    <string name="polaris_reading_stats_empty">Reading activity will appear here.</string>
++    <string name="polaris_reading_works">Works read</string>
++    <string name="polaris_reading_genres">Genres read</string>
++    <string name="polaris_reading_favorite_genre">Most-read genre · %1$s</string>
++    <string name="polaris_reading_genre_summary">%1$d works · %2$d chapters</string>
++    <string name="polaris_reading_time_per_work">Reading time by work</string>
++    <string name="polaris_reading_work_chapters">%1$d chapters read</string>
++    <string name="polaris_sync_restore_sources_legacy">The other device sent source IDs only. Update Polaris there to bring its repositories and extension identities as well.</string>
++    <string name="polaris_sync_restore_sources_review">Review %1$d repositories and recover the extensions for %2$d missing sources. Only compatible packages from verifiable repositories are prepared.</string>
++    <string name="polaris_sync_restore_sources_result">Repositories added: %1$d. Repositories pending: %2$d. Extensions or sources still pending: %3$d.</string>
 +    <string name="polaris_crash_description">Save the report to Drive or another location, or reopen Polaris.</string>
 +    <string name="polaris_crash_save">Save crash report</string>
 +    <string name="polaris_crash_save_summary">Save the latest report to Drive or another location.</string>
@@ -86208,7 +86593,7 @@ index 7ed4795..f902eb6 100644
 +    <string name="polaris_sync_close">Close</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index d1748bc..087788e 100644
+index d1748bc..41db61f 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -86220,7 +86605,7 @@ index d1748bc..087788e 100644
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -73,12 +73,383 @@
+@@ -73,12 +73,400 @@
      <string name="repository_add_error">Não foi possível adicionar o repositório. Confira a conexão e tente novamente.</string>
      <string name="repository_refresh_error">Repositório adicionado, mas não foi possível atualizar as extensões. Atualize a tela Extensões.</string>
      <string name="chapter_group_version">Grupo/versão: %1$s</string>
@@ -86400,7 +86785,7 @@ index d1748bc..087788e 100644
 +    <string name="preparation_language_help">Os idiomas propostos ajudam a recuperar obras de backups antigos e completar capítulos nos repositórios que você revisou. Confira o lote antes de preparar; seus filtros de navegação não são alterados.</string>
 +    <string name="preparation_all_languages">Selecionar todos os idiomas</string>
 +    <string name="preparation_missing">%1$d fontes da biblioteca não foram encontradas nos catálogos carregados. Suas obras e seu progresso serão mantidos.</string>
-+    <string name="preparation_conflicts">%1$d pacotes aparecem em repositórios ou versões conflitantes e foram excluídos. Volte e selecione apenas um repositório para eles.</string>
++    <string name="preparation_conflicts">%1$d pacotes precisam de revisão. Escolha um repositório onde houver opções. Os outros pacotes podem ser preparados juntos.</string>
 +    <string name="preparation_review_count">%1$d extensões selecionadas para preparação.</string>
 +    <string name="preparation_download_notice">As extensões serão instaladas dentro do Polaris. Extensões já instaladas como aplicativos Android serão mantidas. Os downloads podem consumir muitos dados e espaço; os catálogos não informam o tamanho total. Nada começa antes da sua confirmação.</string>
 +    <string name="preparation_empty">Nenhuma extensão nova nesta seleção. Elas podem já estar instaladas; confira os idiomas, repositórios ou a seleção manual.</string>
@@ -86563,6 +86948,23 @@ index d1748bc..087788e 100644
 +    <string name="library_duplicate_preferred_title">Título sugerido: %1$s</string>
 +    <string name="library_duplicate_help">Abra cada obra para comparar título, fonte e capítulos. As sugestões mantêm os registros da biblioteca.</string>
 +    <string name="polaris_crash_title">O Polaris fechou inesperadamente</string>
++    <string name="polaris_sync_restore_sources">Restaurar fontes</string>
++    <string name="polaris_sync_auto_sources">Sincronizar fontes junto com a biblioteca</string>
++    <string name="polaris_sync_auto_sources_consent">O Polaris vai adicionar os repositórios verificados desta conta e preparar extensões compatíveis durante a sincronização automática. As fontes indisponíveis neste aparelho ficam pendentes.</string>
++    <string name="polaris_sync_auto_sources_enable">Ativar</string>
++    <string name="polaris_reading_stats">Estatísticas de leitura</string>
++    <string name="polaris_library_preparing_sources">Preparando as fontes e a fila da biblioteca…</string>
++    <string name="polaris_library_update_timeout">A atualização desta obra demorou demais. Abra a obra para tentar novamente.</string>
++    <string name="polaris_reading_stats_empty">Sua atividade de leitura aparecerá aqui.</string>
++    <string name="polaris_reading_works">Obras lidas</string>
++    <string name="polaris_reading_genres">Gêneros lidos</string>
++    <string name="polaris_reading_favorite_genre">Gênero mais lido · %1$s</string>
++    <string name="polaris_reading_genre_summary">%1$d obras · %2$d capítulos</string>
++    <string name="polaris_reading_time_per_work">Tempo de leitura por obra</string>
++    <string name="polaris_reading_work_chapters">%1$d capítulos lidos</string>
++    <string name="polaris_sync_restore_sources_legacy">O outro aparelho enviou só a lista de fontes. Atualize o Polaris nele para trazer também os repositórios e identificar as extensões.</string>
++    <string name="polaris_sync_restore_sources_review">Confira %1$d repositórios e recupere as extensões de %2$d fontes ausentes. O Polaris prepara os pacotes compatíveis de repositórios verificáveis.</string>
++    <string name="polaris_sync_restore_sources_result">Repositórios adicionados: %1$d. Repositórios pendentes: %2$d. Extensões ou fontes ainda pendentes: %3$d.</string>
 +    <string name="polaris_crash_description">Salve o relatório no Drive ou em outro local, ou reabra o Polaris.</string>
 +    <string name="polaris_crash_save">Salvar relatório de travamento</string>
 +    <string name="polaris_crash_save_summary">Salve o relatório mais recente no Drive ou em outro local.</string>
@@ -87952,10 +88354,10 @@ index 038444c..1597b9b 100644
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 new file mode 100644
-index 0000000..12d40b7
+index 0000000..d22e8f1
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,527 @@
 +package eu.kanade.presentation.more.settings.screen.data
 +
 +import android.app.Activity
@@ -87965,6 +88367,8 @@ index 0000000..12d40b7
 +import androidx.activity.result.contract.ActivityResultContracts
 +import androidx.compose.foundation.Image
 +import androidx.compose.foundation.clickable
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
 +import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.foundation.layout.Column
 +import androidx.compose.foundation.layout.Row
@@ -87983,6 +88387,7 @@ index 0000000..12d40b7
 +import androidx.compose.material3.ListItemDefaults
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Switch
 +import androidx.compose.material3.Text
 +import androidx.compose.material3.TextButton
 +import androidx.compose.runtime.Composable
@@ -88001,6 +88406,10 @@ index 0000000..12d40b7
 +import androidx.work.WorkInfo
 +import com.google.android.gms.auth.api.identity.AuthorizationResult
 +import com.google.android.gms.auth.api.identity.Identity
++import cafe.adriel.voyager.navigator.LocalNavigator
++import cafe.adriel.voyager.navigator.currentOrThrow
++import eu.kanade.presentation.browse.components.rememberExtensionRiskNotice
++import eu.kanade.presentation.more.settings.screen.browse.preparation.SourcePreparationScreen
 +import eu.kanade.presentation.util.relativeTimeSpanString
 +import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 +import eu.kanade.tachiyomi.data.sync.ApplyLibrarySync
@@ -88008,10 +88417,14 @@ index 0000000..12d40b7
 +import eu.kanade.tachiyomi.data.sync.DriveLibrarySyncStore
 +import eu.kanade.tachiyomi.data.sync.LibrarySyncComparison
 +import eu.kanade.tachiyomi.data.sync.LibrarySyncSnapshot
++import eu.kanade.tachiyomi.data.sync.PendingSyncSources
++import eu.kanade.tachiyomi.data.sync.SyncSourceRestorer
 +import eu.kanade.tachiyomi.util.system.workManager
 +import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.sync.withLock
++import kotlinx.coroutines.withContext
 +import tachiyomi.core.common.i18n.stringResource as contextStringResource
 +import tachiyomi.i18n.at.ATMR
 +import tachiyomi.presentation.core.i18n.stringResource
@@ -88023,12 +88436,17 @@ index 0000000..12d40b7
 +    val comparison: LibrarySyncComparison,
 +    val missingSources: Int,
 +    val missingSourceNames: List<String>,
++    val pendingSources: PendingSyncSources,
 +)
++
++private data class SourceRestorePreview(val account: String, val plan: PendingSyncSources)
 +
 +@Composable
 +internal fun LibrarySyncPreference() {
 +    val activity = LocalActivity.current ?: return
 +    val auth = remember(activity) { Identity.getAuthorizationClient(activity) }
++    val navigator = LocalNavigator.currentOrThrow
++    val requestExtensionConsent = rememberExtensionRiskNotice(reviewPausedExtensionsOnEntry = false)
 +    val scope = rememberCoroutineScope()
 +    val context = activity.applicationContext
 +    val status by remember(context) { AutomaticLibrarySync.observeStatus(context) }
@@ -88039,6 +88457,8 @@ index 0000000..12d40b7
 +    var showDetails by remember { mutableStateOf(false) }
 +    var initialStore by remember { mutableStateOf<DriveLibrarySyncStore?>(null) }
 +    var comparison by remember { mutableStateOf<SyncPreview?>(null) }
++    var sourcePlan by remember { mutableStateOf<SourceRestorePreview?>(null) }
++    var sourceSyncConsent by remember { mutableStateOf<String?>(null) }
 +    var message by remember { mutableStateOf<String?>(null) }
 +    val failed = stringResource(ATMR.strings.polaris_sync_failed)
 +    val sendFailed = stringResource(ATMR.strings.polaris_sync_send_failed)
@@ -88069,6 +88489,7 @@ index 0000000..12d40b7
 +                        LibrarySyncComparison.compare(device, account),
 +                        missing.size,
 +                        missing.mapNotNull(account.sourceNames::get).sorted(),
++                        PendingSyncSources.compare(account, device),
 +                    )
 +                }
 +            } catch (error: CancellationException) {
@@ -88218,6 +88639,41 @@ index 0000000..12d40b7
 +                    if (status.missingSources > 0) {
 +                        Text(stringResource(ATMR.strings.polaris_sync_missing_sources, status.missingSources))
 +                    }
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        Text(
++                            stringResource(ATMR.strings.polaris_sync_auto_sources),
++                            modifier = Modifier.weight(1f),
++                        )
++                        Switch(
++                            checked = status.automaticSources,
++                            onCheckedChange = { enabled ->
++                                AutomaticLibrarySync.connectedAccount(context)?.let { account ->
++                                    if (enabled) {
++                                        showDetails = false
++                                        sourceSyncConsent = account
++                                    } else {
++                                        AutomaticLibrarySync.setSourceSync(context, account, false)
++                                    }
++                                }
++                            },
++                            enabled = !busy,
++                        )
++                    }
++                    if (status.sourcesPending) {
++                        TextButton(
++                            enabled = !busy,
++                            onClick = {
++                                scope.launch {
++                                    val plan = withContext(Dispatchers.IO) { AutomaticLibrarySync.pendingSources(context) }
++                                    showDetails = false
++                                    val account = AutomaticLibrarySync.connectedAccount(context)
++                                    if (plan?.hasWork == true && account != null) {
++                                        sourcePlan = SourceRestorePreview(account, plan)
++                                    }
++                                }
++                            },
++                        ) { Text(stringResource(ATMR.strings.polaris_sync_restore_sources)) }
++                    }
 +                    if (status.outcome == AutomaticLibrarySync.Outcome.RECONNECT ||
 +                        status.outcome == AutomaticLibrarySync.Outcome.FAILED
 +                    ) {
@@ -88241,6 +88697,76 @@ index 0000000..12d40b7
 +                    showDetails = false
 +                    AutomaticLibrarySync.disconnect(context)
 +                }, enabled = !busy) { Text(stringResource(ATMR.strings.polaris_sync_disconnect)) }
++            },
++        )
++    }
++
++    sourceSyncConsent?.let { account ->
++        AlertDialog(
++            onDismissRequest = { sourceSyncConsent = null },
++            title = { Text(stringResource(ATMR.strings.polaris_sync_auto_sources)) },
++            text = { Text(stringResource(ATMR.strings.polaris_sync_auto_sources_consent)) },
++            dismissButton = {
++                TextButton(onClick = { sourceSyncConsent = null }) {
++                    Text(androidx.compose.ui.res.stringResource(android.R.string.cancel))
++                }
++            },
++            confirmButton = {
++                TextButton(onClick = {
++                    sourceSyncConsent = null
++                    requestExtensionConsent { AutomaticLibrarySync.setSourceSync(context, account, true) }
++                }) { Text(stringResource(ATMR.strings.polaris_sync_auto_sources_enable)) }
++            },
++        )
++    }
++
++    sourcePlan?.let { (account, plan) ->
++        AlertDialog(
++            onDismissRequest = { sourcePlan = null },
++            title = { Text(stringResource(ATMR.strings.polaris_sync_restore_sources)) },
++            text = {
++                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    Text(stringResource(ATMR.strings.polaris_sync_restore_sources_review,
++                        plan.inventory.repositories.size, plan.missingSourceIds.size))
++                    if (plan.legacy) Text(stringResource(ATMR.strings.polaris_sync_restore_sources_legacy))
++                    plan.inventory.repositories.forEach { Text(it.url, style = MaterialTheme.typography.bodySmall) }
++                }
++            },
++            dismissButton = {
++                TextButton(onClick = { sourcePlan = null }) {
++                    Text(androidx.compose.ui.res.stringResource(android.R.string.cancel))
++                }
++            },
++            confirmButton = {
++                TextButton(onClick = {
++                    sourcePlan = null
++                    requestExtensionConsent {
++                        busy = true
++                        scope.launch {
++                            try {
++                                val result = AutomaticLibrarySync.session.withLock {
++                                    if (AutomaticLibrarySync.connectedAccount(context) != account) return@withLock null
++                                    SyncSourceRestorer().restore(plan)
++                                }
++                                if (result != null) {
++                                    AutomaticLibrarySync.enqueue(context)
++                                    if (result.started) navigator.push(SourcePreparationScreen())
++                                    else message = context.contextStringResource(
++                                        ATMR.strings.polaris_sync_restore_sources_result,
++                                        result.repositoriesAdded, result.repositoriesPending,
++                                        result.remaining + result.planned,
++                                    )
++                                }
++                            } catch (error: CancellationException) {
++                                throw error
++                            } catch (_: Exception) {
++                                message = failed
++                            } finally {
++                                busy = false
++                            }
++                        }
++                    }
++                }) { Text(stringResource(ATMR.strings.polaris_sync_restore_sources)) }
 +            },
 +        )
 +    }
@@ -88331,9 +88857,9 @@ index 0000000..12d40b7
 +                                    val result = ApplyLibrarySync().apply(preview.account)
 +                                    localApplied = true
 +                                    val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
-+                                    preview.store.publishDevice(preview.deviceId, local)
++                                    preview.store.publishDevice(preview.deviceId, local.withAccountSources(preview.account))
 +                                    AutomaticLibrarySync.connect(
-+                                        context, owner, result.pendingWorks, preview.missingSources,
++                                        context, owner, result.pendingWorks, preview.missingSources, preview.pendingSources,
 +                                    )
 +                                    result
 +                                }
@@ -88656,10 +89182,10 @@ index 0000000..b5938a1
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000..bc7d0a6
+index 0000000..e373558
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,163 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -88682,7 +89208,22 @@ index 0000000..bc7d0a6
 +    val works: List<Work>,
 +    val installedSources: Set<Long> = emptySet(),
 +    val sourceNames: Map<Long, String> = emptyMap(),
++    val sourceInventory: SyncSourceInventory? = null,
 +) {
++    /** Carry the account's desired sources even on a device that cannot install them. */
++    fun withAccountSources(account: LibrarySyncSnapshot?): LibrarySyncSnapshot {
++        val inherited = account?.sourceInventory ?: return this
++        val local = sourceInventory ?: SyncSourceInventory()
++        return copy(
++            sourceInventory = SyncSourceInventory(
++                (local.repositories + inherited.repositories).distinctBy { it.url }
++                    .take(SyncSourceInventory.REPOSITORY_LIMIT),
++                (local.packages + inherited.packages).distinctBy { it.name }
++                    .take(SyncSourceInventory.PACKAGE_LIMIT),
++            ),
++        )
++    }
++
 +    @Serializable
 +    data class Work(
 +        val sourceKeys: Set<String>,
@@ -89534,10 +90075,10 @@ index 0000000..6a10885
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
 new file mode 100644
-index 0000000..25c535c
+index 0000000..d7a1286
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,281 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import android.accounts.Account
@@ -89554,6 +90095,8 @@ index 0000000..25c535c
 +import com.google.android.gms.auth.api.identity.Identity
 +import com.google.android.gms.common.api.Scope
 +import eu.kanade.tachiyomi.data.backup.create.BackupCreator
++import eu.kanade.domain.source.service.SourcePreferences
++import eu.kanade.tachiyomi.extension.ExtensionManager
 +import eu.kanade.tachiyomi.util.system.workManager
 +import java.io.IOException
 +import java.security.MessageDigest
@@ -89567,6 +90110,7 @@ index 0000000..25c535c
 +import kotlinx.coroutines.sync.withLock
 +import kotlinx.coroutines.tasks.await
 +import kotlinx.coroutines.withTimeoutOrNull
++import kotlinx.serialization.json.Json
 +import tachiyomi.domain.source.service.SourceManager
 +import uy.kohesive.injekt.Injekt
 +import uy.kohesive.injekt.api.get
@@ -89602,9 +90146,11 @@ index 0000000..25c535c
 +            val change = remote?.let { ApplyLibrarySync().apply(it) }
 +            val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
 +            if (connectedAccount(context) == expected) {
-+                store.publishDevice(id, local)
-+                val missingSources = remote?.let { (it.installedSources - local.installedSources).size } ?: 0
-+                setOutcome(context, expected, Outcome.SUCCESS, change?.pendingWorks ?: 0, missingSources)
++                val plan = PendingSyncSources.compare(remote, local)
++                rememberPendingSources(context, expected, plan)
++                store.publishDevice(id, local.withAccountSources(remote))
++                setOutcome(context, expected, Outcome.SUCCESS, change?.pendingWorks ?: 0, plan.missingSourceIds.size)
++                restoreSourcesWithLibrary(context, expected, plan)
 +            }
 +            Result.success()
 +        } catch (error: CancellationException) {
@@ -89622,6 +90168,32 @@ index 0000000..25c535c
 +            retryIfAllowed(context, expected)
 +        } catch (_: Exception) {
 +            fail(context, expected)
++        }
++    }
++
++    private suspend fun restoreSourcesWithLibrary(context: Context, account: String, plan: PendingSyncSources) {
++        if (!plan.hasWork || !sourceSyncEnabled(context, account)) return
++        val preferences = Injekt.get<SourcePreferences>()
++        if (!preferences.extensionRiskAcknowledged.get()) return
++        val extensions = Injekt.get<ExtensionManager>()
++        if (extensions.preparationQueue.state.value.running) return
++        val state = prefs(context)
++        val digest = MessageDigest.getInstance("SHA-256")
++            .digest(Json.encodeToString(plan).encodeToByteArray()).toHexString()
++        val now = System.currentTimeMillis()
++        if (state.getString(LAST_SOURCE_PLAN, null) == digest &&
++            now - state.getLong(LAST_SOURCE_ATTEMPT, 0) in 0 until SOURCE_RETRY_INTERVAL
++        ) return
++        if (!sourceSyncEnabled(context, account)) return
++        state.edit().putString(LAST_SOURCE_PLAN, digest).putLong(LAST_SOURCE_ATTEMPT, now).apply()
++        try {
++            withTimeoutOrNull(55_000) {
++                SyncSourceRestorer(extensions = extensions).restore(plan) { sourceSyncEnabled(context, account) }
++            }
++        } catch (error: CancellationException) {
++            throw error
++        } catch (_: Exception) {
++            // Sources stay pending. A catalogue failure does not undo a completed library sync.
 +        }
 +    }
 +
@@ -89644,12 +90216,19 @@ index 0000000..25c535c
 +        val outcome: Outcome?,
 +        val pendingWorks: Int,
 +        val missingSources: Int,
++        val sourcesPending: Boolean,
++        val automaticSources: Boolean,
 +    )
 +
 +    companion object {
 +        private const val PENDING_WORKS = "pending_works"
 +        private const val MISSING_SOURCES = "missing_sources"
 +        private const val LAST_SUCCESS = "last_success"
++        private const val PENDING_SOURCES = "pending_sources_v1"
++        private const val AUTO_SOURCE_ACCOUNT = "automatic_sources_account"
++        private const val LAST_SOURCE_PLAN = "last_source_plan"
++        private const val LAST_SOURCE_ATTEMPT = "last_source_attempt"
++        private const val SOURCE_RETRY_INTERVAL = 30 * 60 * 1000L
 +        private const val OUTCOME = "last_outcome"
 +        internal const val WORK_TAG = "polaris-library-sync"
 +        private const val ACCOUNT = "drive_account"
@@ -89673,6 +90252,8 @@ index 0000000..25c535c
 +                outcome = Outcome.entries.firstOrNull { it.name == outcome },
 +                pendingWorks = preferences.getInt(PENDING_WORKS, 0),
 +                missingSources = preferences.getInt(MISSING_SOURCES, 0),
++                sourcesPending = preferences.contains(PENDING_SOURCES),
++                automaticSources = preferences.getString(ACCOUNT, null)?.let { sourceSyncEnabled(context, it) } == true,
 +            )
 +        }
 +
@@ -89708,12 +90289,39 @@ index 0000000..25c535c
 +            account: DriveLibrarySyncStore.DriveUser,
 +            pendingWorks: Int = 0,
 +            missingSources: Int = 0,
++            pendingSources: PendingSyncSources = PendingSyncSources(),
 +        ) {
 +            prefs(context).edit()
 +                .putString(ACCOUNT, account.permissionId)
 +                .putString(ACCOUNT_NAME, account.emailAddress)
 +                .apply()
 +            setOutcome(context, account.permissionId, Outcome.SUCCESS, pendingWorks, missingSources)
++            rememberPendingSources(context, account.permissionId, pendingSources)
++        }
++
++        internal fun pendingSources(context: Context): PendingSyncSources? =
++            prefs(context).getString(PENDING_SOURCES, null)?.let {
++                runCatching { Json.decodeFromString<PendingSyncSources>(it) }.getOrNull()
++            }
++
++        private fun sourceSyncEnabled(context: Context, account: String): Boolean =
++            connectedAccount(context) == account && prefs(context).getString(AUTO_SOURCE_ACCOUNT, null) == account
++
++        internal fun setSourceSync(context: Context, account: String, enabled: Boolean) {
++            if (connectedAccount(context) != account) return
++            val editor = prefs(context).edit().remove(LAST_SOURCE_PLAN).remove(LAST_SOURCE_ATTEMPT)
++            if (enabled) editor.putString(AUTO_SOURCE_ACCOUNT, account)
++            else editor.remove(AUTO_SOURCE_ACCOUNT)
++            editor.apply()
++            if (enabled) enqueue(context)
++        }
++
++        private fun rememberPendingSources(context: Context, account: String, plan: PendingSyncSources) {
++            if (connectedAccount(context) != account) return
++            val editor = prefs(context).edit()
++            if (plan.hasWork) editor.putString(PENDING_SOURCES, Json.encodeToString(plan))
++            else editor.remove(PENDING_SOURCES)
++            editor.apply()
 +        }
 +
 +        internal fun disconnect(context: Context) {
@@ -89773,7 +90381,7 @@ index b6280be..ac5c196 100644
  SELECT scanlator
  FROM chapters
 diff --git a/data/src/main/sqldelight/tachiyomi/data/history.sq b/data/src/main/sqldelight/tachiyomi/data/history.sq
-index 6cecd57..d602a47 100644
+index 6cecd57..a93b40f 100644
 --- a/data/src/main/sqldelight/tachiyomi/data/history.sq
 +++ b/data/src/main/sqldelight/tachiyomi/data/history.sq
 @@ -23,6 +23,11 @@ JOIN chapters C
@@ -89788,6 +90396,18 @@ index 6cecd57..d602a47 100644
  getHistoryByChapterUrlAndMangaId:
  SELECT
  H._id,
+@@ -73,3 +78,11 @@ WHERE chapter_id = :chapterId;
+ getReadDuration:
+ SELECT coalesce(sum(time_read), 0)
+ FROM history;
++
++getReadingStatsEntries:
++SELECT M._id, M.title, M.genre, C._id AS chapter_id, C.url, C.name, C.chapter_number, C.read,
++       CASE WHEN H.last_read > 0 THEN max(H.time_read, 0) ELSE 0 END AS duration
++FROM chapters C
++JOIN mangas M ON M._id = C.manga_id
++LEFT JOIN history H ON H.chapter_id = C._id
++WHERE C.read = 1 OR C.last_page_read > 0 OR H.last_read > 0;
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/cache/ChapterCache.kt b/app/src/main/java/eu/kanade/tachiyomi/data/cache/ChapterCache.kt
 index 2913b2f..1c9188b 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/cache/ChapterCache.kt
@@ -90095,10 +90715,10 @@ index 381005c..2b3ef4b 100644
      }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPayload.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPayload.kt
 new file mode 100644
-index 0000000..57b6796
+index 0000000..2e9e5a0
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPayload.kt
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,41 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +/** Validate the transport before allowing a snapshot to change local data. */
@@ -90129,6 +90749,7 @@ index 0000000..57b6796
 +
 +    fun validate(snapshot: LibrarySyncSnapshot) {
 +        require(snapshot.schemaVersion == 1) { "Unsupported library version" }
++        snapshot.sourceInventory?.validate()
 +        for (work in snapshot.works) {
 +            for (progress in work.progress) {
 +                require(progress.page in -1L..Int.MAX_VALUE.toLong()) { "Invalid reading page" }
@@ -90927,4 +91548,1081 @@ index 0000000..fc1b1e0
 +        }
 +        verify(exactly = 0) { preferences.edit() }
 +    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncSourceRestorer.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncSourceRestorer.kt
+new file mode 100644
+index 0000000..50258ff
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncSourceRestorer.kt
+@@ -0,0 +1,202 @@
++package eu.kanade.tachiyomi.data.sync
++
++import eu.kanade.domain.source.service.SourcePreferences
++import eu.kanade.tachiyomi.extension.ExtensionManager
++import eu.kanade.tachiyomi.extension.model.Extension
++import eu.kanade.tachiyomi.extension.preparation.PreparationPlanner
++import eu.kanade.tachiyomi.extension.preparation.PreparationSelection
++import eu.kanade.tachiyomi.extension.preparation.RepositoryIdentity
++import eu.kanade.tachiyomi.extension.util.RestoredRepositoryTrust
++import java.net.URI
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
++import kotlinx.serialization.Serializable
++import mihon.domain.extension.model.ExtensionStore
++import mihon.domain.extension.repository.ExtensionStoreRepository
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
++
++@Serializable
++internal data class SyncSourceInventory(
++    val repositories: List<Repository> = emptyList(),
++    val packages: List<Package> = emptyList(),
++) {
++    @Serializable
++    data class Repository(val url: String, val fingerprint: String) {
++        fun isValid() = isPublicIndex(url) &&
++            (isFingerprint(fingerprint) || fingerprint == "NOVEL_REPO")
++    }
++
++    @Serializable
++    data class Package(val name: String, val fingerprint: String?, val repository: String?) {
++        fun isValid() = name.length in 3..200 && packageName.matches(name) &&
++            (fingerprint == null || isFingerprint(fingerprint)) &&
++            (repository == null || isPublicIndex(repository))
++    }
++
++    fun validate() {
++        require(repositories.size <= REPOSITORY_LIMIT && packages.size <= PACKAGE_LIMIT)
++        require(repositories.all(Repository::isValid) && packages.all(Package::isValid))
++        require(repositories.distinctBy { it.url }.size == repositories.size)
++        require(packages.distinctBy { it.name }.size == packages.size)
++    }
++
++    companion object {
++        const val REPOSITORY_LIMIT = 64
++        const val PACKAGE_LIMIT = 1024
++        private val packageName = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
++        private val fingerprint = Regex("[a-fA-F0-9]{64}")
++
++        fun isFingerprint(value: String) = fingerprint.matches(value)
++
++        fun isPublicIndex(raw: String): Boolean {
++            if (raw.length !in 1..1024 || !RepositoryIdentity.isHttps(raw)) return false
++            val url = URI(raw)
++            val host = url.host.lowercase()
++            return url.rawQuery == null && url.port in setOf(-1, 443) &&
++                host.contains('.') && host.last().isLetter() &&
++                !host.endsWith(".local") && !host.endsWith(".localhost") && !host.endsWith(".internal")
++        }
++    }
++}
++
++@Serializable
++internal data class PendingSyncSources(
++    val inventory: SyncSourceInventory = SyncSourceInventory(),
++    val missingSourceIds: Set<Long> = emptySet(),
++    val legacy: Boolean = false,
++) {
++    val hasWork get() = inventory.repositories.isNotEmpty() || inventory.packages.isNotEmpty() || missingSourceIds.isNotEmpty()
++
++    fun matches(extension: Extension.Available, target: SyncSourceInventory.Package?): Boolean {
++        if (target == null) {
++            return legacy && extension.sources.any { it.id in missingSourceIds }
++        }
++        return extension.pkgName == target.name && target.fingerprint != null &&
++            extension.store.signingKey.equals(target.fingerprint, ignoreCase = true) &&
++            (target.repository == null || extension.store.indexUrl == target.repository)
++    }
++
++    companion object {
++        fun compare(remote: LibrarySyncSnapshot?, local: LibrarySyncSnapshot): PendingSyncSources {
++            if (remote == null) return PendingSyncSources()
++            val inventory = remote.sourceInventory
++            val localInventory = local.sourceInventory ?: SyncSourceInventory()
++            val repos = localInventory.repositories.associate { it.url to it.fingerprint }
++            val packages = localInventory.packages.associateBy { it.name }
++            return PendingSyncSources(
++                inventory = SyncSourceInventory(
++                    inventory?.repositories.orEmpty().filterNot {
++                        it.fingerprint.equals(repos[it.url], ignoreCase = true)
++                    },
++                    inventory?.packages.orEmpty().filterNot {
++                        val installed = packages[it.name]
++                        installed != null && (it.fingerprint == null ||
++                            it.fingerprint.equals(installed.fingerprint, ignoreCase = true))
++                    },
++                ),
++                missingSourceIds = (remote.installedSources - local.installedSources).take(4096).toSet(),
++                legacy = inventory == null,
++            )
++        }
++    }
++}
++
++internal class SyncSourceRestorer(
++    private val repositories: ExtensionStoreRepository = Injekt.get(),
++    private val extensions: ExtensionManager = Injekt.get(),
++    private val preferences: SourcePreferences = Injekt.get(),
++) {
++    data class Result(val repositoriesAdded: Int, val repositoriesPending: Int, val planned: Int, val remaining: Int, val started: Boolean)
++
++    suspend fun inventory(): SyncSourceInventory {
++        val stores = repositories.getAll()
++            .map { SyncSourceInventory.Repository(it.indexUrl, it.signingKey) }
++            .filter(SyncSourceInventory.Repository::isValid)
++            .sortedBy { it.url }.take(SyncSourceInventory.REPOSITORY_LIMIT)
++        val packages = extensions.installedExtensionsFlow.value.mapNotNull { installed ->
++            val signer = installed.signingCertSha256?.takeIf(SyncSourceInventory.Companion::isFingerprint)
++            val hinted = installed.store?.indexUrl?.takeIf { url ->
++                stores.any { it.url == url && it.fingerprint.equals(signer, ignoreCase = true) }
++            }
++            SyncSourceInventory.Package(installed.pkgName, signer, hinted)
++                .takeIf(SyncSourceInventory.Package::isValid)
++        }.sortedBy { it.name }.take(SyncSourceInventory.PACKAGE_LIMIT)
++        return SyncSourceInventory(stores, packages)
++    }
++
++    suspend fun restore(plan: PendingSyncSources, isAuthorized: () -> Boolean = { true }): Result = withContext(Dispatchers.IO) {
++        plan.inventory.validate()
++        var added = 0
++        var pendingRepositories = 0
++        val localRepositories = repositories.getAll().associateBy { it.indexUrl }
++        for (remote in plan.inventory.repositories) {
++            if (!isAuthorized()) return@withContext Result(added, pendingRepositories, 0, 0, false)
++            val existing = localRepositories[remote.url]
++            if (existing != null) {
++                if (!existing.signingKey.equals(remote.fingerprint, ignoreCase = true)) pendingRepositories++
++                continue
++            }
++            val identity = RestoredRepositoryTrust.identity(remote.url, remote.fingerprint)
++            // Keep the repository pending until this explicit restoration verifies it.
++            val pendingBefore = preferences.pendingRestoredRepositoryTrust.get()
++            preferences.pendingRestoredRepositoryTrust.set(pendingBefore + identity)
++            val expected = ExtensionStore(
++                remote.url, "", "", remote.fingerprint, ExtensionStore.Contact(remote.url, null), false, null,
++            )
++            val restored = withTimeoutOrNull(8_000) { repositories.insertVerifiedIfMissing(expected).getOrNull() }
++            if (restored != null) {
++                if (restored) added++
++                preferences.pendingRestoredRepositoryTrust.set(preferences.pendingRestoredRepositoryTrust.get() - identity)
++            } else {
++                if (identity !in pendingBefore) {
++                    preferences.pendingRestoredRepositoryTrust.set(preferences.pendingRestoredRepositoryTrust.get() - identity)
++                }
++                pendingRepositories++
++            }
++        }
++
++        if (!isAuthorized() || plan.inventory.packages.isEmpty() && plan.missingSourceIds.isEmpty()) {
++            return@withContext Result(added, pendingRepositories, 0, 0, false)
++        }
++        val installed = extensions.installedExtensionsFlow.value
++        val untrusted = extensions.untrustedExtensionsFlow.value
++        val available = withTimeoutOrNull(35_000) { repositories.fetchExtensions() }.orEmpty()
++        val targets = plan.inventory.packages.associateBy { it.name }
++        val candidates = available.filter { plan.matches(it, targets[it.pkgName]) }
++        val reviewed = candidates.map { RepositoryIdentity.of(it.store) }.toSet()
++        val eligible = PreparationPlanner.create(
++            available = candidates,
++            authorized = reviewed,
++            installedVersions = installed.associate { it.pkgName to Long.MAX_VALUE },
++            sharedPackages = untrusted.mapTo(hashSetOf()) { it.pkgName },
++            selection = PreparationSelection.MANUAL,
++            languages = emptySet(),
++            librarySources = plan.missingSourceIds,
++            manualPackages = candidates.mapTo(hashSetOf()) { it.pkgName },
++            includeNsfw = preferences.showNsfwSource.get(),
++        ).extensions
++        val pendingReview = preferences.pendingRestoredRepositoryTrust.get()
++        val installable = eligible.filter { candidate ->
++            val store = candidate.store
++            RestoredRepositoryTrust.identity(store.indexUrl, store.signingKey) !in pendingReview
++        }
++        ensureActive()
++        if (installable.isNotEmpty()) preferences.sourceRecoveryPending.set(true)
++        val started = extensions.preparationQueue.start(installable, consent = isAuthorized())
++        val requested = if (plan.legacy) {
++            val covered = installable.flatMap { it.sources }.mapTo(hashSetOf()) { it.id }
++            (plan.missingSourceIds - covered).size
++        } else {
++            val ready = installed.filter { extension ->
++                targets[extension.pkgName]?.let { target ->
++                    target.fingerprint == null || target.fingerprint.equals(extension.signingCertSha256, ignoreCase = true)
++                } == true
++            }.mapTo(hashSetOf()) { it.pkgName } + installable.map { it.pkgName }
++            (targets.keys - ready).size
++        }
++        Result(added, pendingRepositories, installable.size, requested, started)
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/SyncSourceInventoryTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/SyncSourceInventoryTest.kt
+new file mode 100644
+index 0000000..e1b1d0e
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/SyncSourceInventoryTest.kt
+@@ -0,0 +1,92 @@
++package eu.kanade.tachiyomi.data.sync
++
++import eu.kanade.tachiyomi.extension.model.Extension
++import kotlinx.serialization.json.Json
++import mihon.domain.extension.model.ExtensionStore
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.assertThrows
++
++class SyncSourceInventoryTest {
++    private val key = "a".repeat(64)
++    private val localRepository = SyncSourceInventory.Repository("https://catalog.example.net/repo.json", key)
++    private val packageEntry = SyncSourceInventory.Package("org.polaris.reader", key, localRepository.url)
++    private val empty = LibrarySyncSnapshot(categories = emptyList(), works = emptyList())
++
++    @Test
++    fun `an older device still exposes recoverable source IDs without inventing repositories`() {
++        val remote = Json.decodeFromString<LibrarySyncSnapshot>(
++            """{"categories":[],"works":[],"installedSources":[1,2]}""",
++        )
++        val plan = PendingSyncSources.compare(remote, empty.copy(installedSources = setOf(1)))
++        assertTrue(plan.legacy)
++        assertEquals(setOf(2L), plan.missingSourceIds)
++        assertTrue(plan.inventory.repositories.isEmpty())
++    }
++
++    @Test
++    fun `an incompatible device relays the desired inventory without claiming the source is installed`() {
++        val account = empty.copy(
++            installedSources = setOf(12),
++            sourceInventory = SyncSourceInventory(listOf(localRepository), listOf(packageEntry)),
++        )
++        val incapableDevice = empty.copy(installedSources = setOf(1), sourceInventory = SyncSourceInventory())
++        val relayed = incapableDevice.withAccountSources(account)
++        assertEquals(setOf(1L), relayed.installedSources)
++        assertEquals(account.sourceInventory, relayed.sourceInventory)
++        assertEquals(listOf(packageEntry), PendingSyncSources.compare(relayed, empty).inventory.packages)
++    }
++
++    @Test
++    fun `repository fingerprint changes remain visible and installed packages are kept`() {
++        val local = empty.copy(
++            sourceInventory = SyncSourceInventory(listOf(localRepository), listOf(packageEntry)),
++        )
++        val replacement = localRepository.copy(fingerprint = "b".repeat(64))
++        val remote = empty.copy(
++            sourceInventory = SyncSourceInventory(listOf(replacement), listOf(packageEntry)),
++        )
++        val plan = PendingSyncSources.compare(remote, local)
++        assertEquals(listOf(replacement), plan.inventory.repositories)
++        assertTrue(plan.inventory.packages.isEmpty())
++        assertFalse(plan.legacy)
++    }
++
++    @Test
++    fun `account snapshots reject repositories with secrets and duplicate package identities`() {
++        val urls = listOf(
++            "https://user:secret@example.net/repo.json",
++            "https://example.net/repo.json?token=secret",
++            "https://192.168.0.1/repo.json",
++            "https://nas.local/repo.json",
++        )
++        for (url in urls) {
++            val input = empty.copy(sourceInventory = SyncSourceInventory(listOf(localRepository.copy(url = url))))
++            assertThrows<IllegalArgumentException> { LibrarySyncPayload.validate(input) }
++        }
++        val duplicated = empty.copy(sourceInventory = SyncSourceInventory(packages = listOf(packageEntry, packageEntry)))
++        assertThrows<IllegalArgumentException> { LibrarySyncPayload.validate(duplicated) }
++        LibrarySyncPayload.validate(empty.copy(sourceInventory = SyncSourceInventory(listOf(localRepository), listOf(packageEntry))))
++    }
++
++    @Test
++    fun `restoration only matches the recorded certificate and origin`() {
++        val store = ExtensionStore(
++            localRepository.url, "Catalogue", "Catalogue", key,
++            ExtensionStore.Contact(localRepository.url, null), false, null,
++        )
++        val available = Extension.Available(
++            "Source", packageEntry.name, "1.4.1", 1, 1.4, "pt-br", false, emptyList(),
++            "https://catalog.example.net/source.apk", "", store,
++        )
++        val plan = PendingSyncSources(SyncSourceInventory(packages = listOf(packageEntry)))
++        assertTrue(plan.matches(available, packageEntry))
++        assertFalse(plan.matches(available.copy(store = store.copy(signingKey = "b".repeat(64))), packageEntry))
++        assertFalse(plan.matches(available.copy(store = store.copy(indexUrl = "https://other.example.net/repo.json")), packageEntry))
++        val wrongSigner = empty.copy(sourceInventory = SyncSourceInventory(packages = listOf(packageEntry.copy(fingerprint = "b".repeat(64)))))
++        val remote = empty.copy(sourceInventory = plan.inventory)
++        assertEquals(listOf(packageEntry), PendingSyncSources.compare(remote, wrongSigner).inventory.packages)
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenContent.kt b/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenContent.kt
+index 415f72a..5350f8d 100644
+--- a/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenContent.kt
++++ b/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenContent.kt
+@@ -1,17 +1,21 @@
+ package eu.kanade.presentation.more.stats
+ 
++import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.IntrinsicSize
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.LazyItemScope
++import androidx.compose.foundation.lazy.items
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.outlined.CollectionsBookmark
+ import androidx.compose.material.icons.outlined.LocalLibrary
+-import androidx.compose.material.icons.outlined.Schedule
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.ListItem
++import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+@@ -21,6 +25,7 @@ import eu.kanade.presentation.more.stats.components.StatsOverviewItem
+ import eu.kanade.presentation.more.stats.data.StatsData
+ import eu.kanade.presentation.util.toDurationString
+ import tachiyomi.i18n.MR
++import tachiyomi.i18n.at.ATMR
+ import tachiyomi.presentation.core.components.SectionCard
+ import tachiyomi.presentation.core.components.material.padding
+ import tachiyomi.presentation.core.i18n.stringResource
+@@ -32,11 +37,38 @@ import kotlin.time.toDuration
+ fun StatsScreenContent(
+     state: StatsScreenState.Success,
+     paddingValues: PaddingValues,
++    onWorkClick: (Long) -> Unit,
+ ) {
+     LazyColumn(
+         contentPadding = paddingValues,
+         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
+     ) {
++        item {
++            ReadingOverview(state.reading)
++        }
++        if (state.reading.genres.isNotEmpty()) {
++            item { ReadingHeading(stringResource(ATMR.strings.polaris_reading_genres)) }
++            items(state.reading.genres, key = { "genre:${it.name}" }) { genre ->
++                ListItem(
++                    headlineContent = { Text(genre.name) },
++                    supportingContent = {
++                        Text(stringResource(ATMR.strings.polaris_reading_genre_summary, genre.works, genre.chapters))
++                    },
++                    trailingContent = { Text(formatDuration(genre.duration)) },
++                )
++            }
++        }
++        if (state.reading.works.isNotEmpty()) {
++            item { ReadingHeading(stringResource(ATMR.strings.polaris_reading_time_per_work)) }
++            items(state.reading.works, key = { "work:${it.id}" }) { work ->
++                ListItem(
++                    modifier = Modifier.clickable { onWorkClick(work.id) },
++                    headlineContent = { Text(work.title) },
++                    supportingContent = { Text(stringResource(ATMR.strings.polaris_reading_work_chapters, work.chapters)) },
++                    trailingContent = { Text(formatDuration(work.duration)) },
++                )
++            }
++        }
+         item {
+             OverviewSection(state.overview)
+         }
+@@ -52,17 +84,46 @@ fun StatsScreenContent(
+     }
+ }
+ 
++@Composable
++private fun LazyItemScope.ReadingOverview(reading: StatsData.Reading) {
++    SectionCard(ATMR.strings.polaris_reading_stats) {
++        if (reading.works.isEmpty()) {
++            Text(stringResource(ATMR.strings.polaris_reading_stats_empty))
++        } else {
++            Row(Modifier.height(IntrinsicSize.Min)) {
++                StatsItem(reading.works.size.toString(), stringResource(ATMR.strings.polaris_reading_works))
++                StatsItem(reading.totalChapters.toString(), stringResource(MR.strings.label_read_chapters))
++                StatsItem(formatDuration(reading.totalDuration), stringResource(MR.strings.label_read_duration))
++            }
++            reading.genres.firstOrNull()?.let {
++                Text(stringResource(ATMR.strings.polaris_reading_favorite_genre, it.name))
++            }
++        }
++    }
++}
++
++@Composable
++private fun ReadingHeading(title: String) {
++    Text(
++        title,
++        modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
++        style = MaterialTheme.typography.titleMedium,
++    )
++}
++
++@Composable
++private fun formatDuration(duration: Long): String {
++    val context = LocalContext.current
++    val none = stringResource(MR.strings.none)
++    return remember(duration, context, none) {
++        duration.toDuration(DurationUnit.MILLISECONDS).toDurationString(context, fallback = none)
++    }
++}
++
+ @Composable
+ private fun LazyItemScope.OverviewSection(
+     data: StatsData.Overview,
+ ) {
+-    val none = stringResource(MR.strings.none)
+-    val context = LocalContext.current
+-    val readDurationString = remember(data.totalReadDuration) {
+-        data.totalReadDuration
+-            .toDuration(DurationUnit.MILLISECONDS)
+-            .toDurationString(context, fallback = none)
+-    }
+     SectionCard(MR.strings.label_overview_section) {
+         Row(
+             modifier = Modifier.height(IntrinsicSize.Min),
+@@ -72,11 +133,6 @@ private fun LazyItemScope.OverviewSection(
+                 subtitle = stringResource(MR.strings.in_library),
+                 icon = Icons.Outlined.CollectionsBookmark,
+             )
+-            StatsOverviewItem(
+-                title = readDurationString,
+-                subtitle = stringResource(MR.strings.label_read_duration),
+-                icon = Icons.Outlined.Schedule,
+-            )
+             StatsOverviewItem(
+                 title = data.completedMangaCount.toString(),
+                 subtitle = stringResource(MR.strings.label_completed_titles),
+@@ -118,10 +174,6 @@ private fun LazyItemScope.ChapterStats(
+                 data.totalChapterCount.toString(),
+                 stringResource(MR.strings.label_total_chapters),
+             )
+-            StatsItem(
+-                data.readChapterCount.toString(),
+-                stringResource(MR.strings.label_read_chapters),
+-            )
+             StatsItem(
+                 data.downloadCount.toString(),
+                 stringResource(MR.strings.label_downloaded),
+diff --git a/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenState.kt b/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenState.kt
+index c490a53..4645041 100644
+--- a/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenState.kt
++++ b/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenState.kt
+@@ -13,5 +13,6 @@ sealed interface StatsScreenState {
+         val titles: StatsData.Titles,
+         val chapters: StatsData.Chapters,
+         val trackers: StatsData.Trackers,
++        val reading: StatsData.Reading,
+     ) : StatsScreenState
+ }
+diff --git a/app/src/main/java/eu/kanade/presentation/more/stats/data/StatsData.kt b/app/src/main/java/eu/kanade/presentation/more/stats/data/StatsData.kt
+index 8ea31cd..531adeb 100644
+--- a/app/src/main/java/eu/kanade/presentation/more/stats/data/StatsData.kt
++++ b/app/src/main/java/eu/kanade/presentation/more/stats/data/StatsData.kt
+@@ -5,7 +5,6 @@ sealed interface StatsData {
+     data class Overview(
+         val libraryMangaCount: Int,
+         val completedMangaCount: Int,
+-        val totalReadDuration: Long,
+     ) : StatsData
+ 
+     data class Titles(
+@@ -16,7 +15,6 @@ sealed interface StatsData {
+ 
+     data class Chapters(
+         val totalChapterCount: Int,
+-        val readChapterCount: Int,
+         val downloadCount: Int,
+     ) : StatsData
+ 
+@@ -25,4 +23,14 @@ sealed interface StatsData {
+         val meanScore: Double,
+         val trackerCount: Int,
+     ) : StatsData
++
++    data class Reading(
++        val works: List<Work>,
++        val genres: List<Genre>,
++        val totalChapters: Long,
++        val totalDuration: Long,
++    ) : StatsData {
++        data class Work(val id: Long, val title: String, val chapters: Int, val duration: Long)
++        data class Genre(val name: String, val works: Int, val chapters: Long, val duration: Long)
++    }
+ }
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/stats/StatsScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/stats/StatsScreen.kt
+index 27fcf3a..dbd5bb8 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/stats/StatsScreen.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/stats/StatsScreen.kt
+@@ -10,7 +10,7 @@ import eu.kanade.presentation.components.AppBar
+ import eu.kanade.presentation.more.stats.StatsScreenContent
+ import eu.kanade.presentation.more.stats.StatsScreenState
+ import eu.kanade.presentation.util.Screen
+-import tachiyomi.i18n.MR
++import tachiyomi.i18n.at.ATMR
+ import tachiyomi.presentation.core.components.material.Scaffold
+ import tachiyomi.presentation.core.i18n.stringResource
+ import tachiyomi.presentation.core.screens.LoadingScreen
+@@ -27,7 +27,7 @@ class StatsScreen : Screen() {
+         Scaffold(
+             topBar = { scrollBehavior ->
+                 AppBar(
+-                    title = stringResource(MR.strings.label_stats),
++                    title = stringResource(ATMR.strings.polaris_reading_stats),
+                     navigateUp = navigator::pop,
+                     scrollBehavior = scrollBehavior,
+                 )
+@@ -41,6 +41,7 @@ class StatsScreen : Screen() {
+             StatsScreenContent(
+                 state = state as StatsScreenState.Success,
+                 paddingValues = paddingValues,
++                onWorkClick = { navigator.push(eu.kanade.tachiyomi.ui.manga.MangaScreen(it)) },
+             )
+         }
+     }
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/stats/StatsViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/stats/StatsViewModel.kt
+index 56b3eee..183f77c 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/stats/StatsViewModel.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/stats/StatsViewModel.kt
+@@ -1,5 +1,6 @@
+ package eu.kanade.tachiyomi.ui.stats
+ 
++import app.cash.sqldelight.async.coroutines.awaitAsList
+ import androidx.compose.ui.util.fastDistinctBy
+ import androidx.compose.ui.util.fastFilter
+ import androidx.lifecycle.viewModelScope
+@@ -12,7 +13,7 @@ import eu.kanade.tachiyomi.source.model.SManga
+ import kotlinx.coroutines.flow.update
+ import mihon.core.viewmodel.StateViewModel
+ import tachiyomi.core.common.util.lang.launchIO
+-import tachiyomi.domain.history.interactor.GetTotalReadDuration
++import tachiyomi.data.Database
+ import tachiyomi.domain.library.model.LibraryManga
+ import tachiyomi.domain.library.service.LibraryPreferences
+ import tachiyomi.domain.library.service.LibraryPreferences.Companion.MANGA_HAS_UNREAD
+@@ -28,7 +29,7 @@ import uy.kohesive.injekt.api.get
+ class StatsViewModel(
+     private val downloadManager: DownloadManager = Injekt.get(),
+     private val getLibraryManga: GetLibraryManga = Injekt.get(),
+-    private val getTotalReadDuration: GetTotalReadDuration = Injekt.get(),
++    private val database: Database = Injekt.get(),
+     private val getTracks: GetTracks = Injekt.get(),
+     private val preferences: LibraryPreferences = Injekt.get(),
+     private val trackerManager: TrackerManager = Injekt.get(),
+@@ -39,6 +40,11 @@ class StatsViewModel(
+     init {
+         viewModelScope.launchIO {
+             val libraryManga = getLibraryManga.await()
++            val reading = ReadingStats.summarize(
++                database.historyQueries.getReadingStatsEntries { id, title, genres, chapterId, url, name, number, read, duration ->
++                    ReadingStats.Entry(id, title, genres.orEmpty(), chapterId, url, name, number, read, duration ?: 0)
++                }.awaitAsList(),
++            )
+ 
+             val distinctLibraryManga = libraryManga.fastDistinctBy { it.id }
+ 
+@@ -52,7 +58,6 @@ class StatsViewModel(
+                 completedMangaCount = distinctLibraryManga.count {
+                     it.manga.status.toInt() == SManga.COMPLETED && it.unreadCount == 0L
+                 },
+-                totalReadDuration = getTotalReadDuration.await(),
+             )
+ 
+             val titlesStatData = StatsData.Titles(
+@@ -63,7 +68,6 @@ class StatsViewModel(
+ 
+             val chaptersStatData = StatsData.Chapters(
+                 totalChapterCount = distinctLibraryManga.sumOf { it.totalChapters }.toInt(),
+-                readChapterCount = distinctLibraryManga.sumOf { it.readCount }.toInt(),
+                 downloadCount = downloadManager.getDownloadCount(),
+             )
+ 
+@@ -79,6 +83,7 @@ class StatsViewModel(
+                     titles = titlesStatData,
+                     chapters = chaptersStatData,
+                     trackers = trackersStatData,
++                    reading = reading,
+                 )
+             }
+         }
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/stats/ReadingStats.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/stats/ReadingStats.kt
+new file mode 100644
+index 0000000..7452e67
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/stats/ReadingStats.kt
+@@ -0,0 +1,55 @@
++package eu.kanade.tachiyomi.ui.stats
++
++import eu.kanade.presentation.more.stats.data.StatsData
++import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.chapter.model.ChapterVersions
++import tachiyomi.domain.manga.model.WorkIdentityText
++
++internal object ReadingStats {
++    data class Entry(
++        val workId: Long,
++        val title: String,
++        val genres: List<String>,
++        val chapterId: Long,
++        val url: String,
++        val chapterName: String,
++        val number: Double,
++        val read: Boolean,
++        val duration: Long,
++    )
++
++    fun summarize(entries: List<Entry>): StatsData.Reading {
++        val works = mutableListOf<StatsData.Reading.Work>()
++        val genres = mutableMapOf<String, StatsData.Reading.Genre>()
++        for ((id, chapters) in entries.groupBy(Entry::workId)) {
++            val representative = chapters.first()
++            val logicalChapters = chapters.asSequence()
++                .filter { it.read }
++                .map {
++                    ChapterVersions.key(
++                        Chapter.create().copy(id = it.chapterId, url = it.url, name = it.chapterName, chapterNumber = it.number),
++                    )
++                }
++                .toSet().size
++            val duration = chapters.sumOf { it.duration.coerceAtLeast(0L) }
++            works += StatsData.Reading.Work(id, representative.title, logicalChapters, duration)
++            for ((key, label) in representative.genres.map { WorkIdentityText.title(it) to it.trim() }
++                .filter { it.first.isNotBlank() }.distinctBy { it.first }) {
++                val existing = genres[key] ?: StatsData.Reading.Genre(label, 0, 0, 0)
++                genres[key] = existing.copy(
++                    works = existing.works + 1,
++                    chapters = existing.chapters + logicalChapters,
++                    duration = existing.duration + duration,
++                )
++            }
++        }
++        return StatsData.Reading(
++            works = works.sortedWith(compareByDescending<StatsData.Reading.Work> { it.duration }
++                .thenByDescending { it.chapters }.thenBy { it.title }),
++            genres = genres.values.sortedWith(compareByDescending<StatsData.Reading.Genre> { it.chapters }
++                .thenByDescending { it.duration }.thenBy { it.name }),
++            totalChapters = works.sumOf { it.chapters.toLong() },
++            totalDuration = works.sumOf { it.duration },
++        )
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/stats/ReadingStatsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/stats/ReadingStatsTest.kt
+new file mode 100644
+index 0000000..22fa47a
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/ui/stats/ReadingStatsTest.kt
+@@ -0,0 +1,35 @@
++package eu.kanade.tachiyomi.ui.stats
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class ReadingStatsTest {
++    @Test
++    fun `reading totals count editions once and retain reading time across sessions`() {
++        val rows = listOf(
++            ReadingStats.Entry(1, "One", listOf("Ação", "ACAO", "Fantasia"), 1, "/one", "Capítulo 1", 1.0, true, 70),
++            ReadingStats.Entry(1, "One", listOf("Ação", "Fantasia"), 2, "/alt", "Chapter 1", 1.0, true, 50),
++            ReadingStats.Entry(1, "One", listOf("Ação"), 3, "/next", "Chapter 2", 2.0, true, 30),
++            ReadingStats.Entry(2, "Two", listOf("ação", "Drama"), 4, "/two", "Chapter 1", 1.0, true, 100),
++            ReadingStats.Entry(3, "Three", listOf("Drama"), 5, "/three", "Chapter 1", 1.0, false, 80),
++        )
++        val stats = ReadingStats.summarize(rows)
++        assertEquals(3, stats.works.size)
++        assertEquals(3L, stats.totalChapters)
++        assertEquals(330L, stats.totalDuration)
++        assertEquals(150L, stats.works.first().duration)
++        assertEquals(2, stats.works.first().chapters)
++        assertEquals("Ação", stats.genres.first().name)
++        assertEquals(2, stats.genres.first().works)
++        assertEquals(3L, stats.genres.first().chapters)
++    }
++
++    @Test
++    fun `an empty reading history has no ranked genres or works`() {
++        val stats = ReadingStats.summarize(emptyList())
++        assertTrue(stats.works.isEmpty())
++        assertTrue(stats.genres.isEmpty())
++        assertEquals(0L, stats.totalDuration)
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionUpdateCandidate.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionUpdateCandidate.kt
+new file mode 100644
+index 0000000..78c3306
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionUpdateCandidate.kt
+@@ -0,0 +1,19 @@
++package eu.kanade.tachiyomi.extension
++
++import eu.kanade.tachiyomi.extension.model.Extension
++import eu.kanade.tachiyomi.extension.preparation.ExtensionLibraryCompatibility
++
++internal object ExtensionUpdateCandidate {
++    fun choose(installed: Extension.Installed, candidates: List<Extension.Available>): Extension.Available? {
++        val signer = installed.signingCertSha256 ?: return null
++        return candidates.asSequence().filter {
++            it.pkgName == installed.pkgName && it.store.signingKey.equals(signer, ignoreCase = true) &&
++                it.libVersion in ExtensionLibraryCompatibility.supportedVersions
++        }.maxWithOrNull(
++            compareBy<Extension.Available> { it.versionCode }
++                .thenBy { it.libVersion }
++                .thenBy { it.store.indexUrl == installed.store?.indexUrl }
++                .thenBy { it.store.indexUrl },
++        )
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibrarySourceBackoff.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibrarySourceBackoff.kt
+new file mode 100644
+index 0000000..5af7862
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibrarySourceBackoff.kt
+@@ -0,0 +1,27 @@
++package eu.kanade.tachiyomi.source.selection
++
++import java.util.concurrent.ConcurrentHashMap
++
++/** Two distinct work timeouts defer a source in background only. */
++internal class LibrarySourceBackoff {
++    private data class Failure(val work: Long, val at: Long, val cooling: Boolean)
++    private val failures = ConcurrentHashMap<Long, Failure>()
++
++    fun isCooling(source: Long, now: Long): Boolean =
++        failures[source]?.let { it.cooling && now - it.at in 0 until COOLDOWN } == true
++
++    fun timeout(source: Long, work: Long, now: Long) {
++        failures.compute(source) { _, previous ->
++            if (previous?.cooling == true && now - previous.at in 0 until COOLDOWN) previous
++            else Failure(work, now, previous != null && previous.work != work && now - previous.at in 0 until COOLDOWN)
++        }
++    }
++
++    fun succeeded(source: Long) {
++        failures.remove(source)
++    }
++
++    private companion object {
++        const val COOLDOWN = 5 * 60 * 1000L
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkRefreshGate.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkRefreshGate.kt
+new file mode 100644
+index 0000000..29ef596
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkRefreshGate.kt
+@@ -0,0 +1,66 @@
++package eu.kanade.tachiyomi.source.selection
++
++import java.util.concurrent.ConcurrentHashMap
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.async
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.supervisorScope
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++
++/** The open work can interrupt a library network request. Database writes remain serialized. */
++internal class WorkRefreshGate {
++    private class Entry {
++        val lock = Mutex()
++        var readers = 0
++        var libraryNetwork: Job? = null
++    }
++
++    private class ReaderRequested : CancellationException()
++    internal class DeferredToReader : Exception()
++
++    private val entries = ConcurrentHashMap<Long, Entry>()
++
++    suspend fun <T> withLock(id: Long, foreground: Boolean, action: suspend () -> T): T {
++        val entry = entries.getOrPut(id) { Entry() }
++        if (!foreground) return entry.lock.withLock { action() }
++        val background = synchronized(entry) {
++            entry.readers++
++            entry.libraryNetwork
++        }
++        background?.cancel(ReaderRequested())
++        try {
++            return entry.lock.withLock { action() }
++        } finally {
++            synchronized(entry) { entry.readers-- }
++        }
++    }
++
++    suspend fun <T> libraryNetwork(id: Long, action: suspend () -> T): T = supervisorScope {
++        val entry = entries.getValue(id)
++        val task = async(start = CoroutineStart.LAZY) { action() }
++        val canStart = synchronized(entry) {
++            if (entry.readers == 0) {
++                entry.libraryNetwork = task
++                true
++            } else {
++                false
++            }
++        }
++        if (!canStart) {
++            task.cancel()
++            throw DeferredToReader()
++        }
++        try {
++            task.await()
++        } catch (error: ReaderRequested) {
++            currentCoroutineContext().ensureActive()
++            throw DeferredToReader()
++        } finally {
++            synchronized(entry) { if (entry.libraryNetwork === task) entry.libraryNetwork = null }
++        }
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/extension/ExtensionUpdateCandidateTest.kt b/app/src/test/java/eu/kanade/tachiyomi/extension/ExtensionUpdateCandidateTest.kt
+new file mode 100644
+index 0000000..0d73f26
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/extension/ExtensionUpdateCandidateTest.kt
+@@ -0,0 +1,32 @@
++package eu.kanade.tachiyomi.extension
++
++import eu.kanade.tachiyomi.extension.model.Extension
++import mihon.domain.extension.model.ExtensionStore
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Test
++
++class ExtensionUpdateCandidateTest {
++    private val signer = "a".repeat(64)
++    private val installed = Extension.Installed(
++        "Reader", "org.example.reader", "1.4.1", 1, 1.4, "pt-br", false, null, emptyList(), null,
++        isShared = false, signingCertSha256 = signer,
++    )
++
++    private fun candidate(key: String, revision: Long): Extension.Available {
++        val url = "https://repo.example.net/$revision"
++        val store = ExtensionStore(url, "Repo", "Repo", key, ExtensionStore.Contact(url, null), false, null)
++        return Extension.Available(
++            "Reader", installed.pkgName, "1.4.$revision", revision, 1.4, "pt-br",
++            false, emptyList(), "$url/reader.apk", "", store,
++        )
++    }
++
++    @Test
++    fun `a newer package from the wrong signer is never offered to the installed extension`() {
++        val mismatch = candidate("b".repeat(64), 9)
++        val safe = candidate(signer.uppercase(), 2)
++        assertEquals(safe, ExtensionUpdateCandidate.choose(installed, listOf(mismatch, safe)))
++        assertNull(ExtensionUpdateCandidate.choose(installed, listOf(mismatch)))
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkRefreshGateTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkRefreshGateTest.kt
+new file mode 100644
+index 0000000..3d6c68e
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkRefreshGateTest.kt
+@@ -0,0 +1,46 @@
++package eu.kanade.tachiyomi.source.selection
++
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.test.runTest
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class WorkRefreshGateTest {
++    @Test
++    fun `opening a work preempts its library request and releases the work lock`() = runTest {
++        val gate = WorkRefreshGate()
++        val started = CompletableDeferred<Unit>()
++        val library = async {
++            runCatching {
++                gate.withLock(10, foreground = false) {
++                    gate.libraryNetwork(10) {
++                        started.complete(Unit)
++                        awaitCancellation()
++                    }
++                }
++            }
++        }
++        started.await()
++        assertEquals("open", gate.withLock(10, foreground = true) { "open" })
++        assertTrue(library.await().exceptionOrNull() is WorkRefreshGate.DeferredToReader)
++        assertEquals(17, gate.withLock(10, foreground = false) { gate.libraryNetwork(10) { 17 } })
++    }
++
++    @Test
++    fun `background source cooldown requires distinct works and expires`() {
++        val limiter = LibrarySourceBackoff()
++        limiter.timeout(1, 20, 100)
++        limiter.timeout(1, 20, 200)
++        assertFalse(limiter.isCooling(1, 200))
++        limiter.timeout(1, 21, 300)
++        assertTrue(limiter.isCooling(1, 301))
++        assertFalse(limiter.isCooling(2, 301))
++        assertFalse(limiter.isCooling(1, 300_301))
++        limiter.succeeded(1)
++        assertFalse(limiter.isCooling(1, 301))
++    }
++}
+diff --git a/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt b/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt
+index 517679a..198447c 100644
+--- a/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt
++++ b/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/CloudflareInterceptor.kt
+@@ -30,21 +30,7 @@ class CloudflareInterceptor(
+ 
+     private val executor = ContextCompat.getMainExecutor(context)
+ 
+-    override fun shouldIntercept(response: Response): Boolean {
+-        // Check if Cloudflare anti-bot is on
+-        return if (response.code in ERROR_CODES && response.header("Server") in SERVER_CHECK) {
+-            val document = Jsoup.parse(
+-                response.peekBody(Long.MAX_VALUE).string(),
+-                response.request.url.toString(),
+-            )
+-
+-            // solve with webview only on captcha, not on geo block
+-            document.getElementById("challenge-error-title") != null ||
+-                document.getElementById("challenge-error-text") != null
+-        } else {
+-            false
+-        }
+-    }
++    override fun shouldIntercept(response: Response): Boolean = isCloudflareChallenge(response)
+ 
+     override fun intercept(
+         chain: Interceptor.Chain,
+@@ -151,6 +137,16 @@ class CloudflareInterceptor(
+     }
+ }
+ 
++internal fun isCloudflareChallenge(response: Response): Boolean {
++    if (response.code !in ERROR_CODES || response.header("Server") !in SERVER_CHECK) return false
++
++    // Only inspect the prefix so unexpected CDN error bodies cannot consume unbounded memory.
++    val document = Jsoup.parse(response.peekBody(MAX_CHALLENGE_PREFIX_BYTES).string())
++    return document.getElementById("challenge-error-title") != null ||
++        document.getElementById("challenge-error-text") != null
++}
++
++private const val MAX_CHALLENGE_PREFIX_BYTES = 128L * 1024
+ private val ERROR_CODES = listOf(403, 503)
+ private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
+ private val COOKIE_NAMES = listOf("cf_clearance")
+diff --git a/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/NetworkDiagnosticsInterceptor.kt b/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/NetworkDiagnosticsInterceptor.kt
+new file mode 100644
+index 0000000..39d2d33
+--- /dev/null
++++ b/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/interceptor/NetworkDiagnosticsInterceptor.kt
+@@ -0,0 +1,24 @@
++package eu.kanade.tachiyomi.network.interceptor
++
++import okhttp3.Interceptor
++import okhttp3.Response
++import java.io.IOException
++import kotlin.time.TimeSource
++
++internal class NetworkDiagnosticsInterceptor(
++    private val report: (String) -> Unit,
++) : Interceptor {
++    override fun intercept(chain: Interceptor.Chain): Response {
++        val start = TimeSource.Monotonic.markNow()
++        val response = try {
++            chain.proceed(chain.request())
++        } catch (error: IOException) {
++            report("HTTP transport failure in ${start.elapsedNow().inWholeMilliseconds} ms")
++            throw error
++        }
++
++        // Extensions may use arbitrary header names and encode credentials in URL paths.
++        report("HTTP ${response.code} in ${start.elapsedNow().inWholeMilliseconds} ms")
++        return response
++    }
++}
+diff --git a/core/common/src/test/java/eu/kanade/tachiyomi/network/interceptor/NetworkDiagnosticsTest.kt b/core/common/src/test/java/eu/kanade/tachiyomi/network/interceptor/NetworkDiagnosticsTest.kt
+new file mode 100644
+index 0000000..acff8cb
+--- /dev/null
++++ b/core/common/src/test/java/eu/kanade/tachiyomi/network/interceptor/NetworkDiagnosticsTest.kt
+@@ -0,0 +1,77 @@
++package eu.kanade.tachiyomi.network.interceptor
++
++import okhttp3.OkHttpClient
++import okhttp3.Protocol
++import okhttp3.Request
++import okhttp3.Response
++import okhttp3.ResponseBody
++import okhttp3.ResponseBody.Companion.toResponseBody
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertSame
++import org.junit.jupiter.api.Assertions.assertThrows
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++import java.io.IOException
++
++class NetworkDiagnosticsTest {
++    private val request = Request.Builder()
++        .url("https://example.test/private-path?session=private-token")
++        .header("Cookie", "private-cookie")
++        .header("X-Extension-Header", "private-header")
++        .build()
++
++    @Test
++    fun `diagnostics record status and time while preserving the response`() {
++        val messages = mutableListOf<String>()
++        val body = "private-body".toResponseBody()
++        val client = OkHttpClient.Builder()
++            .addInterceptor(NetworkDiagnosticsInterceptor { messages.add(it) })
++            .addInterceptor {
++                response(body).newBuilder()
++                    .header("Set-Cookie", "private-response-cookie")
++                    .build()
++            }
++            .build()
++
++        client.newCall(request).execute().use {
++            assertSame(body, it.body)
++        }
++        assertTrue(Regex("""HTTP 503 in \d+ ms""").matches(messages.single()))
++    }
++
++    @Test
++    fun `transport failure preserves the exception and logs only time`() {
++        val messages = mutableListOf<String>()
++        val failure = IOException("Could not reach ${request.url}")
++        val client = OkHttpClient.Builder()
++            .addInterceptor(NetworkDiagnosticsInterceptor { messages.add(it) })
++            .addInterceptor { throw failure }
++            .build()
++
++        assertSame(failure, assertThrows(IOException::class.java) { client.newCall(request).execute() })
++        assertTrue(Regex("""HTTP transport failure in \d+ ms""").matches(messages.single()))
++    }
++
++    @Test
++    fun `challenge inspection leaves the response intact and limits its scan`() {
++        val challenge = """<p id="challenge-error-text">Challenge</p>"""
++        response((challenge + " ".repeat(256 * 1024)).toResponseBody()).use {
++            assertTrue(isCloudflareChallenge(it))
++            assertTrue(it.body.string().startsWith(challenge))
++        }
++        response((" ".repeat(256 * 1024) + challenge).toResponseBody()).use {
++            assertFalse(isCloudflareChallenge(it))
++            assertEquals(challenge.length + 256 * 1024, it.body.string().length)
++        }
++    }
++
++    private fun response(body: ResponseBody): Response = Response.Builder()
++        .request(request)
++        .protocol(Protocol.HTTP_1_1)
++        .code(503)
++        .message("Private status description")
++        .header("Server", "cloudflare")
++        .body(body)
++        .build()
 +}
