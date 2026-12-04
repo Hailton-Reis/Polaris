@@ -21,7 +21,7 @@ index 79aff85..c2e70c6 100644
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698..0c96dbd 100644
+index 63e2698..e736ebc 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,6 +3,7 @@ import mihon.gradle.getBuildTime
@@ -63,8 +63,8 @@ index 63e2698..0c96dbd 100644
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 125
-+        versionName = "0.1.0-beta.23"
++        versionCode = 126
++        versionName = "0.1.0-beta.24"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -10321,7 +10321,7 @@ index a198c3f..9a3e84f 100644
                      preference = translationPreferences.translationEngineTemperature(),
                      title = stringResource(ATMR.strings.pref_engine_temperature),
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index 7f411fd..f4315de 100644
+index 7f411fd..c0a98c4 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -10386,7 +10386,7 @@ index 7f411fd..f4315de 100644
  
      // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
 -    private const val POLARIS_READER_REVISION = "P20261031.2"
-+    private const val POLARIS_READER_REVISION = "P20261203.1"
++    private const val POLARIS_READER_REVISION = "P20261204.1"
  
      @Composable
      override fun Content() {
@@ -10769,10 +10769,10 @@ index 0000000..ea07c89
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt
 new file mode 100644
-index 0000000..31a7003
+index 0000000..ec02d45
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt
-@@ -0,0 +1,527 @@
+@@ -0,0 +1,535 @@
 +package eu.kanade.presentation.more.settings.screen.browse.preparation
 +
 +import androidx.activity.compose.BackHandler
@@ -11031,6 +11031,7 @@ index 0000000..31a7003
 +                                style = MaterialTheme.typography.titleMedium,
 +                            )
 +                        }
++                        val countsByName = state.stores.groupingBy { it.name }.eachCount()
 +                        items(state.stores, key = { it.indexUrl }) { store ->
 +                            val identity = RepositoryIdentity.of(store)
 +                            Column {
@@ -11040,6 +11041,13 @@ index 0000000..31a7003
 +                                    enabled = !state.busy && identity.canVerify,
 +                                    onChange = { model.selectRepository(identity) },
 +                                )
++                                if (countsByName.getValue(store.name) > 1) {
++                                    Text(
++                                        store.indexUrl.substringBefore('?').substringBefore('#'),
++                                        style = MaterialTheme.typography.bodySmall,
++                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                    )
++                                }
 +                                if (!identity.canVerify) {
 +                                    Text(stringResource(ATMR.strings.preparation_unsigned))
 +                                }
@@ -15436,14 +15444,14 @@ index 0000000..4eae5ab
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/coil/CoverLinkFailures.kt b/app/src/main/java/eu/kanade/tachiyomi/data/coil/CoverLinkFailures.kt
 new file mode 100644
-index 0000000..b91bd94
+index 0000000..8febdd9
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/coil/CoverLinkFailures.kt
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,55 @@
 +package eu.kanade.tachiyomi.data.coil
 +
++import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
-+import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.flow.update
 +
 +/** Recent cover responses that cannot supply an image, shared by image loading and catalogue recovery in this process. */
@@ -15451,23 +15459,42 @@ index 0000000..b91bd94
 +    private const val RETRY_INTERVAL_MS = 15 * 60 * 1000L
 +    private const val MAX_LINKS = 256
 +
-+    private val recent = MutableStateFlow<Map<String, Long>>(emptyMap())
-+    val changes = recent.asStateFlow()
++    private data class Failure(val at: Long, val temporary: Boolean)
 +
-+    fun failedAt(url: String?, now: Long = System.currentTimeMillis()): Long? =
-+        recent.value[url]?.takeIf { now - it in 0 until RETRY_INTERVAL_MS }
++    private val recent = MutableStateFlow<Map<String, Failure>>(emptyMap())
++    val changes: Flow<*> = recent
++
++    fun failedAt(
++        url: String?,
++        now: Long = System.currentTimeMillis(),
++        includeTemporary: Boolean = false,
++    ): Long? = recent.value[url]
++        ?.takeIf { now - it.at in 0 until RETRY_INTERVAL_MS && (includeTemporary || !it.temporary) }
++        ?.at
 +
 +    fun record(url: String, status: Int, now: Long = System.currentTimeMillis()) {
-+        if (status != 401 && status != 403 && status != 404 && status != 410) return
-+        recordInvalidImage(url, now)
++        when (status) {
++            401, 403, 404, 410 -> recordInvalidImage(url, now)
++            in 500..599 -> recordUnavailable(url, now)
++        }
 +    }
 +
-+    fun recordInvalidImage(url: String, now: Long = System.currentTimeMillis()) {
++    fun recordUnavailable(url: String, now: Long = System.currentTimeMillis()) =
++        recordFailure(url, now, temporary = true)
++
++    fun recordInvalidImage(url: String, now: Long = System.currentTimeMillis()) =
++        recordFailure(url, now, temporary = false)
++
++    private fun recordFailure(url: String, now: Long, temporary: Boolean) {
 +        recent.update { failures ->
-+            if (failures[url]?.let { now - it in 0 until RETRY_INTERVAL_MS } == true) {
++            val previous = failures[url]
++            if (previous != null && now - previous.at in 0 until RETRY_INTERVAL_MS &&
++                (!previous.temporary || temporary)
++            ) {
 +                failures
 +            } else {
-+                (failures - url + (url to now)).entries.toList().takeLast(MAX_LINKS).associate { it.toPair() }
++                val failure = Failure(now, temporary)
++                (failures - url + (url to failure)).entries.toList().takeLast(MAX_LINKS).associate { it.toPair() }
 +            }
 +        }
 +    }
@@ -15477,7 +15504,7 @@ index 0000000..b91bd94
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/coil/MangaCoverFetcher.kt b/app/src/main/java/eu/kanade/tachiyomi/data/coil/MangaCoverFetcher.kt
-index 8ccd6d4..d534787 100644
+index 8ccd6d4..7c7ccaf 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/coil/MangaCoverFetcher.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/coil/MangaCoverFetcher.kt
 @@ -16,7 +16,10 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
@@ -15583,7 +15610,7 @@ index 8ccd6d4..d534787 100644
                  )
              } catch (e: Exception) {
                  responseBody.close()
-@@ -169,25 +171,54 @@ class MangaCoverFetcher(
+@@ -169,25 +171,61 @@ class MangaCoverFetcher(
          }
      }
  
@@ -15605,7 +15632,15 @@ index 8ccd6d4..d534787 100644
 +
      private suspend fun executeNetworkRequest(): Response {
          val client = sourceLazy.value?.client ?: callFactoryLazy.value
-         val response = client.newCall(newRequest()).await()
+-        val response = client.newCall(newRequest()).await()
++        val response = try {
++            client.newCall(newRequest()).await()
++        } catch (error: IOException) {
++            if (isLibraryManga && options.networkCachePolicy.readEnabled) {
++                CoverLinkFailures.recordUnavailable(checkNotNull(url))
++            }
++            throw error
++        }
          if (!response.isSuccessful && response.code != HTTP_NOT_MODIFIED) {
 +            if (isLibraryManga && options.networkCachePolicy.readEnabled) {
 +                CoverLinkFailures.record(checkNotNull(url), response.code)
@@ -15644,7 +15679,7 @@ index 8ccd6d4..d534787 100644
  
          when {
              options.networkCachePolicy.readEnabled -> {
-@@ -214,7 +245,9 @@ class MangaCoverFetcher(
+@@ -214,7 +252,9 @@ class MangaCoverFetcher(
              }
              cacheFile.takeIf { it.exists() }
          } catch (e: Exception) {
@@ -15655,7 +15690,7 @@ index 8ccd6d4..d534787 100644
              null
          }
      }
-@@ -227,7 +260,9 @@ class MangaCoverFetcher(
+@@ -227,7 +267,9 @@ class MangaCoverFetcher(
              }
              cacheFile.takeIf { it.exists() }
          } catch (e: Exception) {
@@ -15666,7 +15701,7 @@ index 8ccd6d4..d534787 100644
              null
          }
      }
-@@ -236,9 +271,7 @@ class MangaCoverFetcher(
+@@ -236,9 +278,7 @@ class MangaCoverFetcher(
          cacheFile.parentFile?.mkdirs()
          cacheFile.delete()
          try {
@@ -15677,7 +15712,7 @@ index 8ccd6d4..d534787 100644
          } catch (e: Exception) {
              cacheFile.delete()
              throw e
-@@ -253,21 +286,16 @@ class MangaCoverFetcher(
+@@ -253,21 +293,16 @@ class MangaCoverFetcher(
          }
      }
  
@@ -15702,7 +15737,7 @@ index 8ccd6d4..d534787 100644
              throw e
          }
      }
-@@ -297,9 +325,7 @@ class MangaCoverFetcher(
+@@ -297,9 +332,7 @@ class MangaCoverFetcher(
          URL,
      }
  
@@ -15713,7 +15748,7 @@ index 8ccd6d4..d534787 100644
  
          private val coverCache: CoverCache by injectLazy()
          private val sourceManager: SourceManager by injectLazy()
-@@ -312,16 +338,21 @@ class MangaCoverFetcher(
+@@ -312,16 +345,21 @@ class MangaCoverFetcher(
                  coverFileLazy = lazy { coverCache.getCoverFile(data.thumbnailUrl) },
                  customCoverFileLazy = lazy { coverCache.getCustomCoverFile(data.id) },
                  diskCacheKeyLazy = lazy { imageLoader.components.key(data, options)!! },
@@ -15739,7 +15774,7 @@ index 8ccd6d4..d534787 100644
  
          private val coverCache: CoverCache by injectLazy()
          private val sourceManager: SourceManager by injectLazy()
-@@ -334,7 +365,7 @@ class MangaCoverFetcher(
+@@ -334,7 +372,7 @@ class MangaCoverFetcher(
                  coverFileLazy = lazy { coverCache.getCoverFile(data.url) },
                  customCoverFileLazy = lazy { coverCache.getCustomCoverFile(data.mangaId) },
                  diskCacheKeyLazy = lazy { imageLoader.components.key(data, options)!! },
@@ -15748,7 +15783,7 @@ index 8ccd6d4..d534787 100644
                  callFactoryLazy = callFactoryLazy,
                  imageLoader = imageLoader,
              )
-@@ -345,8 +376,21 @@ class MangaCoverFetcher(
+@@ -345,8 +383,21 @@ class MangaCoverFetcher(
          val USE_CUSTOM_COVER_KEY = Extras.Key(true)
  
          private val CACHE_CONTROL_NO_STORE = CacheControl.Builder().noStore().build()
@@ -26138,10 +26173,10 @@ index 0000000..7c3c569
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
 new file mode 100644
-index 0000000..26c59b2
+index 0000000..0c0ae20
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
-@@ -0,0 +1,954 @@
+@@ -0,0 +1,973 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -26234,7 +26269,9 @@ index 0000000..26c59b2
 +        if (settings.pinned != null) return false
 +        return source == null || missingChapters || manga.thumbnailUrl.isNullOrBlank() ||
 +            (resumeIncompleteDiscovery && settings.discoveryIncomplete) ||
-+            CoverLinkFailures.failedAt(manga.thumbnailUrl)?.let { it > settings.checkedAt } == true
++            CoverLinkFailures.failedAt(manga.thumbnailUrl, includeTemporary = resumeIncompleteDiscovery)?.let {
++                resumeIncompleteDiscovery || it > settings.checkedAt
++            } == true
 +    }
 +
 +    fun needsDiscovery(manga: Manga): Boolean = needsDiscovery(manga, enabledSources())
@@ -26330,12 +26367,18 @@ index 0000000..26c59b2
 +                    cleanMemo(manga.memo),
 +                )
 +        val now = System.currentTimeMillis()
-+        val failedCover = CoverLinkFailures.failedAt(manga.thumbnailUrl)
-+        val failedCoverNeedsRecovery = failedCover != null && failedCover > settings.checkedAt
-+        val coverNeedsRecovery = failedCoverNeedsRecovery || (manga.favorite && manga.thumbnailUrl.isNullOrBlank())
++        val includeTemporaryCoverFailures = foreground || completeDiscovery
++        val failedCover = CoverLinkFailures.failedAt(manga.thumbnailUrl, includeTemporary = includeTemporaryCoverFailures)
++        val failedCoverNeedsRecovery =
++            failedCover != null && (foreground || completeDiscovery || failedCover > settings.checkedAt)
++        val coverWithoutProvider = source is StubSource && (foreground || completeDiscovery) &&
++            settings.identity?.coverUrl != manga.thumbnailUrl
++        val coverNeedsRecovery = failedCoverNeedsRecovery || coverWithoutProvider ||
++            (manga.favorite && manga.thumbnailUrl.isNullOrBlank())
 +        val canRecoverCover = manga.favorite && pinned == null && requestedChapter == null && coverNeedsRecovery
 +        fun hasUsableCover(url: String?): Boolean =
-+            !url.isNullOrBlank() && CoverLinkFailures.failedAt(url) == null
++            !url.isNullOrBlank() &&
++                CoverLinkFailures.failedAt(url, includeTemporary = includeTemporaryCoverFailures) == null
 +
 +        val saved = manga.toSManga()
 +        val savedSearchTitle = SourceMatching.restoredSearchTitle(saved.title)
@@ -26732,7 +26775,8 @@ index 0000000..26c59b2
 +                            } else {
 +                                (foreground || recoverOnly) &&
 +                                    (rootCatalog?.chapters.isNullOrEmpty() || coverNeedsRecovery) &&
-+                                    hasUsableCover(catalog.manga.thumbnail_url)
++                                    (hasUsableCover(catalog.manga.thumbnail_url) ||
++                                        (canRecoverCover && (hasUsableCover(identity?.coverUrl) || coverCandidates.isNotEmpty())))
 +                            }
 +                    }
 +
@@ -26779,10 +26823,11 @@ index 0000000..26c59b2
 +                    if (libraryBackground) {
 +                        val searchFingerprint = "$fingerprint:${SourceMatching.title(recoveryTitle)}"
 +                        val next = LibraryDiscoveryPosition.nextProvider(manga.memo, searchFingerprint)
-+                        val start = providers.indexOfFirst { it.id == next }.coerceAtLeast(0)
++                        val start = LibraryDiscoveryPosition.startIndex(next, providers.map { it.id }, enabled.map { it.id })
 +                        val ordered = if (start == 0) providers else providers.drop(start) + providers.take(start)
 +                        val lastStarted = AtomicInteger(-1)
 +                        val misses = BooleanArray(ordered.size)
++                        val completed = BooleanArray(ordered.size)
 +                        var prefix = 0
 +                        var persistedPrefix = 0
 +                        var lastCheckpoint: TimeMark? = null
@@ -26794,6 +26839,7 @@ index 0000000..26c59b2
 +                            candidates(ordered) { index -> lastStarted.accumulateAndGet(index, ::maxOf) }
 +                                .collect { (index, prepared) ->
 +                                    collect(prepared)
++                                    completed[index] = true
 +                                    found = found || prepared.retained != null || prepared.outcome.coverOnly != null
 +                                    misses[index] = !prepared.outcome.timedOut &&
 +                                        prepared.retained == null && prepared.outcome.coverOnly == null
@@ -26814,10 +26860,13 @@ index 0000000..26c59b2
 +                        }
 +                        val last = lastStarted.get()
 +                        if (finished == true || last >= 0) {
-+                            onLibraryCheckpoint(
-+                                if (finished == true) null else checkpointAt(last + 1),
-+                                !found,
-+                            )
++                            val resume = when {
++                                finished == true -> null
++                                // Give sources that have never entered this pass a turn first.
++                                last < ordered.lastIndex -> checkpointAt(last + 1)
++                                else -> completed.indexOfFirst { !it }.takeIf { it >= 0 }?.let(::checkpointAt)
++                            }
++                            onLibraryCheckpoint(resume, !found)
 +                        }
 +                        incomplete = incomplete || finished != true
 +                    } else {
@@ -26860,6 +26909,12 @@ index 0000000..26c59b2
 +        val preferredCatalogueCover = catalogueCover?.takeIf {
 +            coverNeedsRecovery || originalCover == null && replacementCover == null
 +        }
++        val selectedCover = preferredCatalogueCover ?: originalCover ?: replacementCover?.manga?.thumbnail_url
++            ?: independentCover?.manga?.thumbnail_url
++        val coverPending = canRecoverCover && !quickLibraryPass && selectedCover == null
++        val chaptersPending = pinned == null && (recoveringFavorite || recoverOnly || completeDiscovery) &&
++            catalogs.none { it.chapters.isNotEmpty() && it.binding.readability == "sample_passed" }
++        val repairPending = coverPending || chaptersPending
 +        val replacementMetadata = catalogs.firstOrNull {
 +            it.binding.key != root.key && it.chapters.isNotEmpty() &&
 +                it.binding.readability == "sample_passed"
@@ -26883,7 +26938,7 @@ index 0000000..26c59b2
 +                installedFingerprint = if (discover) fingerprint else settings.installedFingerprint,
 +                identity = identity,
 +                discoveryIncomplete =
-+                    if (discover) incomplete || !hasCatalogues else incomplete || settings.discoveryIncomplete,
++                    repairPending || incomplete || if (discover) !hasCatalogues else settings.discoveryIncomplete,
 +            )
 +        val output =
 +            catalogs
@@ -26939,8 +26994,7 @@ index 0000000..26c59b2
 +            reference.let { incoming ->
 +                incoming.copy().also {
 +                    it.url = manga.url
-+                    it.thumbnail_url = preferredCatalogueCover ?: originalCover ?: replacementCover?.manga?.thumbnail_url
-+                        ?: independentCover?.manga?.thumbnail_url ?: manga.thumbnailUrl
++                    it.thumbnail_url = selectedCover ?: manga.thumbnailUrl
 +                    if (it.author.isNullOrBlank()) it.author = manga.author?.takeUnless(String::isBlank) ?: replacementMetadata?.author
 +                    if (it.artist.isNullOrBlank()) it.artist = manga.artist?.takeUnless(String::isBlank) ?: replacementMetadata?.artist
 +                    it.memo = state.attach(JsonObject(manga.memo + cleanMemo(incoming.memo)))
@@ -27955,10 +28009,10 @@ index 0000000..d421506
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkIdentityResolver.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkIdentityResolver.kt
 new file mode 100644
-index 0000000..54e1dbc
+index 0000000..a2336fe
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkIdentityResolver.kt
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,264 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.tachiyomi.network.GET
@@ -27966,6 +28020,9 @@ index 0000000..54e1dbc
 +import eu.kanade.tachiyomi.network.awaitSuccess
 +import eu.kanade.tachiyomi.source.model.SManga
 +import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.coroutineScope
 +import kotlinx.coroutines.withTimeoutOrNull
 +import kotlinx.serialization.json.*
 +import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -27981,7 +28038,6 @@ index 0000000..54e1dbc
 +    suspend fun resolve(reference: SManga): WorkIdentity? {
 +        val verifiedAlias = OVERGEARED_TITLES.any { WorkIdentityText.title(it) == WorkIdentityText.title(reference.title) }
 +        val reviewed = ReviewedLibraryTitles.find(reference.title)
-+            ?.takeIf { ReviewedLibraryTitles.isPortuguese(reference.title) }
 +        val direct = if (verifiedAlias) OVERGEARED_2020 else reviewed?.id ?: UUID.find(reference.url)?.value?.takeIf {
 +            // A random UUID from another provider is not a MangaDex identity.
 +            (reference.memo["polaris.identity.mangadex"] as? JsonPrimitive)?.contentOrNull == it ||
@@ -27992,6 +28048,11 @@ index 0000000..54e1dbc
 +        val primary = lookup { select(reference, mangaDexRecords(title, direct), reviewed = reviewed) }
 +        if (primary != null || direct != null) return primary
 +
++        val description = reference.description.orEmpty().take(4000)
++        val hint = backupTitleHint(description, title)
++        if (hint != null) {
++            lookup { select(reference, mangaDexRecords(hint), backupHint = hint) }?.let { return it }
++        }
 +        return lookup {
 +            val linked = findAssociatedTitle(title) ?: return@lookup null
 +            select(reference, mangaDexRecords(linked.title), linked)
@@ -28030,9 +28091,23 @@ index 0000000..54e1dbc
 +            }
 +        }.toString().toRequestBody("application/json".toMediaType())
 +        val results = requestJson(POST("$MANGA_UPDATES/search", body = payload))["results"] as? JsonArray
-+        val record = (results?.firstOrNull() as? JsonObject)?.get("record") as? JsonObject
-+        val id = (record?.get("series_id") as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 } ?: return null
-+        return associatedTitle(query, id, requestJson(GET("$MANGA_UPDATES/$id")))
++        val candidates = results.orEmpty().mapNotNull {
++            val record = (it as? JsonObject)?.get("record") as? JsonObject
++            (record?.get("series_id") as? JsonPrimitive)?.longOrNull?.takeIf { id -> id > 0 }
++        }.distinct().take(3)
++        return coroutineScope {
++            candidates.map { id ->
++                async {
++                    try {
++                        associatedTitle(query, id, requestJson(GET("$MANGA_UPDATES/$id")))
++                    } catch (cancelled: CancellationException) {
++                        throw cancelled
++                    } catch (_: Exception) {
++                        null
++                    }
++                }
++            }.awaitAll().filterNotNull().singleOrNull()
++        }
 +    }
 +
 +    internal fun associatedTitle(query: String, id: Long, record: JsonObject): LinkedTitles? {
@@ -28068,13 +28143,30 @@ index 0000000..54e1dbc
 +            .replace(LEADING_ARTICLE, "")
 +            .replace(CONTRACTED_ARTICLE, "de")
 +
++    private fun backupTitleHint(description: String, title: String): String? {
++        val normalizedTitle = WorkIdentityText.title(title)
++        return BACKUP_ALIASES.findAll(description.replace(HTML_LINE_BREAK, "\n"))
++            .flatMap { it.groupValues[1].split(';', '|').asSequence() }
++            .map { it.trim() }
++            .firstOrNull {
++                it.length in 4..120 && !it.contains("://") && '<' !in it && '>' !in it &&
++                    !it.startsWith("www.", ignoreCase = true) &&
++                    WorkIdentityText.title(it).let { key -> key.isNotBlank() && key != normalizedTitle }
++            }
++    }
++
 +    internal fun select(
 +        reference: SManga,
 +        records: JsonArray,
 +        linked: LinkedTitles? = null,
 +        reviewed: ReviewedLibraryTitles.Entry? = null,
++        backupHint: String? = null,
 +    ): WorkIdentity? {
 +        val people = SourceMatching.people(reference.author, reference.artist)
++        val backupSynopsis = backupHint?.let {
++            val description = reference.description.orEmpty().take(4000).replace(HTML_LINE_BREAK, "\n")
++            WorkIdentityText.synopsisKey(BACKUP_ALIASES.replace(description, ""))
++        }
 +        val matches =
 +            records.take(10).mapNotNull { record ->
 +                val item = record.jsonObject
@@ -28124,9 +28216,19 @@ index 0000000..54e1dbc
 +                        }
 +                val creditedStudio = id == OVERGEARED_2020 && SourceMatching.people(reference.author).isEmpty() &&
 +                    SourceMatching.people(reference.artist).any { it == "redice" || it == "redice studio" }
++                val reviewedEdition = reviewed?.takeIf { it.id == id }
++                val legacyArtist = reviewedEdition?.legacyArtists.orEmpty().any {
++                    it.equals(reference.artist?.trim(), ignoreCase = true)
++                }
++                val legacyAuthor = reviewedEdition?.legacyAuthors.orEmpty().any {
++                    it.equals(reference.author?.trim(), ignoreCase = true)
++                }
++                val legacyCredits =
++                    (legacyArtist && SourceMatching.people(reference.author).all { it == STUDIO_PLACEHOLDER }) ||
++                        (legacyAuthor && (legacyArtist || reference.artist.isNullOrBlank()))
 +                if (
 +                    creators.isEmpty() ||
-+                        (people.isNotEmpty() && !creditedStudio &&
++                        (people.isNotEmpty() && !creditedStudio && !legacyCredits &&
 +                            creators.flatMap { SourceMatching.people(it) }.none { it in people })
 +                )
 +                    return@mapNotNull null
@@ -28144,7 +28246,15 @@ index 0000000..54e1dbc
 +                        .mapNotNull(WorkIdentityText::synopsisKey)
 +                        .toSet(),
 +                    coverFile = cover,
-+                ).takeIf { it.matchesTitle(reference.title) }
++                ).let { identity ->
++                    when {
++                        identity.matchesTitle(reference.title) -> identity
++                        backupHint != null && backupSynopsis != null &&
++                            backupSynopsis in identity.synopsisKeys && identity.matchesTitle(backupHint) ->
++                            identity.copy(titles = listOf(reference.title) + identity.titles.take(31))
++                        else -> null
++                    }
++                }
 +            }
 +        return matches.singleOrNull()
 +    }
@@ -28154,8 +28264,13 @@ index 0000000..54e1dbc
 +        private const val OVERGEARED_2020 = "3fc308c9-4b00-4dc3-943e-1f39242bc708"
 +        private val OVERGEARED_TITLES =
 +            listOf("As Aventuras de Greed", "As Aventuras de Grid", "Ultra Equipado: As Aventuras de Greed")
++        private val STUDIO_PLACEHOLDER = WorkIdentityText.title("스튜디오")
 +        private val LEADING_ARTICLE = Regex("^(?:o|a|os|as) ")
 +        private val CONTRACTED_ARTICLE = Regex("""\b(?:do|da|dos|das|de (?:um|uma|o|a|os|as))\b""")
++        private val HTML_LINE_BREAK = Regex("""(?i)<br\s*/?>|</p>""")
++        private val BACKUP_ALIASES = Regex(
++            """(?im)^\h*(?:(?:nomes?|t[ií]tulos?)\h+alternativ[oa]s?|(?:alternative|alternate)\h+(?:titles?|names?))\h*:\h*([^\r\n]+)""",
++        )
 +        private const val MANGA_UPDATES = "https://api.mangaupdates.com/v1/series"
 +        private const val MAX_BYTES = 2 * 1024 * 1024L
 +        private val UUID =
@@ -72131,10 +72246,10 @@ index 0000000..a64600f
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt
 new file mode 100644
-index 0000000..ddf081e
+index 0000000..91a24b2
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt
-@@ -0,0 +1,1781 @@
+@@ -0,0 +1,1952 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.source.service.SourcePreferences
@@ -72160,6 +72275,7 @@ index 0000000..ddf081e
 +import org.junit.jupiter.api.AfterEach
 +import org.junit.jupiter.api.Assertions.assertEquals
 +import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertNull
 +import org.junit.jupiter.api.Assertions.assertTrue
 +import org.junit.jupiter.api.BeforeEach
 +import org.junit.jupiter.api.Test
@@ -72370,6 +72486,86 @@ index 0000000..ddf081e
 +        assertTrue(result.chapters.isEmpty())
 +        assertTrue(WorkSources.from(result.manga.memo).discoveryIncomplete)
 +        assertEquals(saved.url, result.manga.url)
++    }
++
++    @Test
++    fun `deep recovery replaces a legacy cover from a missing extension before the image is requested`() = runTest {
++        val saved = work().copy(favorite = true, thumbnailUrl = "https://example.invalid/legacy-cover.jpg")
++        val original = StubSource(1, "", "Removed extension")
++        val identity = tachiyomi.domain.manga.model.WorkIdentity(
++            "mangadex:3fc308c9-4b00-4dc3-943e-1f39242bc708",
++            listOf(saved.title), listOf("Jane Doe"), System.currentTimeMillis(),
++            coverFile = "2af0c6f7-cd3d-4c59-afee-a8ff471e0561.jpg",
++        )
++        val catalogue = AutomaticSourceCatalog(Manager(emptyList()), preferences(), resolveIdentity = { identity })
++        val covers = mutableListOf<String>()
++
++        val result = catalogue.fetch(
++            original, saved, listOf(oldChapter()), true, true, true,
++            recoverOnly = true, completeDiscovery = true, libraryBackground = true,
++            onCatalogueCover = { covers += it },
++        )!!
++
++        assertEquals(listOf(identity.coverUrl), covers)
++        assertEquals(identity.coverUrl, result.manga.thumbnail_url)
++        assertEquals(saved.url, result.manga.url)
++        assertTrue(result.chapters.isEmpty())
++    }
++
++    @Test
++    fun `the reader uses a verified catalogue cover and readable chapters from a source without a cover`() = runTest {
++        val saved = work().copy(favorite = true, thumbnailUrl = null)
++        val original = StubSource(1, "", "Removed extension")
++        val readable = Provider(2, 3, "pt-br")
++        val slow = Provider(3, 3, "pt-br").apply { searchDelayMillis = 40_000 }
++        val identity = tachiyomi.domain.manga.model.WorkIdentity(
++            "mangadex:3fc308c9-4b00-4dc3-943e-1f39242bc708",
++            listOf(saved.title), listOf("Jane Doe"), System.currentTimeMillis(),
++            coverFile = "2af0c6f7-cd3d-4c59-afee-a8ff471e0561.jpg",
++        )
++        val catalogue = AutomaticSourceCatalog(
++            Manager(listOf(readable, slow)), preferences(),
++            resolveIdentity = { identity }, checkReadability = { provider, _ -> provider.id == readable.id },
++        )
++        val result = catalogue.fetch(
++            original, saved, emptyList(), true, true, true,
++            recoverOnly = true, foreground = true,
++        )!!
++
++        assertEquals(identity.coverUrl, result.manga.thumbnail_url)
++        assertTrue(result.chapters.any { ChapterOrigin.from(it.memo)?.sourceId == readable.id })
++        assertTrue(testScheduler.currentTime < 6_000)
++    }
++
++    @Test
++    fun `recovering chapters without a cover keeps the work eligible for another repair`() = runTest {
++        val primary = Provider(1, 3)
++        val saved = work().copy(favorite = true, thumbnailUrl = null)
++        val catalogue = AutomaticSourceCatalog(Manager(listOf(primary)), preferences(), checkReadability = { _, _ -> true })
++        val result = catalogue.fetch(
++            primary, saved, emptyList(), true, true, true,
++            recoverOnly = true, completeDiscovery = true, libraryBackground = true,
++        )!!
++
++        assertEquals(3, result.chapters.size)
++        assertNull(result.manga.thumbnail_url)
++        assertTrue(WorkSources.from(result.manga.memo).discoveryIncomplete)
++    }
++
++    @Test
++    fun `a returned chapter list with failing pages stays eligible for another repair`() = runTest {
++        val primary = Provider(1, 3, cover = "https://example.invalid/works-cover.jpg")
++        val saved = work().copy(favorite = true, thumbnailUrl = "https://example.invalid/works-cover.jpg")
++        val catalogue = AutomaticSourceCatalog(Manager(listOf(primary)), preferences(), checkReadability = { _, _ -> false })
++        val result = catalogue.fetch(
++            primary, saved, emptyList(), true, true, true,
++            recoverOnly = true, completeDiscovery = true, libraryBackground = true,
++        )!!
++
++        assertEquals(3, result.chapters.size)
++        assertTrue(result.chapters.all { ChapterOrigin.from(it.memo)?.available == false })
++        assertTrue(WorkSources.from(result.manga.memo).discoveryIncomplete)
++        assertTrue(catalogue.needsLibraryRecovery(saved.copy(memo = result.manga.memo), resumeIncompleteDiscovery = true))
 +    }
 +
 +    @Test
@@ -73432,6 +73628,59 @@ index 0000000..ddf081e
 +    }
 +
 +    @Test
++    fun `manual library refresh retries a known broken cover after a newer catalogue check`() {
++        val catalog = catalog(Manager(listOf(Provider(1, 3))), preferences())
++        val cover = "https://example.invalid/failed-before-manual-recovery.jpg"
++        val now = System.currentTimeMillis()
++        val saved = work().let {
++            it.copy(favorite = true, thumbnailUrl = cover, memo = WorkSources(checkedAt = now).attach(it.memo))
++        }
++        CoverLinkFailures.record(cover, 404, now - 1_000)
++        try {
++            assertFalse(catalog.needsLibraryRecovery(saved))
++            assertTrue(catalog.needsLibraryRecovery(saved, resumeIncompleteDiscovery = true))
++        } finally {
++            CoverLinkFailures.recovered(cover)
++        }
++    }
++
++    @Test
++    fun `manual recovery replaces a cover from an unavailable host while automatic updates ignore the outage`() = runTest {
++        for (status in listOf(null, 503, 523)) {
++            val stale = "https://example.invalid/cover-outage-$status.jpg"
++            val original = Provider(1, 3, cover = stale)
++            val saved = work().copy(favorite = true, thumbnailUrl = stale)
++            val identity = tachiyomi.domain.manga.model.WorkIdentity(
++                "mangadex:3fc308c9-4b00-4dc3-943e-1f39242bc708",
++                listOf(saved.title), listOf("Jane Doe"), System.currentTimeMillis(),
++                coverFile = "2af0c6f7-cd3d-4c59-afee-a8ff471e0561.jpg",
++            )
++            val catalogue = AutomaticSourceCatalog(
++                Manager(listOf(original)), preferences(),
++                resolveIdentity = { identity }, checkReadability = { _, _ -> true },
++            )
++
++            if (status == null) {
++                CoverLinkFailures.recordUnavailable(stale)
++            } else {
++                CoverLinkFailures.record(stale, status)
++            }
++            try {
++                assertFalse(catalogue.needsLibraryRecovery(saved))
++                assertTrue(catalogue.needsLibraryRecovery(saved, resumeIncompleteDiscovery = true))
++                val result = catalogue.fetch(
++                    original, saved, listOf(oldChapter()), true, true, true,
++                    recoverOnly = true, libraryBackground = true, completeDiscovery = true,
++                )!!
++                assertEquals(identity.coverUrl, result.manga.thumbnail_url)
++                assertEquals(3, result.chapters.size)
++            } finally {
++                CoverLinkFailures.recovered(stale)
++            }
++        }
++    }
++
++    @Test
 +    fun `quick library pass leaves unavailable works for recovery without querying alternatives`() = runTest {
 +        val title = "A Jornada do Retorno"
 +        val alternative = Provider(2, 3, "pt-br", title, matchQuery = true)
@@ -73600,6 +73849,43 @@ index 0000000..ddf081e
 +        val recovered = refresh()
 +        assertEquals("https://example.invalid/later.jpg", recovered?.manga?.thumbnail_url)
 +        assertTrue(recovered?.chapters.orEmpty().any { ChapterOrigin.from(it.memo)?.sourceId == later.id })
++    }
++
++    @Test
++    fun `the deadline leaves the last source ready to resume when it started but did not finish`() = runTest {
++        val title = "A Jornada do Retorno"
++        val first = Provider(203, 0, "pt-br", title).apply {
++            searchDelayMillis = 1_000
++            searchResults = { _, _ -> emptyList() }
++        }
++        val pending = Provider(204, 3, "pt-br", title).apply { searchDelayMillis = 40_000 }
++        val original = StubSource(1, "", "Old source")
++        val saved = work().copy(title = title, favorite = true, thumbnailUrl = null)
++        val scan = AutomaticSourceCatalog(
++            Manager(listOf(first, pending)), preferences(),
++            providerConcurrency = SourceDiscoveryConcurrency(initialForeground = false),
++        ) { _, _ -> true }
++        var next: kotlinx.serialization.json.JsonObject? = null
++
++        assertTrue(runCatching {
++            scan.fetch(
++                original, saved, emptyList(), true, true, true,
++                recoverOnly = true, completeDiscovery = true, libraryBackground = true,
++                onLibraryCheckpoint = { position, _ -> next = position },
++            )
++        }.exceptionOrNull() is tachiyomi.domain.chapter.model.NoChaptersException)
++        assertEquals(1, pending.searches)
++        assertEquals("204", next?.get("nextProvider").toString())
++    }
++
++    @Test
++    fun `the library cursor passes a source temporarily excluded from the search`() {
++        val order = listOf(201L, 202L, 203L, 204L, 205L)
++        val eligible = listOf(201L, 204L, 205L)
++
++        assertEquals(1, LibraryDiscoveryPosition.startIndex(202L, eligible, order))
++        assertEquals(2, LibraryDiscoveryPosition.startIndex(205L, eligible, order))
++        assertEquals(0, LibraryDiscoveryPosition.startIndex(205L, listOf(201L), order))
 +    }
 +
 +    @Test
@@ -74054,10 +74340,10 @@ index 0000000..4e7e2f9
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/LibraryDuplicateReviewTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/LibraryDuplicateReviewTest.kt
 new file mode 100644
-index 0000000..ced57a7
+index 0000000..b525314
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/LibraryDuplicateReviewTest.kt
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,68 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import kotlinx.serialization.json.JsonObject
@@ -74082,6 +74368,20 @@ index 0000000..ced57a7
 +        assertEquals(
 +            listOf(PossibleLibraryDuplicate(portuguese, english)),
 +            LibraryDuplicateReview.suggestions(listOf(english, book, portuguese)),
++        )
++    }
++
++    @Test
++    fun `reported aliases prefer Portuguese and keep the original Solo Leveling separate from Ragnarok`() {
++        val solo = manga(1, "Solo Leveling")
++        val soloPt = manga(2, "Upando Sozinho")
++        val ragnarok = manga(3, "Solo Leveling: Ragnarok")
++        val classes = manga(4, "The S-Classes That I Raised")
++        val classesPt = manga(5, "Os Classe-S que eu Criei")
++
++        assertEquals(
++            listOf(PossibleLibraryDuplicate(soloPt, solo), PossibleLibraryDuplicate(classesPt, classes)),
++            LibraryDuplicateReview.suggestions(listOf(solo, soloPt, ragnarok, classes, classesPt)),
 +        )
 +    }
 +
@@ -75656,10 +75956,10 @@ index 0000000..77af1ae
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkIdentityResolverTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkIdentityResolverTest.kt
 new file mode 100644
-index 0000000..722a7d4
+index 0000000..8efb873
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkIdentityResolverTest.kt
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,324 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.tachiyomi.source.model.SManga
@@ -75767,19 +76067,54 @@ index 0000000..722a7d4
 +    }
 +
 +    @Test
++    fun `upando sozinho queries the original record directly and never falls through to Ragnarok`() = runBlocking {
++        val id = "32d76d19-8a05-4db0-9fc2-e0b0648fe9d0"
++        val client = OkHttpClient.Builder().addInterceptor { chain ->
++            val request = chain.request()
++            assertEquals("/manga/$id", request.url.encodedPath)
++            val body = """
++                {"data":{"id":"$id","type":"manga","attributes":{"title":{"en":"Solo Leveling"}},
++                    "relationships":[{"type":"author","attributes":{"name":"Chugong"}}]}}
++            """.trimIndent()
++            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
++                .code(200).message("OK").body(body.toResponseBody()).build()
++        }.build()
++        val restored = work("Upando Sozinho", null).also { it.artist = "D&C, Redice" }
++        val directResolver = WorkIdentityResolver(client)
++        val identity = requireNotNull(directResolver.resolve(restored))
++        assertTrue(SourceMatching.sameWork(restored, work("Solo Leveling", "Chugong"), identity))
++        assertFalse(SourceMatching.sameWork(restored, work("Solo Leveling: Ragnarok", "Chugong"), identity))
++        assertNull(directResolver.resolve(restored.copy().also { it.author = "Unrelated Author" }))
++    }
++
++    @Test
++    fun `reviewed frozen player accepts a legacy Korean studio placeholder as an empty author`() {
++        val saved = work("A Volta do Jogador Congelado", "스튜디오").apply { artist = "REDICE" }
++        val reviewed = requireNotNull(ReviewedLibraryTitles.find(saved.title))
++        val records = Json.parseToJsonElement(
++            """[{"id":"${reviewed.id}","type":"manga","attributes":{"title":{"en":"The Frozen Player Returns"}},
++                "relationships":[{"type":"author","attributes":{"name":"JerryM"}}]}]""",
++        ).jsonArray
++
++        assertEquals("mangadex:${reviewed.id}", resolver.select(saved, records, reviewed = reviewed)?.catalogId)
++        assertNull(resolver.select(saved.copy().also { it.author = "Unrelated Author" }, records, reviewed = reviewed))
++    }
++
++    @Test
 +    fun `Brazilian alias missing from MangaDex resolves through the linked MangaUpdates manhwa`() = runBlocking {
-+        val requests = mutableListOf<String>()
++        val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
 +        val client = OkHttpClient.Builder().addInterceptor { chain ->
 +            val request = chain.request()
 +            val route = request.url.encodedPath
 +            val title = request.url.queryParameter("title")
 +            requests += "${request.method} $route"
 +            val data = when {
-+                route == "/manga" && title == "O Tutorial é Muito Difícil" -> """{"data":[]}"""
-+                route == "/v1/series/search" -> """{"results":[{"record":{"series_id":32908411241}}]}"""
++                route == "/manga" && title == "O Tutorial é Difícil Demais" -> """{"data":[]}"""
++                route == "/v1/series/search" -> """{"results":[{"record":{"series_id":7}},{"record":{"series_id":32908411241}}]}"""
++                route == "/v1/series/7" -> """{"series_id":7,"title":"Another Series","type":"Manhwa","associated":[]}"""
 +                route == "/v1/series/32908411241" -> """
 +                    {"series_id":32908411241,"title":"The Tutorial Is Too Tough!","type":"Manhwa",
-+                     "associated":[{"title":"O tutorial é muito difícil"}]}
++                     "associated":[{"title":"O tutorial é difícil demais"}]}
 +                """.trimIndent()
 +                route == "/manga" && title == "The Tutorial Is Too Tough!" -> """{"data":[${tutorialRecord("f48tgmh")}]}"""
 +                else -> error("Unexpected catalogue request")
@@ -75787,13 +76122,75 @@ index 0000000..722a7d4
 +            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
 +                .code(200).message("OK").body(data.toResponseBody()).build()
 +        }.build()
-+        val restored = work("O Tutorial é Muito Difícil", null)
++        val restored = work("O Tutorial é Difícil Demais", null)
 +        val identity = requireNotNull(WorkIdentityResolver(client).resolve(restored))
 +
 +        assertTrue(SourceMatching.sameWork(restored, work("The Tutorial Is Too Hard", "Gandara"), identity))
 +        assertTrue(SourceMatching.sameWork(restored, work("The Tutorial Is Too Tough!", "Gandara"), identity))
 +        assertFalse(SourceMatching.sameWork(restored, work("The Tutorial Is Too Hard (Novel)", "Gandara"), identity))
-+        assertEquals(listOf("GET /manga", "POST /v1/series/search", "GET /v1/series/32908411241", "GET /manga"), requests)
++        assertEquals(
++            listOf("GET /manga", "POST /v1/series/search", "GET /v1/series/32908411241", "GET /v1/series/7", "GET /manga").sorted(),
++            requests.sorted(),
++        )
++    }
++
++    @Test
++    fun `a named alternate from the backup finds a record using the same substantial synopsis`() = runBlocking {
++        val synopsis = "An office worker returns to a quiet mountain town after his brother disappears, " +
++            "and discovers letters left inside an abandoned observatory that explain the strange lights over the village."
++        val hint = "The Mountain Observatory"
++        val id = "32d76d19-8a05-4db0-9fc2-e0b0648fe9d0"
++        val staleTitle = "O Desaparecimento na Montanha"
++        fun candidate(cover: String, sameSynopsis: Boolean = true, candidateId: String = id) =
++            buildJsonObject {
++                put("id", candidateId)
++                put("type", "manga")
++                putJsonObject("attributes") {
++                    putJsonObject("title") { put("en", hint) }
++                    putJsonObject("description") { put("pt-br", if (sameSynopsis) synopsis else "Another story.") }
++                }
++                putJsonArray("relationships") {
++                    add(buildJsonObject {
++                        put("type", "author")
++                        putJsonObject("attributes") { put("name", "Jane Doe") }
++                    })
++                    add(buildJsonObject {
++                        put("type", "cover_art")
++                        putJsonObject("attributes") { put("fileName", cover) }
++                    })
++                }
++            }
++
++        val coverFile = "2af0c6f7-cd3d-4c59-afee-a8ff471e0561.jpg"
++        var results = listOf(candidate(coverFile))
++        val queries = mutableListOf<String>()
++        val client = OkHttpClient.Builder().addInterceptor { chain ->
++            val request = chain.request()
++            val query = request.url.queryParameter("title")
++            query?.let(queries::add)
++            val body = when {
++                query == staleTitle -> """{"data":[]}"""
++                query == hint -> buildJsonObject { put("data", JsonArray(results)) }.toString()
++                request.url.encodedPath == "/v1/series/search" -> """{"results":[]}"""
++                else -> error("Unexpected catalogue request")
++            }
++            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
++                .code(200).message("OK").body(body.toResponseBody()).build()
++        }.build()
++        val restored = work(staleTitle, null).also { it.description = "$synopsis<br>Nomes alternativos: $hint" }
++        val localResolver = WorkIdentityResolver(client)
++        val identity = requireNotNull(localResolver.resolve(restored))
++        assertEquals(listOf(staleTitle, hint), queries)
++        assertEquals("mangadex:$id", identity.catalogId)
++        assertTrue(identity.matchesTitle(staleTitle))
++        assertTrue(identity.coverUrl!!.endsWith("$coverFile.512.jpg"))
++
++        results = listOf(candidate(coverFile, sameSynopsis = false))
++        assertNull(localResolver.resolve(restored))
++        results = listOf(candidate(coverFile), candidate(coverFile, candidateId = "00000000-0000-0000-0000-000000000001"))
++        assertNull(localResolver.resolve(restored))
++        results = listOf(candidate(coverFile))
++        assertNull(localResolver.resolve(restored.copy().also { it.author = "Unrelated Author" }))
 +    }
 +
 +    @Test
@@ -88577,17 +88974,23 @@ index 26e09a7..15aa323 100644
      /**
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
 new file mode 100644
-index 0000000..981980d
+index 0000000..4f91854
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,168 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import tachiyomi.domain.manga.model.WorkIdentityText
 +
 +/** Reviewed names of the listed manhwa editions. The IDs identify the catalogue records. */
 +internal object ReviewedLibraryTitles {
-+    data class Entry(val id: String, val portuguese: List<String>, val english: List<String>)
++    data class Entry(
++        val id: String,
++        val portuguese: List<String>,
++        val english: List<String>,
++        val legacyArtists: Set<String> = emptySet(),
++        val legacyAuthors: Set<String> = emptySet(),
++    )
 +
 +    private val entries = listOf(
 +        Entry(
@@ -88595,6 +88998,7 @@ index 0000000..981980d
 +            listOf("Um Mago Retornado Deve Ser Especial", "Um Mago Retornado Tem Que Ser Especial",
 +                "A Magia de um Retornado Tem de Ser Especial"),
 +            listOf("A Returner's Magic Should Be Special", "A Returners Magic Should Be Special"),
++            legacyArtists = setOf("D&C"),
 +        ),
 +        Entry(
 +            "b17b675e-fb9f-4903-b4db-7c7deb2d1cac",
@@ -88602,6 +89006,130 @@ index 0000000..981980d
 +                "O Jogador Retorna Após Dez Mil Anos"),
 +            listOf("Player Who Returned 10,000 Years Later", "Player Who Returned 10000 Years Later",
 +                "After Ten Millennia in Hell"),
++            legacyArtists = setOf("2022"),
++        ),
++        Entry(
++            "32d76d19-8a05-4db0-9fc2-e0b0648fe9d0",
++            listOf("Upando Sozinho", "Jogador Solo"),
++            listOf("Solo Leveling", "I Level Up Alone", "Only I Level Up"),
++            legacyArtists = setOf("D&C, Redice"),
++        ),
++        Entry(
++            "3f53fb25-b1b7-4fa6-92f8-2fc438a1ae65",
++            listOf("Os Classe-S que eu Criei", "Os Classes S que Criei", "Os Classes S que eu Criei"),
++            listOf("The S-Classes That I Raised", "My S-Class Hunters", "The S-Ranks That I Raised"),
++            legacyArtists = setOf("Jayple"),
++        ),
++        Entry(
++            "8cfccbc9-1b2a-4e90-a691-aa43be33136b",
++            listOf("A Volta do Jogador Congelado", "O Retorno do Jogador Congelado", "O Jogador Congelado Retorna"),
++            listOf("The Frozen Player Returns", "Return of the Frozen Player"),
++            legacyArtists = setOf("Carrotoon", "REDICE"),
++        ),
++        Entry(
++            "a253e13a-2b41-4f7d-915e-1e31a3f5d31d",
++            listOf("O Novato de Nível Máximo"),
++            listOf("I'm the Max-Level Newbie", "Solo Max-Level Newbie"),
++            legacyArtists = setOf("Redice"),
++        ),
++        Entry(
++            "dd390a8e-1db0-48cb-b660-bceee2ef37d8",
++            listOf("O Conjurador"),
++            listOf("Solo Spell Caster", "The Lone Spellcaster", "I Alone Cast Spells"),
++            legacyArtists = setOf("Golem Factory"),
++        ),
++        Entry(
++            "ca9c5b50-3539-4024-80cb-0b867708a5c4",
++            listOf("Super Sorte"),
++            listOf("Hyper Luck", "Lucky Striker"),
++            legacyArtists = setOf("Daon"),
++        ),
++        Entry(
++            "4017de66-fe69-4e46-baa8-787c399de6d2",
++            listOf("O Grande Mago de Nível 99990000"),
++            listOf("The Max Magic Level Great Sage’s Return", "Magic Level 99990000 All-Attribute Great Sage"),
++        ),
++        Entry(
++            "0f13d05a-dacf-43ff-93ca-165523e55a46",
++            emptyList(),
++            listOf("The Live"),
++            legacyAuthors = setOf("Ant Studios"),
++        ),
++        Entry(
++            "ff14c29a-3456-4047-828d-10c9671cac4c",
++            listOf("O Mago Retorna Após 4.000 Anos", "O Mago Retorna Após 4000 Anos"),
++            listOf("The Archmage Returns After 4000 Years", "The Great Mage Returns After 4000 Years"),
++            legacyArtists = setOf("REDICE"),
++            legacyAuthors = setOf("PARACHUTE"),
++        ),
++        Entry(
++            "43547c04-8fa2-49ce-84b4-b0424dd98bd6",
++            listOf("Lendário Filho Mais Novo da Casa do Marquês"),
++            listOf("Jack Be Invincible", "Legendary Youngest Son of the Marquis House", "The Marquess's Youngest Son"),
++        ),
++        Entry(
++            "e6eb6bd0-0285-4fac-a6da-9bc4234ac1bb",
++            listOf("Me Tornei um Jogador"),
++            listOf("Player From Today Onwards", "Starting Today, I’m a Player", "My Life as a Player"),
++        ),
++        Entry(
++            "6e769716-df1e-4d66-89cc-32f3b46e17dc",
++            listOf("Maldita Reencarnação", "Reencarnação Maldita"),
++            listOf("Damn Reincarnation", "My Blasted Reincarnated Life"),
++            legacyArtists = setOf("Copin"),
++        ),
++        Entry(
++            "9a414441-bbad-43f1-a3a7-dc262ca790a3",
++            listOf("O Ponto de Vista do Leitor Onisciente", "Ponto de Vista de um Leitor Onisciente"),
++            listOf("Omniscient Reader's Viewpoint", "Omniscient Reader"),
++            legacyArtists = setOf("Redice"),
++        ),
++        Entry(
++            "0c3e20da-6f48-468f-bf92-755ee46e05ec",
++            listOf("O Retorno do Herói da Classe Desastre"),
++            listOf("The Return of the Disaster-Class Hero", "Resurrection of the Catastrophic Hero"),
++            legacyArtists = setOf("Redice"),
++        ),
++        Entry(
++            "19c0fc79-b698-4be5-84c5-33fa4a7e1e0c",
++            listOf("O Ranker Dorminhoco"),
++            listOf("The Slumbering Ranker", "Sleeping Ranker", "Ranker Just By Sleeping"),
++            legacyArtists = setOf("Daon", "Daon Studios"),
++        ),
++        Entry(
++            "9d6fce2b-3a2c-4f8e-853c-a6eadba713cd",
++            listOf("Seu talento é meu!"),
++            listOf("Your Talent is Mine", "Talent Copycat", "I Can Copy Talents"),
++        ),
++        Entry(
++            "94e6f5a4-a215-4f5b-ae82-febc560be66d",
++            listOf("O vilão a ser morto"),
++            listOf("Villain to Kill"),
++            legacyArtists = setOf("To You Dream"),
++        ),
++        Entry(
++            "79469364-39c5-4f70-8af8-f5e1c9894aa7",
++            listOf("O Único Necromante"),
++            listOf("The Lone Necromancer", "Solo Necromancy", "The Only Necromancer"),
++            legacyArtists = setOf("Mint Man"),
++        ),
++        Entry(
++            "5c0a6150-502b-4d88-a46e-50b83768fe8f",
++            listOf("O tutorial é muito difícil"),
++            listOf("The Tutorial Is Too Hard", "The Tutorial Is Too Tough!"),
++            legacyArtists = setOf("Fansia", "Daon Studios"),
++            legacyAuthors = setOf("이마에"),
++        ),
++        Entry(
++            "707a112b-55cb-41a5-afe1-601d3e52e9a8",
++            listOf("O Retorno do Lendário Cavaleiro da Lança", "Retorno do Lendário Cavaleiro da Lança"),
++            listOf("The Legendary Spearman Returns", "Return of the Legendary Spear Knight"),
++            legacyArtists = setOf("Rok Media"),
++        ),
++        Entry(
++            "cb676e05-8e6e-4ec4-8ba0-d3cb4f033cfa",
++            listOf("Construtor de Finais", "Ending Maker: Os Arquitetos do Fim"),
++            listOf("Ending Maker"),
 +        ),
 +        Entry(
 +            "ade0306c-f4b6-4890-9edb-1ddf04df2039",
@@ -93463,10 +93991,10 @@ index 0000000..6b0a8ee
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibraryDiscoveryPosition.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibraryDiscoveryPosition.kt
 new file mode 100644
-index 0000000..fdab481
+index 0000000..9e2f797
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibraryDiscoveryPosition.kt
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,38 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import kotlinx.serialization.json.JsonObject
@@ -93481,6 +94009,18 @@ index 0000000..fdab481
 +        val position = memo[KEY] as? JsonObject ?: return null
 +        if ((position["fingerprint"] as? JsonPrimitive)?.content != fingerprint) return null
 +        return (position["nextProvider"] as? JsonPrimitive)?.longOrNull
++    }
++
++    /** If a source is cooling down or already verified, resume at the next eligible source. */
++    fun startIndex(next: Long?, eligible: List<Long>, enabled: List<Long>): Int {
++        if (next == null) return 0
++        val eligibleIndex = eligible.indexOf(next)
++        if (eligibleIndex >= 0) return eligibleIndex
++
++        val enabledIndex = enabled.indexOf(next)
++        if (enabledIndex < 0) return 0
++        val afterCursor = enabled.subList(enabledIndex + 1, enabled.size).toHashSet()
++        return eligible.indexOfFirst(afterCursor::contains).coerceAtLeast(0)
 +    }
 +
 +    fun encode(fingerprint: String, nextProvider: Long): JsonObject =
