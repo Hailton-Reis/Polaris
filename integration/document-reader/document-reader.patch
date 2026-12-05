@@ -21,7 +21,7 @@ index 79aff85..c2e70c6 100644
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698..6936205 100644
+index 63e2698..3fdac91 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,6 +3,7 @@ import mihon.gradle.getBuildTime
@@ -63,8 +63,8 @@ index 63e2698..6936205 100644
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 129
-+        versionName = "0.1.0-beta.27"
++        versionCode = 130
++        versionName = "0.1.0-beta.28"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -3411,7 +3411,7 @@ index 172b28c..0d2d43d 100644
              android:name="android.webkit.WebView.MetricsOptOut"
              android:value="true" />
 diff --git a/app/src/main/java/eu/kanade/domain/DomainModule.kt b/app/src/main/java/eu/kanade/domain/DomainModule.kt
-index b7eaaf7..7e45867 100644
+index b7eaaf7..5b99d02 100644
 --- a/app/src/main/java/eu/kanade/domain/DomainModule.kt
 +++ b/app/src/main/java/eu/kanade/domain/DomainModule.kt
 @@ -26,6 +26,8 @@ import eu.kanade.domain.track.interactor.AddTracks
@@ -3530,6 +3530,15 @@ index b7eaaf7..7e45867 100644
          addFactory { GetAvailableScanlators(get()) }
          addFactory { FilterChaptersForDownload(get(), get(), get()) }
  
+@@ -189,7 +229,7 @@ class DomainModule : InjektModule {
+         addFactory { RemoveHistory(get()) }
+         addFactory { GetTotalReadDuration(get()) }
+ 
+-        addFactory { DeleteDownload(get(), get()) }
++        addFactory { DeleteDownload(get()) }
+ 
+         addFactory { GetExtensionsByType(get(), get()) }
+         addFactory { GetExtensionSources(get()) }
 @@ -223,6 +263,37 @@ class DomainModule : InjektModule {
          addFactory { ToggleIncognito(get()) }
          addFactory { GetIncognitoState(get(), get(), get()) }
@@ -3586,7 +3595,7 @@ index d38c55b..ba14ef3 100644
  
      val shownOnboardingFlow: Preference<Boolean> = preferenceStore.getBoolean(
 diff --git a/app/src/main/java/eu/kanade/domain/chapter/interactor/SetReadStatus.kt b/app/src/main/java/eu/kanade/domain/chapter/interactor/SetReadStatus.kt
-index 7bf1eec..e2e9c01 100644
+index 7bf1eec..24f8a5e 100644
 --- a/app/src/main/java/eu/kanade/domain/chapter/interactor/SetReadStatus.kt
 +++ b/app/src/main/java/eu/kanade/domain/chapter/interactor/SetReadStatus.kt
 @@ -16,31 +16,27 @@ class SetReadStatus(
@@ -3630,7 +3639,19 @@ index 7bf1eec..e2e9c01 100644
          } catch (e: Exception) {
              logcat(LogPriority.ERROR, e)
              return@withNonCancellableContext Result.InternalError(e)
-@@ -63,18 +59,19 @@ class SetReadStatus(
+@@ -50,10 +46,7 @@ class SetReadStatus(
+             chaptersToUpdate
+                 .groupBy { it.mangaId }
+                 .forEach { (mangaId, chapters) ->
+-                    deleteDownload.awaitAll(
+-                        manga = mangaRepository.getMangaById(mangaId),
+-                        chapters = chapters.toTypedArray(),
+-                    )
++                    deleteDownload.removeRead(mangaRepository.getMangaById(mangaId), chapters)
+                 }
+         }
+ 
+@@ -63,18 +56,19 @@ class SetReadStatus(
      suspend fun await(mangaId: Long, read: Boolean): Result = withNonCancellableContext {
          await(
              read = read,
@@ -3656,7 +3677,7 @@ index 7bf1eec..e2e9c01 100644
      }
  }
 diff --git a/app/src/main/java/eu/kanade/domain/chapter/interactor/SyncChaptersWithSource.kt b/app/src/main/java/eu/kanade/domain/chapter/interactor/SyncChaptersWithSource.kt
-index f094e07..8e41bdc 100644
+index f094e07..3f9d788 100644
 --- a/app/src/main/java/eu/kanade/domain/chapter/interactor/SyncChaptersWithSource.kt
 +++ b/app/src/main/java/eu/kanade/domain/chapter/interactor/SyncChaptersWithSource.kt
 @@ -10,6 +10,9 @@ import eu.kanade.tachiyomi.data.download.DownloadProvider
@@ -3715,7 +3736,7 @@ index f094e07..8e41bdc 100644
  
 +        val dbByUrl = dbChapters.associateBy { it.url }
 +        val sourceUrls = sourceChapters.map { it.url }.toHashSet()
-+        val dbLogicalGroups = ChapterVersions.groups(dbChapters).associate { it.key to it.versions }
++        val dbLogicalGroups = ChapterVersions.groups(dbChapters, includeQuarantined = true).associate { it.key to it.versions }
          val newChapters = mutableListOf<Chapter>()
          val updatedChapters = mutableListOf<Chapter>()
 -        val removedChapters = dbChapters.filterNot { dbChapter ->
@@ -4046,6 +4067,32 @@ index d95a23d..55f3857 100644
   * @return an observable of the list of chapters filtered and sorted.
   */
  fun List<ChapterList.Item>.applyFilters(manga: Manga): Sequence<ChapterList.Item> {
+diff --git a/app/src/main/java/eu/kanade/domain/download/interactor/DeleteDownload.kt b/app/src/main/java/eu/kanade/domain/download/interactor/DeleteDownload.kt
+index 18a2bf3..1d1eb06 100644
+--- a/app/src/main/java/eu/kanade/domain/download/interactor/DeleteDownload.kt
++++ b/app/src/main/java/eu/kanade/domain/download/interactor/DeleteDownload.kt
+@@ -1,19 +1,9 @@
+ package eu.kanade.domain.download.interactor
+ 
+ import eu.kanade.tachiyomi.data.download.DownloadManager
+-import tachiyomi.core.common.util.lang.withNonCancellableContext
+ import tachiyomi.domain.chapter.model.Chapter
+ import tachiyomi.domain.manga.model.Manga
+-import tachiyomi.domain.source.service.SourceManager
+ 
+-class DeleteDownload(
+-    private val sourceManager: SourceManager,
+-    private val downloadManager: DownloadManager,
+-) {
+-
+-    suspend fun awaitAll(manga: Manga, vararg chapters: Chapter) = withNonCancellableContext {
+-        sourceManager.get(manga.source)?.let { source ->
+-            downloadManager.deleteChapters(chapters.toList(), manga, source)
+-        }
+-    }
++class DeleteDownload(private val downloadManager: DownloadManager) {
++    fun removeRead(manga: Manga, chapters: List<Chapter>) = downloadManager.deleteReadChapters(chapters, manga)
+ }
 diff --git a/app/src/main/java/eu/kanade/domain/extension/interactor/GetExtensionsByType.kt b/app/src/main/java/eu/kanade/domain/extension/interactor/GetExtensionsByType.kt
 index ce689a7..9a7917b 100644
 --- a/app/src/main/java/eu/kanade/domain/extension/interactor/GetExtensionsByType.kt
@@ -7558,7 +7605,7 @@ index 0000000..e76ddfa
 +    )
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/manga/MangaScreen.kt b/app/src/main/java/eu/kanade/presentation/manga/MangaScreen.kt
-index d7597c6..5bfcae3 100644
+index d7597c6..04abcfd 100644
 --- a/app/src/main/java/eu/kanade/presentation/manga/MangaScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/manga/MangaScreen.kt
 @@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
@@ -7599,11 +7646,12 @@ index d7597c6..5bfcae3 100644
  import androidx.compose.ui.util.fastAll
  import androidx.compose.ui.util.fastAny
  import androidx.compose.ui.util.fastMap
-@@ -59,17 +65,24 @@ import eu.kanade.presentation.manga.components.MangaToolbar
+@@ -59,17 +65,25 @@ import eu.kanade.presentation.manga.components.MangaToolbar
  import eu.kanade.presentation.manga.components.MissingChapterCountListItem
  import eu.kanade.presentation.util.formatChapterNumber
  import eu.kanade.tachiyomi.data.download.model.Download
 +import eu.kanade.tachiyomi.data.coil.CoverLinkFailures
++import eu.kanade.tachiyomi.data.coil.RemoteCoverAddress
  import eu.kanade.tachiyomi.source.getNameForMangaInfo
  import eu.kanade.tachiyomi.ui.manga.ChapterList
  import eu.kanade.tachiyomi.ui.manga.MangaViewModel
@@ -7625,7 +7673,7 @@ index d7597c6..5bfcae3 100644
  import tachiyomi.presentation.core.components.TwoPanelBox
  import tachiyomi.presentation.core.components.VerticalFastScroller
  import tachiyomi.presentation.core.components.material.PullRefresh
-@@ -79,6 +92,18 @@ import tachiyomi.presentation.core.util.shouldExpandFAB
+@@ -79,6 +93,18 @@ import tachiyomi.presentation.core.util.shouldExpandFAB
  import tachiyomi.source.local.isLocal
  import kotlin.time.Instant
  
@@ -7644,7 +7692,7 @@ index d7597c6..5bfcae3 100644
  @Composable
  fun MangaScreen(
      state: MangaViewModel.State.Success,
-@@ -90,7 +115,7 @@ fun MangaScreen(
+@@ -90,7 +116,7 @@ fun MangaScreen(
      navigateUp: () -> Unit,
      onChapterClicked: (Chapter) -> Unit,
      onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
@@ -7653,7 +7701,7 @@ index d7597c6..5bfcae3 100644
      onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
      onAddToLibraryClicked: () -> Unit,
      onWebViewClicked: (() -> Unit)?,
-@@ -131,6 +156,7 @@ fun MangaScreen(
+@@ -131,6 +157,7 @@ fun MangaScreen(
      onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
      onAllChapterSelected: (Boolean) -> Unit,
      onInvertSelection: () -> Unit,
@@ -7661,7 +7709,7 @@ index d7597c6..5bfcae3 100644
  ) {
      val context = LocalContext.current
      val onCopyTagToClipboard: (tag: String) -> Unit = {
-@@ -176,6 +202,7 @@ fun MangaScreen(
+@@ -176,6 +203,7 @@ fun MangaScreen(
              onChapterSelected = onChapterSelected,
              onAllChapterSelected = onAllChapterSelected,
              onInvertSelection = onInvertSelection,
@@ -7669,7 +7717,7 @@ index d7597c6..5bfcae3 100644
              onTranslationChapter = onTranslationChapter,
          )
      } else {
-@@ -215,6 +242,7 @@ fun MangaScreen(
+@@ -215,6 +243,7 @@ fun MangaScreen(
              onChapterSelected = onChapterSelected,
              onAllChapterSelected = onAllChapterSelected,
              onInvertSelection = onInvertSelection,
@@ -7677,7 +7725,7 @@ index d7597c6..5bfcae3 100644
              onTranslationChapter = onTranslationChapter,
          )
      }
-@@ -230,7 +258,7 @@ private fun MangaScreenSmallImpl(
+@@ -230,7 +259,7 @@ private fun MangaScreenSmallImpl(
      navigateUp: () -> Unit,
      onChapterClicked: (Chapter) -> Unit,
      onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
@@ -7686,7 +7734,7 @@ index d7597c6..5bfcae3 100644
      onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
      onAddToLibraryClicked: () -> Unit,
      onWebViewClicked: (() -> Unit)?,
-@@ -272,8 +300,10 @@ private fun MangaScreenSmallImpl(
+@@ -272,8 +301,10 @@ private fun MangaScreenSmallImpl(
      onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
      onAllChapterSelected: (Boolean) -> Unit,
      onInvertSelection: () -> Unit,
@@ -7697,7 +7745,7 @@ index d7597c6..5bfcae3 100644
  
      val (chapters, listItem, isAnySelected) = remember(state) {
          Triple(
-@@ -394,12 +424,13 @@ private fun MangaScreenSmallImpl(
+@@ -394,12 +425,13 @@ private fun MangaScreenSmallImpl(
                          key = MangaScreenItem.INFO_BOX,
                          contentType = MangaScreenItem.INFO_BOX,
                      ) {
@@ -7713,7 +7761,7 @@ index d7597c6..5bfcae3 100644
                              onCoverClick = onCoverClicked,
                              doSearch = onSearch,
                          )
-@@ -442,12 +473,13 @@ private fun MangaScreenSmallImpl(
+@@ -442,12 +474,13 @@ private fun MangaScreenSmallImpl(
                          key = MangaScreenItem.CHAPTER_HEADER,
                          contentType = MangaScreenItem.CHAPTER_HEADER,
                      ) {
@@ -7730,7 +7778,7 @@ index d7597c6..5bfcae3 100644
                              missingChapterCount = missingChapterCount,
                              onClick = onFilterClicked,
                          )
-@@ -463,7 +495,7 @@ private fun MangaScreenSmallImpl(
+@@ -463,7 +496,7 @@ private fun MangaScreenSmallImpl(
                          onDownloadChapter = onDownloadChapter,
                          onChapterSelected = onChapterSelected,
                          onChapterSwipe = onChapterSwipe,
@@ -7739,7 +7787,7 @@ index d7597c6..5bfcae3 100644
                      )
                  }
              }
-@@ -481,7 +513,7 @@ fun MangaScreenLargeImpl(
+@@ -481,7 +514,7 @@ fun MangaScreenLargeImpl(
      navigateUp: () -> Unit,
      onChapterClicked: (Chapter) -> Unit,
      onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
@@ -7748,7 +7796,7 @@ index d7597c6..5bfcae3 100644
      onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
      onAddToLibraryClicked: () -> Unit,
      onWebViewClicked: (() -> Unit)?,
-@@ -523,6 +555,7 @@ fun MangaScreenLargeImpl(
+@@ -523,6 +556,7 @@ fun MangaScreenLargeImpl(
      onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
      onAllChapterSelected: (Boolean) -> Unit,
      onInvertSelection: () -> Unit,
@@ -7756,7 +7804,7 @@ index d7597c6..5bfcae3 100644
  ) {
      val layoutDirection = LocalLayoutDirection.current
      val density = LocalDensity.current
-@@ -539,6 +572,7 @@ fun MangaScreenLargeImpl(
+@@ -539,6 +573,7 @@ fun MangaScreenLargeImpl(
      var topBarHeight by remember { mutableIntStateOf(0) }
  
      val chapterListState = rememberLazyListState()
@@ -7764,7 +7812,7 @@ index d7597c6..5bfcae3 100644
  
      BackHandler(enabled = isAnySelected) {
          onAllChapterSelected(false)
-@@ -639,12 +673,13 @@ fun MangaScreenLargeImpl(
+@@ -639,12 +674,13 @@ fun MangaScreenLargeImpl(
                              .verticalScroll(rememberScrollState())
                              .padding(bottom = contentPadding.calculateBottomPadding()),
                      ) {
@@ -7780,7 +7828,7 @@ index d7597c6..5bfcae3 100644
                              onCoverClick = onCoverClicked,
                              doSearch = onSearch,
                          )
-@@ -688,12 +723,13 @@ fun MangaScreenLargeImpl(
+@@ -688,12 +724,13 @@ fun MangaScreenLargeImpl(
                                  key = MangaScreenItem.CHAPTER_HEADER,
                                  contentType = MangaScreenItem.CHAPTER_HEADER,
                              ) {
@@ -7797,7 +7845,7 @@ index d7597c6..5bfcae3 100644
                                      missingChapterCount = missingChapterCount,
                                      onClick = onFilterButtonClicked,
                                  )
-@@ -709,7 +745,7 @@ fun MangaScreenLargeImpl(
+@@ -709,7 +746,7 @@ fun MangaScreenLargeImpl(
                                  onDownloadChapter = onDownloadChapter,
                                  onChapterSelected = onChapterSelected,
                                  onChapterSwipe = onChapterSwipe,
@@ -7806,7 +7854,7 @@ index d7597c6..5bfcae3 100644
                              )
                          }
                      }
-@@ -775,6 +811,17 @@ private fun SharedMangaBottomActionMenu(
+@@ -775,6 +812,17 @@ private fun SharedMangaBottomActionMenu(
      )
  }
  
@@ -7824,7 +7872,7 @@ index d7597c6..5bfcae3 100644
  private fun LazyListScope.sharedChapterItems(
      manga: Manga,
      chapters: List<ChapterList>,
-@@ -783,7 +830,7 @@ private fun LazyListScope.sharedChapterItems(
+@@ -783,7 +831,7 @@ private fun LazyListScope.sharedChapterItems(
      chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
      onChapterClicked: (Chapter) -> Unit,
      onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
@@ -7833,7 +7881,7 @@ index d7597c6..5bfcae3 100644
      onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
      onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
      onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
-@@ -812,7 +859,7 @@ private fun LazyListScope.sharedChapterItems(
+@@ -812,7 +860,7 @@ private fun LazyListScope.sharedChapterItems(
                              formatChapterNumber(item.chapter.chapterNumber),
                          )
                      } else {
@@ -7842,7 +7890,7 @@ index d7597c6..5bfcae3 100644
                      },
                      date = relativeDateText(item.chapter.dateUpload),
                      readProgress = item.chapter.lastPageRead
-@@ -823,13 +870,14 @@ private fun LazyListScope.sharedChapterItems(
+@@ -823,13 +871,14 @@ private fun LazyListScope.sharedChapterItems(
                                  it + 1,
                              )
                          },
@@ -7859,7 +7907,7 @@ index d7597c6..5bfcae3 100644
                      translationStateProvider = { item.translationState },
                      downloadProgressProvider = { item.downloadProgress },
                      chapterSwipeStartAction = chapterSwipeStartAction,
-@@ -845,10 +893,11 @@ private fun LazyListScope.sharedChapterItems(
+@@ -845,10 +894,11 @@ private fun LazyListScope.sharedChapterItems(
                              onToggleSelection = { onChapterSelected(item, !item.selected, false) },
                              onChapterClicked = onChapterClicked,
                          )
@@ -7874,7 +7922,7 @@ index d7597c6..5bfcae3 100644
                          { onTranslationChapter(item, it) }
                      } else {
                          null
-@@ -879,3 +928,32 @@ private fun onChapterItemClick(
+@@ -879,3 +929,31 @@ private fun onChapterItemClick(
          else -> onChapterClicked(chapterItem.chapter)
      }
  }
@@ -7891,12 +7939,11 @@ index d7597c6..5bfcae3 100644
 +        initial = CoverLinkFailures.failedAt(manga.thumbnailUrl, includeTemporary = true) != null,
 +    )
 +    val statuses = mutableListOf<String>()
-+    if (state.coverPending || coverFailed || manga.thumbnailUrl.isNullOrBlank()) {
++    if (state.coverPending || coverFailed || RemoteCoverAddress.parse(manga.thumbnailUrl) == null) {
 +        statuses.add(stringResource(ATMR.strings.polaris_update_cover_pending))
 +    }
 +    if (state.chaptersPending) statuses.add(stringResource(ATMR.strings.polaris_update_chapters_pending))
-+    val gaps = maxOf(state.chapterGaps, displayedGaps)
-+    if (gaps > 0) statuses.add(stringResource(ATMR.strings.polaris_update_chapter_gaps, gaps))
++    if (displayedGaps > 0) statuses.add(stringResource(ATMR.strings.polaris_update_chapter_gaps, displayedGaps))
 +    if (statuses.isEmpty() && state.discoveryIncomplete) statuses.add(stringResource(ATMR.strings.polaris_update_search_pending))
 +    if (statuses.isNotEmpty()) {
 +        Text(
@@ -11047,7 +11094,7 @@ index a198c3f..9a3e84f 100644
                      preference = translationPreferences.translationEngineTemperature(),
                      title = stringResource(ATMR.strings.pref_engine_temperature),
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index 7f411fd..6e908c0 100644
+index 7f411fd..8003583 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -11112,7 +11159,7 @@ index 7f411fd..6e908c0 100644
  
      // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
 -    private const val POLARIS_READER_REVISION = "P20261031.2"
-+    private const val POLARIS_READER_REVISION = "P20261205.2"
++    private const val POLARIS_READER_REVISION = "P20261205.3"
  
      @Composable
      override fun Content() {
@@ -14441,7 +14488,7 @@ index d8c786f..9d1812e 100644
                  },
              )
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/App.kt b/app/src/main/java/eu/kanade/tachiyomi/App.kt
-index 6707d1a..f1c217f 100644
+index 6707d1a..f871b6a 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/App.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/App.kt
 @@ -20,7 +20,6 @@ import coil3.memory.MemoryCache
@@ -14452,7 +14499,7 @@ index 6707d1a..f1c217f 100644
  import dev.mihon.injekt.patchInjekt
  import eu.kanade.domain.DomainModule
  import eu.kanade.domain.base.BasePreferences
-@@ -34,19 +33,26 @@ import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher
+@@ -34,19 +33,29 @@ import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher
  import eu.kanade.tachiyomi.data.coil.MangaCoverKeyer
  import eu.kanade.tachiyomi.data.coil.MangaKeyer
  import eu.kanade.tachiyomi.data.coil.TachiyomiImageDecoder
@@ -14464,6 +14511,7 @@ index 6707d1a..f1c217f 100644
  import eu.kanade.tachiyomi.network.NetworkHelper
  import eu.kanade.tachiyomi.network.NetworkPreferences
  import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegate
++import eu.kanade.tachiyomi.data.download.DownloadManager
 +import eu.kanade.tachiyomi.data.sync.AutomaticLibrarySync
  import eu.kanade.tachiyomi.util.system.DeviceUtil
  import eu.kanade.tachiyomi.util.system.GLUtil
@@ -14472,14 +14520,24 @@ index 6707d1a..f1c217f 100644
  import eu.kanade.tachiyomi.util.system.cancelNotification
  import eu.kanade.tachiyomi.util.system.notify
 +import java.security.Security
++import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.launch
  import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.withTimeoutOrNull
++import kotlinx.coroutines.flow.first
  import kotlinx.coroutines.flow.launchIn
  import kotlinx.coroutines.flow.onEach
  import logcat.AndroidLogcatLogger
-@@ -66,7 +72,6 @@ import tachiyomi.presentation.widget.WidgetManager
+@@ -57,6 +66,7 @@ import mihon.core.migration.migrations.migrations
+ import mihon.telemetry.TelemetryConfig
+ import org.conscrypt.Conscrypt
+ import tachiyomi.core.common.i18n.stringResource
++import tachiyomi.domain.source.service.SourceManager
+ import tachiyomi.core.common.preference.Preference
+ import tachiyomi.core.common.preference.PreferenceStore
+ import tachiyomi.core.common.util.system.ImageUtil
+@@ -66,7 +76,6 @@ import tachiyomi.presentation.widget.WidgetManager
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
  import uy.kohesive.injekt.injectLazy
@@ -14487,7 +14545,7 @@ index 6707d1a..f1c217f 100644
  
  class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factory {
  
-@@ -76,6 +81,23 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -76,6 +85,23 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
  
      private val disableIncognitoReceiver = DisableIncognitoReceiver()
  
@@ -14511,7 +14569,7 @@ index 6707d1a..f1c217f 100644
      @SuppressLint("LaunchActivityFromNotification")
      override fun onCreate() {
          super<Application>.onCreate()
-@@ -84,7 +106,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -84,7 +110,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
          patchInjekt()
          TelemetryConfig.init(applicationContext)
  
@@ -14521,7 +14579,7 @@ index 6707d1a..f1c217f 100644
  
          // TLS 1.3 support for Android < 10
          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-@@ -101,32 +124,67 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -101,32 +128,78 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
          Injekt.importModule(AppModule(this))
          Injekt.importModule(DomainModule())
  
@@ -14541,6 +14599,17 @@ index 6707d1a..f1c217f 100644
 +            val runtimeDiagnostics = RuntimeDiagnostics(this)
 +            registerActivityLifecycleCallbacks(runtimeDiagnostics)
 +            scope.launch { runtimeDiagnostics.observe(basePreferences) }
++            scope.launch(Dispatchers.IO) {
++                initialScreenDrawn.await()
++                Injekt.get<SourceManager>().isInitialized.first { it }
++                try {
++                    Injekt.get<DownloadManager>().cleanReadDownloads()
++                } catch (error: CancellationException) {
++                    throw error
++                } catch (error: Exception) {
++                    logcat(LogPriority.WARN, error) { "Could not remove read chapter downloads" }
++                }
++            }
 +            eu.kanade.tachiyomi.util.system.LauncherIconManager.reconcile(
 +                this,
 +                Injekt.get<UiPreferences>(),
@@ -14600,7 +14669,7 @@ index 6707d1a..f1c217f 100644
                          setContentIntent(pendingIntent)
                      }
                  } else {
-@@ -150,7 +208,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -150,7 +223,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
              if (!preference.isSet()) preference.set(GLUtil.DEVICE_TEXTURE_LIMIT)
          }
  
@@ -14610,7 +14679,7 @@ index 6707d1a..f1c217f 100644
              .onEach { ImageUtil.hardwareBitmapThreshold = it }
              .launchIn(scope)
  
-@@ -160,16 +219,24 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -160,16 +234,24 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
          WidgetManager(Injekt.get(), Injekt.get()).apply { init(scope) }
  
          if (!LogcatLogger.isInstalled) {
@@ -14640,7 +14709,7 @@ index 6707d1a..f1c217f 100644
      }
  
      private fun initializeMigrator() {
-@@ -188,59 +255,67 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -188,59 +270,67 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
      }
  
      override fun newImageLoader(context: Context): ImageLoader {
@@ -17627,10 +17696,10 @@ index 2913b2f..1c9188b 100644
              false
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/coil/CoverLinkFailures.kt b/app/src/main/java/eu/kanade/tachiyomi/data/coil/CoverLinkFailures.kt
 new file mode 100644
-index 0000000..79779e3
+index 0000000..8dc3bbe
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/coil/CoverLinkFailures.kt
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,61 @@
 +package eu.kanade.tachiyomi.data.coil
 +
 +import kotlinx.coroutines.flow.Flow
@@ -17657,6 +17726,9 @@ index 0000000..79779e3
 +
 +    fun needsForegroundRecovery(url: String?, lastCheckedAt: Long, now: Long = System.currentTimeMillis()): Boolean =
 +        failedAt(url, now, includeTemporary = true)?.let { it > lastCheckedAt } == true
++
++    fun shouldDeferRequest(url: String?, now: Long = System.currentTimeMillis()): Boolean =
++        failedAt(url, now, includeTemporary = true) != null
 +
 +    fun record(url: String, status: Int, now: Long = System.currentTimeMillis()) {
 +        when (status) {
@@ -17691,10 +17763,10 @@ index 0000000..79779e3
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/coil/LibraryCoverValidator.kt b/app/src/main/java/eu/kanade/tachiyomi/data/coil/LibraryCoverValidator.kt
 new file mode 100644
-index 0000000..aba4921
+index 0000000..6512702
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/coil/LibraryCoverValidator.kt
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,76 @@
 +package eu.kanade.tachiyomi.data.coil
 +
 +import android.content.Context
@@ -17711,7 +17783,6 @@ index 0000000..aba4921
 +import java.nio.file.StandardCopyOption
 +import kotlin.time.TimeSource
 +import kotlinx.coroutines.withTimeoutOrNull
-+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 +import tachiyomi.domain.manga.model.MangaCover
 +
 +/** Decode through the same loader used by the library, before allowing a cover change. */
@@ -17720,7 +17791,7 @@ index 0000000..aba4921
 +    private val cache: CoverCache,
 +) {
 +    suspend fun verify(cover: MangaCover, cachedOnly: Boolean = false): Boolean {
-+        val url = cover.url?.takeIf { it.toHttpUrlOrNull() != null } ?: return false
++        val url = cover.url?.takeIf { RemoteCoverAddress.parse(it) != null } ?: return false
 +        val file = cache.getCoverFile(url) ?: return false
 +        if (cachedOnly && !file.isFile) return false
 +        val started = TimeSource.Monotonic.markNow()
@@ -17773,7 +17844,7 @@ index 0000000..aba4921
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/coil/MangaCoverFetcher.kt b/app/src/main/java/eu/kanade/tachiyomi/data/coil/MangaCoverFetcher.kt
-index 8ccd6d4..7a1ee88 100644
+index 8ccd6d4..8eaedf3 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/coil/MangaCoverFetcher.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/coil/MangaCoverFetcher.kt
 @@ -14,9 +14,18 @@ import coil3.request.Options
@@ -17820,7 +17891,17 @@ index 8ccd6d4..7a1ee88 100644
      private val isLibraryManga: Boolean,
      private val options: Options,
      private val coverFileLazy: Lazy<File?>,
-@@ -82,21 +89,20 @@ class MangaCoverFetcher(
+@@ -76,27 +83,29 @@ class MangaCoverFetcher(
+             Type.File -> fileLoader(File(url.substringAfter("file://")))
+             Type.URI -> fileUriLoader(url)
+             Type.URL -> httpLoader()
+-            null -> error("Invalid image")
++            null -> {
++                diagnostic("invalid_cover_address")
++                throw IOException("Invalid cover address")
++            }
+         }
+     }
  
      private fun fileLoader(file: File): FetchResult {
          return SourceFetchResult(
@@ -17850,7 +17931,7 @@ index 8ccd6d4..7a1ee88 100644
          return SourceFetchResult(
              source = ImageSource(source = source, fileSystem = FileSystem.SYSTEM),
              mimeType = "image/*",
-@@ -106,13 +112,25 @@ class MangaCoverFetcher(
+@@ -106,13 +115,25 @@ class MangaCoverFetcher(
  
      private suspend fun httpLoader(): FetchResult {
          // Only cache separately if it's a library item
@@ -17882,7 +17963,7 @@ index 8ccd6d4..7a1ee88 100644
          }
  
          var snapshot = readFromDiskCache()
-@@ -122,7 +140,7 @@ class MangaCoverFetcher(
+@@ -122,7 +143,7 @@ class MangaCoverFetcher(
                  val snapshotCoverCache = moveSnapshotToCoverCache(snapshot, libraryCoverCacheFile)
                  if (snapshotCoverCache != null) {
                      // Read from cover cache after added to library
@@ -17891,7 +17972,7 @@ index 8ccd6d4..7a1ee88 100644
                  }
  
                  // Read from snapshot
-@@ -155,9 +173,11 @@ class MangaCoverFetcher(
+@@ -155,9 +176,11 @@ class MangaCoverFetcher(
  
                  // Read from response if cache is unused or unusable
                  return SourceFetchResult(
@@ -17905,7 +17986,7 @@ index 8ccd6d4..7a1ee88 100644
                  )
              } catch (e: Exception) {
                  responseBody.close()
-@@ -169,25 +189,82 @@ class MangaCoverFetcher(
+@@ -169,25 +192,85 @@ class MangaCoverFetcher(
          }
      }
  
@@ -17938,6 +18019,9 @@ index 8ccd6d4..7a1ee88 100644
 +    }
 +
      private suspend fun executeNetworkRequest(): Response {
++        if (isLibraryManga && CoverLinkFailures.shouldDeferRequest(url)) {
++            throw IOException("Cover temporarily unavailable")
++        }
 +        val started = TimeSource.Monotonic.markNow()
          val client = sourceLazy.value?.client ?: callFactoryLazy.value
 -        val response = client.newCall(newRequest()).await()
@@ -17995,7 +18079,7 @@ index 8ccd6d4..7a1ee88 100644
  
          when {
              options.networkCachePolicy.readEnabled -> {
-@@ -214,7 +291,9 @@ class MangaCoverFetcher(
+@@ -214,7 +297,9 @@ class MangaCoverFetcher(
              }
              cacheFile.takeIf { it.exists() }
          } catch (e: Exception) {
@@ -18006,7 +18090,7 @@ index 8ccd6d4..7a1ee88 100644
              null
          }
      }
-@@ -227,21 +306,21 @@ class MangaCoverFetcher(
+@@ -227,21 +312,21 @@ class MangaCoverFetcher(
              }
              cacheFile.takeIf { it.exists() }
          } catch (e: Exception) {
@@ -18036,7 +18120,7 @@ index 8ccd6d4..7a1ee88 100644
          }
      }
  
-@@ -253,21 +332,16 @@ class MangaCoverFetcher(
+@@ -253,21 +338,16 @@ class MangaCoverFetcher(
          }
      }
  
@@ -18061,7 +18145,16 @@ index 8ccd6d4..7a1ee88 100644
              throw e
          }
      }
-@@ -297,9 +371,7 @@ class MangaCoverFetcher(
+@@ -284,7 +364,7 @@ class MangaCoverFetcher(
+     private fun getResourceType(cover: String?): Type? {
+         return when {
+             cover.isNullOrEmpty() -> null
+-            cover.startsWith("http", true) || cover.startsWith("Custom-", true) -> Type.URL
++            RemoteCoverAddress.parse(cover) != null || cover.startsWith("Custom-", true) -> Type.URL
+             cover.startsWith("/") || cover.startsWith("file://") -> Type.File
+             cover.startsWith("content") -> Type.URI
+             else -> null
+@@ -297,9 +377,7 @@ class MangaCoverFetcher(
          URL,
      }
  
@@ -18072,7 +18165,7 @@ index 8ccd6d4..7a1ee88 100644
  
          private val coverCache: CoverCache by injectLazy()
          private val sourceManager: SourceManager by injectLazy()
-@@ -307,21 +379,27 @@ class MangaCoverFetcher(
+@@ -307,21 +385,27 @@ class MangaCoverFetcher(
          override fun create(data: Manga, options: Options, imageLoader: ImageLoader): Fetcher {
              return MangaCoverFetcher(
                  url = data.thumbnailUrl,
@@ -18104,7 +18197,7 @@ index 8ccd6d4..7a1ee88 100644
  
          private val coverCache: CoverCache by injectLazy()
          private val sourceManager: SourceManager by injectLazy()
-@@ -329,12 +407,13 @@ class MangaCoverFetcher(
+@@ -329,12 +413,13 @@ class MangaCoverFetcher(
          override fun create(data: MangaCover, options: Options, imageLoader: ImageLoader): Fetcher {
              return MangaCoverFetcher(
                  url = data.url,
@@ -18119,7 +18212,7 @@ index 8ccd6d4..7a1ee88 100644
                  callFactoryLazy = callFactoryLazy,
                  imageLoader = imageLoader,
              )
-@@ -343,10 +422,25 @@ class MangaCoverFetcher(
+@@ -343,10 +428,25 @@ class MangaCoverFetcher(
  
      companion object {
          val USE_CUSTOM_COVER_KEY = Extras.Key(true)
@@ -18145,6 +18238,29 @@ index 8ccd6d4..7a1ee88 100644
 +    // A recovered cover may come from a CDN or a backup. Only attach source headers
 +    // to its own origin; the generic image client can still load public CDN URLs.
 +    return source.takeIf { origin.host == cover.host && origin.scheme == cover.scheme && origin.port == cover.port }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/coil/RemoteCoverAddress.kt b/app/src/main/java/eu/kanade/tachiyomi/data/coil/RemoteCoverAddress.kt
+new file mode 100644
+index 0000000..15d1c6f
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/data/coil/RemoteCoverAddress.kt
+@@ -0,0 +1,17 @@
++package eu.kanade.tachiyomi.data.coil
++
++import okhttp3.HttpUrl
++import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
++
++internal object RemoteCoverAddress {
++    fun parse(value: String?): HttpUrl? =
++        value?.toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
++
++    fun resolve(value: String?, sourceBase: String): String? {
++        val candidate = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
++        parse(candidate)?.let { return it.toString() }
++        // Only provider-supplied relative paths have an unambiguous base.
++        if (':' in candidate.substringBefore('/')) return null
++        return sourceBase.toHttpUrlOrNull()?.resolve(candidate)?.let { parse(it.toString()) }?.toString()
++    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/AdvancedDiagnostics.kt b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/AdvancedDiagnostics.kt
 new file mode 100644
@@ -18744,13 +18860,14 @@ index 0000000..2d0e06d
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/LibraryDiagnosticInventory.kt b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/LibraryDiagnosticInventory.kt
 new file mode 100644
-index 0000000..8bd32b1
+index 0000000..e13d658
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/LibraryDiagnosticInventory.kt
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,75 @@
 +package eu.kanade.tachiyomi.data.diagnostics
 +
 +import eu.kanade.tachiyomi.data.coil.CoverLinkFailures
++import eu.kanade.tachiyomi.data.coil.RemoteCoverAddress
 +import tachiyomi.domain.library.model.LibraryManga
 +import tachiyomi.domain.manga.model.LibraryWork
 +import tachiyomi.domain.manga.model.WorkSources
@@ -18796,6 +18913,7 @@ index 0000000..8bd32b1
 +                        "latest_chapter_upload_ms" to entry.latestUpload, "last_chapter_fetch_ms" to entry.chapterFetchedAt,
 +                        "last_work_update_ms" to manga.lastUpdate, "next_update_ms" to manga.nextUpdate,
 +                        "has_cover_url" to !manga.thumbnailUrl.isNullOrBlank(),
++                        "has_remote_cover_address" to (RemoteCoverAddress.parse(manga.thumbnailUrl) != null),
 +                        "known_cover_failure" to (CoverLinkFailures.failedAt(manga.thumbnailUrl, sampledAt, includeTemporary = true) != null),
 +                        "cover_source_id" to providers.coverSourceId, "pinned_source_id" to providers.pinned?.sourceId,
 +                        "catalogue_id" to providers.identity?.catalogId, "discovery_incomplete" to providers.discoveryIncomplete,
@@ -19411,7 +19529,7 @@ index b503629..e83d6fd 100644
              return WorkManager.getInstance(context)
                  .getWorkInfosForUniqueWorkLiveData(TAG)
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt
-index c45a189..0a8472c 100644
+index c45a189..def483a 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt
 @@ -1,6 +1,7 @@
@@ -19430,15 +19548,21 @@ index c45a189..0a8472c 100644
  import logcat.LogPriority
  import tachiyomi.core.common.i18n.stringResource
  import tachiyomi.core.common.storage.extension
-@@ -22,6 +22,7 @@ import tachiyomi.core.common.util.system.ImageUtil
+@@ -21,9 +21,13 @@ import tachiyomi.core.common.util.lang.launchIO
+ import tachiyomi.core.common.util.system.ImageUtil
  import tachiyomi.core.common.util.system.logcat
  import tachiyomi.domain.category.interactor.GetCategories
++import tachiyomi.domain.chapter.interactor.GetChapter
  import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.chapter.repository.ChapterRepository
 +import tachiyomi.domain.chapter.model.ChapterStorage
  import tachiyomi.domain.download.service.DownloadPreferences
  import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.manga.repository.MangaRepository
  import tachiyomi.domain.source.service.SourceManager
-@@ -43,54 +44,51 @@ class DownloadManager(
+ import tachiyomi.i18n.MR
+ import uy.kohesive.injekt.Injekt
+@@ -43,54 +47,51 @@ class DownloadManager(
      private val downloadPreferences: DownloadPreferences = Injekt.get(),
  ) {
  
@@ -19511,7 +19635,7 @@ index c45a189..0a8472c 100644
      fun clearQueue() {
          translationManager.pendingDownloads.clear()
          downloader.clearQueue()
-@@ -98,8 +96,8 @@ class DownloadManager(
+@@ -98,8 +99,8 @@ class DownloadManager(
      }
  
      /**
@@ -19522,7 +19646,7 @@ index c45a189..0a8472c 100644
       *
       * @param chapterId the chapter to check.
       */
-@@ -107,15 +105,12 @@ class DownloadManager(
+@@ -107,15 +108,12 @@ class DownloadManager(
          return queueState.value.find { it.chapter.id == chapterId }
      }
  
@@ -19544,7 +19668,7 @@ index c45a189..0a8472c 100644
          startDownloads()
      }
  
-@@ -136,7 +131,18 @@ class DownloadManager(
+@@ -136,7 +134,18 @@ class DownloadManager(
       * @param autoStart whether to start the downloader after enqueing the chapters.
       */
      fun downloadChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean = true) {
@@ -19564,7 +19688,7 @@ index c45a189..0a8472c 100644
      }
  
      /**
-@@ -150,27 +156,23 @@ class DownloadManager(
+@@ -150,27 +159,23 @@ class DownloadManager(
              addAll(0, downloads)
              reorderQueue(this)
          }
@@ -19600,7 +19724,7 @@ index c45a189..0a8472c 100644
              .mapIndexed { i, file ->
                  file.name!! to Page(i, uri = file.uri).apply { status = Page.State.Ready }
              }
-@@ -193,12 +195,29 @@ class DownloadManager(
+@@ -193,12 +198,29 @@ class DownloadManager(
          sourceId: Long,
          skipCache: Boolean = false,
      ): Boolean {
@@ -19634,10 +19758,37 @@ index c45a189..0a8472c 100644
      fun getDownloadCount(): Int {
          return cache.getTotalDownloadCount()
      }
-@@ -224,6 +243,19 @@ class DownloadManager(
+@@ -223,21 +245,92 @@ class DownloadManager(
+      * @param manga the manga of the chapters.
       * @param source the source of the chapters.
       */
-     fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: Source) {
+-    fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: Source) {
++    fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: Source) =
++        deleteChapters(chapters, manga, source, onlyRead = false)
++
++    internal fun deleteReadChapters(chapters: List<Chapter>, manga: Manga) {
++        if (chapters.isEmpty() || !downloadPreferences.removeAfterMarkedAsRead.get()) return
++        deleteChapters(chapters, manga, sourceManager.getOrStub(manga.source), onlyRead = true)
++    }
++
++    internal suspend fun cleanReadDownloads() {
++        if (!downloadPreferences.removeAfterMarkedAsRead.get() || downloadPreferences.removeAfterReadSlots.get() != 0) return
++        val mangaRepository = Injekt.get<MangaRepository>()
++        val chapterRepository = Injekt.get<ChapterRepository>()
++        val works = (mangaRepository.getFavorites() + mangaRepository.getReadMangaNotInLibrary()).distinctBy { it.id }
++        for (manga in works) {
++            val source = sourceManager.getOrStub(manga.source)
++            val directory = provider.findMangaDir(manga.title, source) ?: continue
++            val names = directory.listFiles().orEmpty().mapNotNull { it.name }.toHashSet()
++            if (names.isEmpty()) continue
++            val downloaded = chapterRepository.getChapterByMangaId(manga.id).filter {
++                it.read && provider.getValidChapterDirNames(it.name, it.scanlator, it.url).any(names::contains)
++            }
++            deleteReadChapters(downloaded, manga)
++        }
++    }
++
++    private fun deleteChapters(chapters: List<Chapter>, manga: Manga, source: Source, onlyRead: Boolean) {
 +        if (chapters.any { it.mangaId != manga.id }) {
 +            launchIO {
 +                val getManga = Injekt.get<tachiyomi.domain.manga.interactor.GetManga>()
@@ -19646,15 +19797,25 @@ index c45a189..0a8472c 100644
 +                    .forEach { (ownerId, owned) ->
 +                        val owner =
 +                            if (ownerId == manga.id) manga else getManga.await(ownerId) ?: return@forEach
-+                        deleteChapters(owned, owner, sourceManager.getOrStub(owner.source))
++                        deleteChapters(owned, owner, sourceManager.getOrStub(owner.source), onlyRead)
 +                    }
 +            }
 +            return
 +        }
          launchIO {
-             val filteredChapters = getChaptersToDelete(chapters, manga)
+-            val filteredChapters = getChaptersToDelete(chapters, manga)
++            val eligible = if (onlyRead) {
++                val getChapter = Injekt.get<GetChapter>()
++                chapters.mapNotNull { saved ->
++                    getChapter.await(saved.id)?.takeIf { it.read && it.url == saved.url && it.mangaId == manga.id }
++                }
++            } else {
++                chapters
++            }
++            val filteredChapters = getChaptersToDelete(eligible, manga)
              if (filteredChapters.isEmpty()) {
-@@ -232,9 +264,23 @@ class DownloadManager(
+                 return@launchIO
+             }
  
              removeFromDownloadQueue(filteredChapters)
  
@@ -19662,6 +19823,16 @@ index c45a189..0a8472c 100644
 -            chapterDirs.forEach { it.delete() }
 -            cache.removeChapters(filteredChapters, manga)
 +            val mangaDir = provider.findMangaDir(manga.title, source)
++            val protectedNames = if (onlyRead && mangaDir != null) {
++                val keepBookmarks = !downloadPreferences.removeBookmarkedChapters.get()
++                Injekt.get<ChapterRepository>().getChapterByMangaId(manga.id)
++                    .asSequence()
++                    .filter { !it.read || (keepBookmarks && it.bookmark) }
++                    .flatMap { provider.getValidChapterDirNames(it.name, it.scanlator, it.url) }
++                    .toHashSet()
++            } else {
++                emptySet()
++            }
 +            for (chapter in filteredChapters) {
 +                val directory =
 +                    provider.findChapterDir(
@@ -19671,6 +19842,7 @@ index c45a189..0a8472c 100644
 +                        manga.title,
 +                        source,
 +                    )
++                if (directory?.name in protectedNames) continue
 +                var originalRemoved = false
 +                translationManager.deleteDownloadedTranslation(chapter, manga, source) {
 +                    originalRemoved = directory == null || directory.delete()
@@ -19680,8 +19852,12 @@ index c45a189..0a8472c 100644
 +            }
  
              // Delete manga directory if empty
-             if (mangaDir?.listFiles()?.isEmpty() == true) {
-@@ -254,12 +300,17 @@ class DownloadManager(
+-            if (mangaDir?.listFiles()?.isEmpty() == true) {
++            if (!onlyRead && mangaDir?.listFiles()?.isEmpty() == true) {
+                 deleteManga(manga, source, removeQueued = false)
+             }
+         }
+@@ -254,12 +347,17 @@ class DownloadManager(
          launchIO {
              if (removeQueued) {
                  translationManager.pendingDownloads.cancel(
@@ -19702,7 +19878,7 @@ index c45a189..0a8472c 100644
  
              // Delete source directory if empty
              val sourceDir = provider.findSourceDir(source)
-@@ -272,20 +323,7 @@ class DownloadManager(
+@@ -272,20 +370,7 @@ class DownloadManager(
  
      private fun removeFromDownloadQueue(chapters: List<Chapter>) {
          translationManager.pendingDownloads.cancel(chapters.map { it.id })
@@ -19724,7 +19900,7 @@ index c45a189..0a8472c 100644
      }
  
      /**
-@@ -298,14 +336,22 @@ class DownloadManager(
+@@ -298,14 +383,22 @@ class DownloadManager(
          pendingDeleter.addChapters(getChaptersToDelete(chapters, manga), manga)
      }
  
@@ -19748,12 +19924,12 @@ index c45a189..0a8472c 100644
 +                        it.read && it.url == saved.url && (saved.mangaId == -1L || it.mangaId == saved.mangaId)
 +                    }
 +                }
-+                deleteChapters(chapters, current, sourceManager.getOrStub(current.source))
++                deleteChapters(chapters, current, sourceManager.getOrStub(current.source), onlyRead = true)
 +            }
          }
      }
  
-@@ -325,13 +371,17 @@ class DownloadManager(
+@@ -325,13 +418,17 @@ class DownloadManager(
          if (capitalizationChanged) {
              val tempName = newName + Downloader.TMP_DIR_SUFFIX
              if (!oldFolder.renameTo(tempName)) {
@@ -19773,7 +19949,7 @@ index c45a189..0a8472c 100644
          }
      }
  
-@@ -350,7 +400,7 @@ class DownloadManager(
+@@ -350,7 +447,7 @@ class DownloadManager(
  
          // just to be safe, don't allow downloads for this manga while renaming it
          translationManager.pendingDownloads.cancel(
@@ -19782,7 +19958,7 @@ index c45a189..0a8472c 100644
          )
          downloader.removeFromQueue(manga)
  
-@@ -358,7 +408,9 @@ class DownloadManager(
+@@ -358,7 +455,9 @@ class DownloadManager(
          if (capitalizationChanged) {
              val tempName = newName + Downloader.TMP_DIR_SUFFIX
              if (!oldFolder.renameTo(tempName)) {
@@ -19793,7 +19969,7 @@ index c45a189..0a8472c 100644
                  return
              }
          }
-@@ -366,7 +418,9 @@ class DownloadManager(
+@@ -366,7 +465,9 @@ class DownloadManager(
          if (oldFolder.renameTo(newName)) {
              cache.renameManga(manga, oldFolder, newTitle)
          } else {
@@ -19804,7 +19980,7 @@ index c45a189..0a8472c 100644
          }
      }
  
-@@ -378,19 +432,28 @@ class DownloadManager(
+@@ -378,19 +479,28 @@ class DownloadManager(
       * @param oldChapter the existing chapter with the old name.
       * @param newChapter the target chapter with the new name.
       */
@@ -19843,7 +20019,7 @@ index c45a189..0a8472c 100644
          if (oldDownload.isFile && oldDownload.extension == "cbz") {
              newName += ".cbz"
          }
-@@ -401,22 +464,24 @@ class DownloadManager(
+@@ -401,22 +511,24 @@ class DownloadManager(
              cache.removeChapter(oldChapter, manga)
              cache.addChapter(newName, mangaDir, manga)
          } else {
@@ -19867,7 +20043,7 @@ index c45a189..0a8472c 100644
 -            chapters
 -        }
 +        val categoriesToExclude =
-+            downloadPreferences.removeExcludeCategories.get().map(String::toLong)
++            downloadPreferences.removeExcludeCategories.get().mapNotNull(String::toLongOrNull)
 +
 +        val categoriesForManga = getCategories.await(manga.id).map { it.id }.ifEmpty { listOf(0) }
 +        val filteredCategoryManga =
@@ -19879,7 +20055,7 @@ index c45a189..0a8472c 100644
  
          return if (!downloadPreferences.removeBookmarkedChapters.get()) {
              filteredCategoryManga.filterNot { it.bookmark }
-@@ -425,32 +490,29 @@ class DownloadManager(
+@@ -425,32 +537,29 @@ class DownloadManager(
          }
      }
  
@@ -22571,6 +22747,68 @@ index 4cee125..6b8819a 100644
      }
  }
  
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt b/app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt
+index 7689f47..91456ef 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt
+@@ -6,6 +6,7 @@ import android.content.Context
+ import android.content.Intent
+ import android.net.Uri
+ import androidx.core.net.toUri
++import eu.kanade.domain.chapter.interactor.SetReadStatus
+ import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
+ import eu.kanade.tachiyomi.data.download.DownloadManager
+ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+@@ -20,13 +21,9 @@ import kotlinx.coroutines.runBlocking
+ import tachiyomi.core.common.Constants
+ import tachiyomi.core.common.util.lang.launchIO
+ import tachiyomi.domain.chapter.interactor.GetChapter
+-import tachiyomi.domain.chapter.interactor.UpdateChapter
+ import tachiyomi.domain.chapter.model.Chapter
+-import tachiyomi.domain.chapter.model.toChapterUpdate
+-import tachiyomi.domain.download.service.DownloadPreferences
+ import tachiyomi.domain.manga.interactor.GetManga
+ import tachiyomi.domain.manga.model.Manga
+-import tachiyomi.domain.source.service.SourceManager
+ import tachiyomi.i18n.MR
+ import uy.kohesive.injekt.Injekt
+ import uy.kohesive.injekt.api.get
+@@ -42,7 +39,6 @@ class NotificationReceiver : BroadcastReceiver() {
+ 
+     private val getManga: GetManga by injectLazy()
+     private val getChapter: GetChapter by injectLazy()
+-    private val updateChapter: UpdateChapter by injectLazy()
+     private val downloadManager: DownloadManager by injectLazy()
+ 
+     override fun onReceive(context: Context, intent: Intent) {
+@@ -180,25 +176,9 @@ class NotificationReceiver : BroadcastReceiver() {
+      * @param mangaId id of manga
+      */
+     private fun markAsRead(chapterUrls: Array<String>, mangaId: Long) {
+-        val downloadPreferences: DownloadPreferences = Injekt.get()
+-        val sourceManager: SourceManager = Injekt.get()
+-
+         launchIO {
+-            val toUpdate = chapterUrls.mapNotNull { getChapter.await(it, mangaId) }
+-                .map {
+-                    val chapter = it.copy(read = true)
+-                    if (downloadPreferences.removeAfterMarkedAsRead.get()) {
+-                        val manga = getManga.await(mangaId)
+-                        if (manga != null) {
+-                            val source = sourceManager.get(manga.source)
+-                            if (source != null) {
+-                                downloadManager.deleteChapters(listOf(it), manga, source)
+-                            }
+-                        }
+-                    }
+-                    chapter.toChapterUpdate()
+-                }
+-            updateChapter.awaitAll(toUpdate)
++            val chapters = chapterUrls.mapNotNull { getChapter.await(it, mangaId) }
++            Injekt.get<SetReadStatus>().await(read = true, chapters = chapters.toTypedArray())
+         }
+     }
+ 
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/notification/Notifications.kt b/app/src/main/java/eu/kanade/tachiyomi/data/notification/Notifications.kt
 index 729fd63..82c2131 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/notification/Notifications.kt
@@ -23494,12 +23732,13 @@ index 5604f71..0000000
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000..0f4516c
+index 0000000..7e2bc29
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,255 @@
 +package eu.kanade.tachiyomi.data.sync
 +
++import eu.kanade.domain.download.interactor.DeleteDownload
 +import eu.kanade.tachiyomi.data.backup.create.creators.toBackupManga
 +import eu.kanade.tachiyomi.source.online.HttpSource
 +import java.util.Date
@@ -23510,6 +23749,7 @@ index 0000000..0f4516c
 +import tachiyomi.data.Database
 +import tachiyomi.domain.category.repository.CategoryRepository
 +import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.chapter.model.ChapterOrigin
 +import tachiyomi.domain.chapter.model.ChapterUpdate
 +import tachiyomi.domain.chapter.repository.ChapterRepository
 +import tachiyomi.domain.history.model.HistoryUpdate
@@ -23535,7 +23775,8 @@ index 0000000..0f4516c
 +    data class Result(val libraryWorks: Int, val chapters: Int, val pendingWorks: Int, val newHints: Int)
 +
 +    suspend fun apply(account: LibrarySyncSnapshot): Result = withContext(Dispatchers.IO) {
-+        database.transactionWithResult {
++        val newlyRead = mutableMapOf<Manga, List<Chapter>>()
++        val result = database.transactionWithResult {
 +            val library = (mangaRepository.getFavorites() + mangaRepository.getReadMangaNotInLibrary())
 +                .distinctBy { it.id }
 +            val workEntries = library.map { LibrarySyncSnapshot.describe(it.toBackupManga()) to it }
@@ -23626,6 +23867,8 @@ index 0000000..0f4516c
 +                if (addFavorite || missingCategories.isNotEmpty()) changedWorks++
 +                if (remote.progress.isEmpty()) return@workMatch
 +                val editions = chapters.getChapterByMangaId(manga.id)
++                    .filterNot { ChapterOrigin.from(it.memo)?.quarantined == true }
++                val sharedCatalog = local.catalogId != null && local.catalogId == remote.catalogId
 +                val byEdition = editions.groupBy { LibrarySyncSnapshot.editionKey(manga.source, manga.url, it) }
 +                val byNumber by lazy(LazyThreadSafetyMode.NONE) {
 +                    editions.groupBy(LibrarySyncSnapshot::chapterKey)
@@ -23641,8 +23884,16 @@ index 0000000..0f4516c
 +                    if (accountEditionCounts[incoming.editionKey] != 1) return@incomingProgress
 +                    val exact = byEdition[incoming.editionKey]?.singleOrNull()
 +                    val logical = incoming.chapterKey
-+                    val target = exact ?: logical?.takeIf { accountNumberCounts[it] == 1 }
-+                        ?.let { byNumber[it]?.singleOrNull() } ?: return@incomingProgress
++                    val sameChapter = logical?.let { byNumber[it] }.orEmpty()
++                    val target = exact ?: sameChapter.singleOrNull()?.takeIf { accountNumberCounts[logical] == 1 }
++                    if (target == null) {
++                        // The chapter is identified, but no individual edition can safely receive a page or history entry.
++                        for (edition in sharedReadTargets(incoming, sameChapter, sharedCatalog)) {
++                            val pending = updates[edition.id] ?: ChapterUpdate(edition.id)
++                            updates[edition.id] = pending.copy(read = true)
++                        }
++                        return@incomingProgress
++                    }
 +                    val existingHistory = localHistory[target.id]
 +                    val previousHistory = histories[target.id]
 +                    val localReadAt = existingHistory?.readAt?.time ?: 0L
@@ -23672,17 +23923,35 @@ index 0000000..0f4516c
 +                        updates[target.id] = pending.copy(memo = JsonObject(memo))
 +                    }
 +                }
-+                if (updates.isNotEmpty()) chapters.updateAll(updates.values.toList())
++                if (updates.isNotEmpty()) {
++                    chapters.updateAll(updates.values.toList())
++                    val read = editions.filter { updates[it.id]?.read == true }
++                    if (read.isNotEmpty()) newlyRead[manga] = read
++                }
 +                histories.values.forEach { database.historyQueries.upsert(it.chapterId, it.readAt, it.sessionReadDuration) }
 +                changedChapters += (updates.keys + histories.keys).distinct().size
 +            }
 +            Result(changedWorks, changedChapters, comparison.accountOnly.count { it.favorite } - imported, newHints)
 +        }
++        if (newlyRead.isNotEmpty()) {
++            val downloads = Injekt.get<DeleteDownload>()
++            newlyRead.forEach(downloads::removeRead)
++        }
++        result
 +    }
 +
 +    data class Reading(val lastReadAt: Long?, val page: Long?)
 +
 +    companion object {
++        fun sharedReadTargets(
++            incoming: LibrarySyncSnapshot.Progress,
++            editions: List<Chapter>,
++            sharedCatalog: Boolean,
++        ): List<Chapter> {
++            if (!sharedCatalog || !incoming.read) return emptyList()
++            return editions.filterNot { it.read }
++        }
++
 +        fun shouldAddFavorite(device: LibrarySyncSnapshot.Work, account: LibrarySyncSnapshot.Work): Boolean =
 +            !device.favorite && account.favorite &&
 +                (device.favoriteChangedAt == null ||
@@ -23724,10 +23993,10 @@ index 0000000..0f4516c
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
 new file mode 100644
-index 0000000..e8ca4d9
+index 0000000..1833fb1
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,303 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
@@ -23774,6 +24043,7 @@ index 0000000..e8ca4d9
 +        AdvancedDiagnostics.record("runtime_sync_started") {
 +            listOf("worker_id" to id.toString(), "attempt" to runAttemptCount)
 +        }
++        var stage = "authorize"
 +        try {
 +            val accountName = prefs(context).getString(ACCOUNT_NAME, null)
 +            val authorization = Identity.getAuthorizationClient(context).authorize(request(accountName)).await()
@@ -23785,6 +24055,7 @@ index 0000000..e8ca4d9
 +                return@withLock Result.success()
 +            }
 +
++            stage = "verify_account"
 +            val store = DriveLibrarySyncStore(token)
 +            if (store.account().permissionId != expected) {
 +                setOutcome(context, expected, Outcome.RECONNECT)
@@ -23794,13 +24065,17 @@ index 0000000..e8ca4d9
 +            val ready = withTimeoutOrNull(15_000) { Injekt.get<SourceManager>().isInitialized.first { it } }
 +            if (ready != true) return@withLock retryIfAllowed(context, expected)
 +            val id = deviceId(context)
++            stage = "read_remote"
 +            val remote = store.readOtherDevice(id)
 +            if (connectedAccount(context) != expected) return@withLock Result.success()
++            stage = "apply_remote"
 +            val change = remote?.let { ApplyLibrarySync().apply(it) }
++            stage = "snapshot_local"
 +            val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
 +            if (connectedAccount(context) == expected) {
 +                val plan = PendingSyncSources.compare(remote, local)
 +                rememberPendingSources(context, expected, plan)
++                stage = "publish_device"
 +                store.publishDevice(id, local.withAccountSources(remote))
 +                setOutcome(context, expected, Outcome.SUCCESS, change?.pendingWorks ?: 0, plan.missingSourceIds.size)
 +                restoreSourcesWithLibrary(context, expected, plan)
@@ -23813,7 +24088,9 @@ index 0000000..e8ca4d9
 +        } catch (error: CancellationException) {
 +            throw error
 +        } catch (error: DriveLibrarySyncStore.SyncFailure) {
-+            AdvancedDiagnostics.record("runtime_sync_error") { listOf("kind" to error.kind.name) }
++            AdvancedDiagnostics.record("runtime_sync_error") {
++                listOf("stage" to stage, "kind" to error.kind.name, "reason" to error.reason.name, "http_status" to error.httpStatus)
++            }
 +            when (error.kind) {
 +                DriveLibrarySyncStore.SyncFailure.Kind.RECONNECT -> {
 +                    setOutcome(context, expected, Outcome.RECONNECT)
@@ -23823,10 +24100,10 @@ index 0000000..e8ca4d9
 +                DriveLibrarySyncStore.SyncFailure.Kind.PERMANENT -> fail(context, expected)
 +            }
 +        } catch (error: IOException) {
-+            AdvancedDiagnostics.record("runtime_sync_error") { listOf("error" to error.javaClass.simpleName) }
++            AdvancedDiagnostics.record("runtime_sync_error") { listOf("stage" to stage, "error" to error.javaClass.simpleName) }
 +            retryIfAllowed(context, expected)
 +        } catch (error: Exception) {
-+            AdvancedDiagnostics.record("runtime_sync_error") { listOf("error" to error.javaClass.simpleName) }
++            AdvancedDiagnostics.record("runtime_sync_error") { listOf("stage" to stage, "error" to error.javaClass.simpleName) }
 +            fail(context, expected)
 +        }
 +    }
@@ -24025,10 +24302,10 @@ index 0000000..e8ca4d9
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
 new file mode 100644
-index 0000000..84c096a
+index 0000000..287ca78
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,226 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
@@ -24060,7 +24337,7 @@ index 0000000..84c096a
 +        val url = filesUrl.newBuilder().encodedPath("/drive/v3/about")
 +            .addQueryParameter("fields", "user(permissionId,emailAddress)").build()
 +        val user = json.decodeFromString<DriveAbout>(execute(request(url).build(), MAX_METADATA)).user
-+        if (user.permissionId.isBlank()) throw SyncFailure(SyncFailure.Kind.PERMANENT, "Missing Drive account")
++        if (user.permissionId.isBlank()) throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.MISSING_ACCOUNT)
 +        user
 +    }
 +
@@ -24068,7 +24345,7 @@ index 0000000..84c096a
 +        val remote = files()
 +        if (remote.isEmpty()) return@withContext null
 +        val id = remote.singleOrNull()?.id
-+            ?: throw SyncFailure(SyncFailure.Kind.PERMANENT, "Multiple account libraries")
++            ?: throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.MULTIPLE_LEGACY_LIBRARIES)
 +        readFile(id)
 +    }
 +
@@ -24083,7 +24360,7 @@ index 0000000..84c096a
 +        val localName = deviceFileName(deviceId)
 +        val copies = files(deviceCopies = true)
 +        val other = copies.filter { it.name != localName && it.name?.matches(deviceNamePattern) == true }
-+            .maxWithOrNull(compareBy<DriveFile> { it.modifiedTime?.let(Instant::parse) ?: Instant.MIN }.thenBy { it.id })
++            .maxWithOrNull(newestFile)
 +        when {
 +            other != null -> readFile(other.id)
 +            copies.any { it.name == localName } -> null
@@ -24095,9 +24372,9 @@ index 0000000..84c096a
 +        writer.withLock {
 +            val name = deviceFileName(deviceId)
 +            val copies = files(deviceCopies = true).filter { it.name == name }
-+            if (copies.size > 1) throw SyncFailure(SyncFailure.Kind.PERMANENT, "Multiple copies for this device")
++            // A timed-out create can still reach Drive. Keep older copies and update the latest.
++            val existing = copies.maxWithOrNull(newestFile)
 +            val data = encode(snapshot)
-+            val existing = copies.singleOrNull()
 +            if (existing == null) {
 +                uploadNew(name, data)
 +            } else if (existing.md5Checksum != MessageDigest.getInstance("MD5").digest(data).toHexString()) {
@@ -24113,7 +24390,7 @@ index 0000000..84c096a
 +        LibrarySyncPayload.validate(snapshot)
 +        return json.encodeToString(LibrarySyncSnapshot.serializer(), snapshot).encodeToByteArray().also {
 +            if (it.size > MAX_BYTES) {
-+                throw SyncFailure(SyncFailure.Kind.PERMANENT, "Account library exceeds transfer limit")
++                throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.UPLOAD_TOO_LARGE)
 +            }
 +        }
 +    }
@@ -24134,20 +24411,30 @@ index 0000000..84c096a
 +
 +    private fun files(deviceCopies: Boolean = false): List<DriveFile> {
 +        val selector = if (deviceCopies) "name contains '$DEVICE_PREFIX'" else "name = '$FILE_NAME'"
-+        val url = filesUrl.newBuilder()
++        val query = filesUrl.newBuilder()
 +            .addQueryParameter("spaces", "appDataFolder")
 +            .addQueryParameter("q", "$selector and trashed = false")
 +            .addQueryParameter("fields", "nextPageToken,files(id,name,modifiedTime,md5Checksum)")
 +            .addQueryParameter("pageSize", if (deviceCopies) "100" else "2")
 +            .build()
-+        val listing = json.decodeFromString<FileList>(execute(request(url).build(), MAX_METADATA))
-+        if (listing.nextPageToken != null) {
-+            throw SyncFailure(SyncFailure.Kind.PERMANENT, "Too many account library files")
++        val files = linkedMapOf<String, DriveFile>()
++        val seenTokens = hashSetOf<String>()
++        var pageToken: String? = null
++        repeat(MAX_FILE_PAGES) {
++            val url = pageToken?.let { query.newBuilder().addQueryParameter("pageToken", it).build() } ?: query
++            val page = json.decodeFromString<FileList>(execute(request(url).build(), MAX_METADATA))
++            if (page.files.any { !driveFileId.matches(it.id) }) {
++                throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.INVALID_FILE_ID)
++            }
++            page.files.forEach { files[it.id] = it }
++            if (!deviceCopies && files.size > 1) return files.values.toList()
++            pageToken = page.nextPageToken?.takeIf(String::isNotBlank)
++            val next = pageToken ?: return files.values.toList()
++            if (!seenTokens.add(next)) {
++                throw SyncFailure(SyncFailure.Kind.RETRY, SyncFailure.Reason.REPEATED_PAGE)
++            }
 +        }
-+        if (listing.files.any { !driveFileId.matches(it.id) }) {
-+            throw SyncFailure(SyncFailure.Kind.PERMANENT, "Invalid Drive file ID")
-+        }
-+        return listing.files
++        throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.TOO_MANY_FILES)
 +    }
 +
 +    private fun deviceFileName(deviceId: String): String =
@@ -24161,11 +24448,11 @@ index 0000000..84c096a
 +            if (!response.isSuccessful) {
 +                val kind = when (response.code) {
 +                    401 -> SyncFailure.Kind.RECONNECT
-+                    404, 408, 429, 500, 502, 503, 504 -> SyncFailure.Kind.RETRY
++                    404, 408, 409, 412, 429, 500, 502, 503, 504 -> SyncFailure.Kind.RETRY
 +                    403 -> if (response.body.isRateLimited()) SyncFailure.Kind.RETRY else SyncFailure.Kind.PERMANENT
 +                    else -> SyncFailure.Kind.PERMANENT
 +                }
-+                throw SyncFailure(kind, "Drive request failed (${response.code})")
++                throw SyncFailure(kind, SyncFailure.Reason.HTTP, response.code)
 +            }
 +            response.body.readLimited(limit)
 +        }
@@ -24183,13 +24470,14 @@ index 0000000..84c096a
 +
 +    private fun ResponseBody.readLimited(limit: Long): String = source().use {
 +        if (it.request(limit + 1)) {
-+            throw SyncFailure(SyncFailure.Kind.PERMANENT, "Drive response exceeds transfer limit")
++            throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.RESPONSE_TOO_LARGE)
 +        }
 +        it.readUtf8()
 +    }
 +
-+    class SyncFailure(val kind: Kind, message: String) : IOException(message) {
++    class SyncFailure(val kind: Kind, val reason: Reason, val httpStatus: Int? = null) : IOException(reason.name) {
 +        enum class Kind { RECONNECT, RETRY, PERMANENT }
++        enum class Reason { HTTP, MISSING_ACCOUNT, MULTIPLE_LEGACY_LIBRARIES, UPLOAD_TOO_LARGE, TOO_MANY_FILES, INVALID_FILE_ID, RESPONSE_TOO_LARGE, REPEATED_PAGE }
 +    }
 +
 +    @Serializable
@@ -24225,11 +24513,14 @@ index 0000000..84c096a
 +        const val SCOPE = "https://www.googleapis.com/auth/drive.appdata"
 +        private const val FILE_NAME = "polaris-library-v1.json"
 +        private val writer = Mutex()
++        private val newestFile = compareBy<DriveFile> { it.modifiedTime?.let(Instant::parse) ?: Instant.MIN }
++            .thenBy { it.id }
 +        private const val DEVICE_PREFIX = "polaris-device-v1-"
 +        private val driveFileId = Regex("[a-zA-Z0-9_-]+")
 +        private val deviceNamePattern = Regex("polaris-device-v1-[a-f0-9]{64}[.]json")
 +        private val uploadUrl = "https://www.googleapis.com/upload/drive/v3/files".toHttpUrl()
 +        private const val MAX_BYTES = 4L * 1024 * 1024
++        private const val MAX_FILE_PAGES = 10
 +        private const val MAX_METADATA = 64L * 1024
 +        private val filesUrl = "https://www.googleapis.com/drive/v3/files".toHttpUrl()
 +        private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -24370,10 +24661,10 @@ index 0000000..e7ede75
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000..6fa9f3b
+index 0000000..c3aa62c
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,178 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -24485,6 +24776,7 @@ index 0000000..6fa9f3b
 +                                lastReadAt == 0L
 +                            ) return@mapNotNull null
 +                            val model = chapter.toChapterImpl()
++                            if (ChapterOrigin.from(model.memo)?.quarantined == true) return@mapNotNull null
 +                            Progress(
 +                                editionKey = editionKey(manga.source, manga.url, model),
 +                                chapterKey = chapterKey(model),
@@ -31579,10 +31871,10 @@ index 0000000..7c3c569
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
 new file mode 100644
-index 0000000..28a40be
+index 0000000..8a0824a
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
-@@ -0,0 +1,1318 @@
+@@ -0,0 +1,1385 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -31590,6 +31882,7 @@ index 0000000..28a40be
 +import eu.kanade.domain.manga.model.toSManga
 +import eu.kanade.domain.source.service.SourcePreferences
 +import eu.kanade.tachiyomi.data.coil.CoverLinkFailures
++import eu.kanade.tachiyomi.data.coil.RemoteCoverAddress
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
 +import eu.kanade.tachiyomi.data.diagnostics.endpointFields
 +import eu.kanade.tachiyomi.network.HttpException
@@ -31623,6 +31916,7 @@ index 0000000..28a40be
 +import tachiyomi.domain.chapter.model.NoChaptersException
 +import tachiyomi.domain.chapter.service.ChapterRecognition
 +import tachiyomi.domain.chapter.service.chapterGapCount
++import tachiyomi.domain.chapter.service.chapterKeysForCoverage
 +import tachiyomi.domain.manga.model.Manga
 +import tachiyomi.domain.manga.model.WorkIdentity
 +import tachiyomi.domain.manga.model.WorkSource
@@ -31684,7 +31978,7 @@ index 0000000..28a40be
 +        if (source != null && (source !is HttpSource || source is INovelSource)) return false
 +        val settings = WorkSources.from(manga.memo)
 +        if (settings.pinned != null) return false
-+        return source == null || missingChapters || manga.thumbnailUrl.isNullOrBlank() ||
++        return source == null || missingChapters || RemoteCoverAddress.parse(manga.thumbnailUrl) == null ||
 +            settings.coverPending || settings.chaptersPending || settings.chapterGaps > 0 ||
 +            settings.syncedHints.any {
 +                it.isSafe() && (sourceManager.get(it.sourceId) as? HttpSource)?.let(enabledSourceFilter()) == true
@@ -31712,7 +32006,7 @@ index 0000000..28a40be
 +                active.all { it.readability == "sample_failed" } &&
 +                active.all { now - it.healthCheckedAt >= 60_000L }
 +        val ttl = if (settings.discoveryIncomplete) PARTIAL_DISCOVERY_TTL else DISCOVERY_TTL
-+        val missingFavoriteCover = manga.favorite && manga.thumbnailUrl.isNullOrBlank() &&
++        val missingFavoriteCover = manga.favorite && RemoteCoverAddress.parse(manga.thumbnailUrl) == null &&
 +            now - settings.checkedAt >= PARTIAL_DISCOVERY_TTL
 +        if (enabled.isEmpty()) return missingFavoriteCover
 +        return manga.id in invalidated ||
@@ -31816,18 +32110,20 @@ index 0000000..28a40be
 +            settings.identity?.coverUrl != manga.thumbnailUrl
 +        val reviewedCoverNeedsRecovery = !quickLibraryPass && hasReviewedCoverToRecover(manga)
 +        val eligibleForCoverRecovery = manga.favorite && pinned == null && requestedChapter == null
-+        var coverNeedsRecovery = failedCoverNeedsRecovery() || coverWithoutProvider ||
-+            (manga.favorite && manga.thumbnailUrl.isNullOrBlank()) || reviewedCoverNeedsRecovery
++        val hasRemoteCover = RemoteCoverAddress.parse(manga.thumbnailUrl) != null
++        var coverNeedsRecovery = failedCoverNeedsRecovery() || coverWithoutProvider || settings.coverPending ||
++            (manga.favorite && !hasRemoteCover) || reviewedCoverNeedsRecovery
 +        var canRecoverCover = eligibleForCoverRecovery && coverNeedsRecovery
 +        diagnostic("work_cover_state") {
 +            listOf(
 +                "has_cover_url" to !manga.thumbnailUrl.isNullOrBlank(), "known_cover_failure" to (failedCoverAt() != null),
++                "has_remote_cover_address" to hasRemoteCover,
 +                "reviewed_uninitialized" to reviewedCoverNeedsRecovery,
 +                "needs_recovery" to coverNeedsRecovery, "can_recover" to canRecoverCover,
 +            ) + endpointFields(manga.thumbnailUrl)
 +        }
 +        fun hasUsableCover(url: String?): Boolean =
-+            !url.isNullOrBlank() &&
++            RemoteCoverAddress.parse(url) != null &&
 +                CoverLinkFailures.failedAt(url, includeTemporary = includeTemporaryCoverFailures) == null
 +        suspend fun acceptCover(choice: CoverChoice): Boolean =
 +            hasUsableCover(choice.url) &&
@@ -31880,7 +32176,7 @@ index 0000000..28a40be
 +        val enabled by lazy(LazyThreadSafetyMode.NONE) { enabledSources() }
 +        val fingerprint by lazy(LazyThreadSafetyMode.NONE) { fingerprint(enabled) }
 +        var discover = !quickLibraryPass && pinned == null && (allowDiscovery || source is StubSource) &&
-+            (needsDiscovery(manga, enabled, fingerprint) || failedCoverNeedsRecovery())
++            (needsDiscovery(manga, enabled, fingerprint) || canRecoverCover)
 +        val catalogs = mutableListOf<Catalog>()
 +        val coverCandidates = mutableListOf<Catalog>()
 +        val bindings = mutableListOf<WorkSource>()
@@ -31912,7 +32208,7 @@ index 0000000..28a40be
 +                                    needsDetails,
 +                                    provider,
 +                                    thumbnail = manga.thumbnailUrl.takeIf {
-+                                        binding.key == root.key && settings.coverSourceId == null &&
++                                        binding.key == root.key && hasRemoteCover && settings.coverSourceId == null &&
 +                                            manga.thumbnailUrl != settings.identity?.coverUrl
 +                                    },
 +                                ),
@@ -32247,8 +32543,8 @@ index 0000000..28a40be
 +                            result.author, result.artist, cleanMemo(result.memo),
 +                        )
 +                        if (canRecoverCover && coverOnly == null) {
-+                            val thumbnail = result.thumbnail_url.takeIf(::hasUsableCover)
-+                                ?: match.thumbnail_url.takeIf(::hasUsableCover)
++                            val thumbnail = RemoteCoverAddress.resolve(result.thumbnail_url, provider.baseUrl).takeIf(::hasUsableCover)
++                                ?: RemoteCoverAddress.resolve(match.thumbnail_url, provider.baseUrl).takeIf(::hasUsableCover)
 +                            if (thumbnail != null) {
 +                                val details = result.copy().also { it.thumbnail_url = thumbnail }
 +                                coverOnly = Catalog(binding, details, emptyList(), emptySet())
@@ -32344,7 +32640,21 @@ index 0000000..28a40be
 +                collect(prepare(loadSafely(binding)))
 +            }
 +        } else {
-+            val remembered = settings.candidates.filter { it.active && it.key != root.key }
++            val active = settings.candidates.filter { it.active && it.key != root.key }
++            val longestPortuguese = active.asSequence()
++                .filter { languageRank(it.language) < 2 }.maxOfOrNull { it.continuous } ?: 0
++            val knownPortugueseFallback = if (!quickLibraryPass && (foreground || recoverOnly || completeDiscovery)) {
++                val enabledIds = enabled.mapTo(hashSetOf()) { it.id }
++                settings.candidates.asSequence()
++                    .filter {
++                        !it.active && it.key != root.key && it.sourceId in enabledIds && languageRank(it.language) < 2 &&
++                            it.readability == "sample_passed" && it.continuous > longestPortuguese
++                    }
++                    .maxByOrNull { it.continuous }
++            } else {
++                null
++            }
++            val remembered = active + listOfNotNull(knownPortugueseFallback)
 +            val enabledRemembered = if (quickLibraryPass) {
 +                val isEnabled = enabledSourceFilter()
 +                remembered.filter { (sourceManager.get(it.sourceId) as? HttpSource)?.let(isEnabled) == true }
@@ -32409,11 +32719,15 @@ index 0000000..28a40be
 +                            it.chapters.isNotEmpty() && it.binding.readability != "sample_failed"
 +                        }
 +                        .mapTo(hashSetOf()) { it.binding.sourceId }
++                val knownEnglishEnd = catalogs.asSequence()
++                    .filter { languageRank(it.binding.language) == 2 && it.binding.readability == "sample_passed" }
++                    .maxOfOrNull(::highestWholeChapter) ?: 0
 +                fun hasUsableAlternative(languagePriority: Int? = null): Boolean =
 +                    catalogs.any { catalog ->
 +                        catalog.binding.key != root.key &&
 +                            catalog.binding.readability == "sample_passed" &&
 +                            (languagePriority == null || languageRank(catalog.binding.language) <= languagePriority) &&
++                            (languagePriority == null || languagePriority >= 2 || highestWholeChapter(catalog) >= knownEnglishEnd) &&
 +                            if (requestedChapter != null) {
 +                                requestedChapter in catalog.chapterKeys
 +                            } else {
@@ -32478,16 +32792,19 @@ index 0000000..28a40be
 +                }
 +
 +                if (coverRepairOnly) {
++                    val triedCoverHosts = hashSetOf<String>()
 +                    val coverAvailable: suspend () -> Boolean = {
 +                        (coverCandidates + catalogs).any { catalog ->
 +                            val url = catalog.manga.thumbnail_url
-+                            url != null && catalog.binding.readability != "sample_failed" && acceptCover(
-+                                CoverChoice(
-+                                    url,
-+                                    catalog.binding.sourceId.takeUnless { catalog.binding.key == root.key },
-+                                    "cover_only_source",
-+                                ),
-+                            )
++                            val host = RemoteCoverAddress.parse(url)?.host
++                            url != null && host != null && catalog.binding.readability != "sample_failed" &&
++                                hasUsableCover(url) && triedCoverHosts.add(host) && acceptCover(
++                                    CoverChoice(
++                                        url,
++                                        catalog.binding.sourceId.takeUnless { catalog.binding.key == root.key },
++                                        "cover_only_source",
++                                    ),
++                                )
 +                        }
 +                    }
 +                    val matched = searchProviders(providers, RECOVERY_LANGUAGE_TIMEOUT, coverAvailable)
@@ -32580,6 +32897,30 @@ index 0000000..28a40be
 +            val visibility = contentFilter.snapshot()
 +            catalogs.removeAll { it.binding.key != root.key && !visibility.allows(it.manga) }
 +        }
++        val quarantined = if (pinned == null && ReviewedLibraryTitles.find(savedSearchTitle)?.id == RAGNAROK_ID) {
++            // The imported Zinmanga catalogue mixed a much longer list into the comic edition.
++            // Independent readable comic catalogues can corroborate genuine future releases.
++            val corroborated = catalogs.asSequence()
++                .filter { it.binding.sourceId != RAGNAROK_MIXED_SOURCE && it.binding.readability == "sample_passed" }
++                .groupBy { it.binding.sourceId }
++                .values
++                .map { editions -> editions.maxOf { highestWholeChapter(it) } }
++                .sortedDescending()
++                .getOrNull(1) ?: 0
++            catalogs.filter { catalog ->
++                catalog.binding.sourceId == RAGNAROK_MIXED_SOURCE &&
++                    highestWholeChapter(catalog) >= 160 &&
++                    highestWholeChapter(catalog) > corroborated * 2L
++            }.mapTo(hashSetOf()) { it.binding.key }
++        } else {
++            emptySet()
++        }
++        if (quarantined.isNotEmpty()) {
++            catalogs.removeAll { it.binding.key in quarantined }
++            diagnostic("work_catalog_quarantined") {
++                listOf("source_id" to RAGNAROK_MIXED_SOURCE, "reason" to "mixed_comic_catalogue")
++            }
++        }
 +        val catalogueCover = identity?.coverUrl?.takeIf {
 +            manga.favorite && pinned == null && contentFilter.snapshot().allows(reference) && hasUsableCover(it)
 +        }
@@ -32600,14 +32941,19 @@ index 0000000..28a40be
 +            .mapNotNull {
 +                it.manga.thumbnail_url?.let { url -> CoverChoice(url, it.binding.sourceId, "cover_only_source") }
 +            }
-+        val choicesForCover = buildList {
++        val candidatesForCover = buildList {
 +            if (coverNeedsRecovery && metadataCover != null) add(metadataCover)
 +            addAll(sourceCovers)
 +            if (!coverNeedsRecovery && metadataCover != null) add(metadataCover)
 +            addAll(independentCovers)
-+        }.distinctBy { it.url to it.sourceId }
++        }.distinctBy { it.url to it.sourceId }.filter { hasUsableCover(it.url) }
++        val triedHosts = hashSetOf<String>()
++        val (firstPerHost, otherCovers) = candidatesForCover.partition {
++            triedHosts.add(checkNotNull(RemoteCoverAddress.parse(it.url)).host)
++        }
++        val choicesForCover = firstPerHost + otherCovers
 +        val selectedCover = choicesForCover.firstOrNull { acceptCover(it) }
-+        val coverPending = canRecoverCover && !quickLibraryPass && selectedCover == null && !retainCachedCover()
++        val coverPending = canRecoverCover && selectedCover == null && !retainCachedCover()
 +        if (!hasCatalogues && (!canRecoverCover || selectedCover == null)) {
 +            diagnostic("work_catalog_empty") {
 +                listOf("incomplete" to incomplete, "candidate_covers" to choicesForCover.size, "cover_pending" to coverPending)
@@ -32617,8 +32963,13 @@ index 0000000..28a40be
 +        val chaptersPending = pinned == null && (recoveringFavorite || recoverOnly || completeDiscovery) &&
 +            catalogs.none { it.chapters.isNotEmpty() && it.binding.readability == "sample_passed" }
 +        val sampledCatalogs = catalogs.filter { it.chapters.isNotEmpty() && it.binding.readability == "sample_passed" }
-+        val gaps = if (sampledCatalogs.isEmpty()) settings.chapterGaps else
++        val gaps = if (sampledCatalogs.isEmpty()) {
++            if (existing.isEmpty()) settings.chapterGaps else chapterGapCount(
++                existing.filterNot { ChapterOrigin.from(it.memo)?.quarantined == true }.map(ChapterVersions::key),
++            )
++        } else {
 +            chapterGapCount(sampledCatalogs.flatMap { it.chapterKeys })
++        }
 +        val repairPending = coverPending || chaptersPending || gaps > 0
 +        val replacementMetadata = catalogs.firstOrNull {
 +            it.binding.key != root.key && it.chapters.isNotEmpty() &&
@@ -32640,7 +32991,7 @@ index 0000000..28a40be
 +                installedFingerprint = if (discover) fingerprint else settings.installedFingerprint,
 +                identity = identity,
 +                coverPending = if (quickLibraryPass && (selectedCover == null || selectedCover.url == manga.thumbnailUrl)) {
-+                    settings.coverPending
++                    settings.coverPending || coverPending
 +                } else coverPending,
 +                chaptersPending = if (sampledCatalogs.isEmpty() && quickLibraryPass) settings.chaptersPending else chaptersPending,
 +                chapterGaps = gaps,
@@ -32697,7 +33048,11 @@ index 0000000..28a40be
 +                output +=
 +                    old.toSChapter().also {
 +                        it.memo =
-+                            origin.copy(available = false, rank = Int.MAX_VALUE).attach(old.memo)
++                            origin.copy(
++                                available = false,
++                                rank = Int.MAX_VALUE,
++                                quarantined = origin.quarantined || "${origin.sourceId}:${origin.mangaUrl}" in quarantined,
++                            ).attach(old.memo)
 +                    }
 +            }
 +        val remote =
@@ -32727,12 +33082,10 @@ index 0000000..28a40be
 +                )
 +        diagnostic("work_catalog_result") {
 +            fun latestVerifiedChapter(language: (Int) -> Boolean): String? =
-+                catalogs.asSequence()
-+                    .filter { it.binding.readability == "sample_passed" && language(languageRank(it.binding.language)) }
-+                    .flatMap { it.chapterKeys.asSequence() }
-+                    .filter { it.special == null }
-+                    .mapNotNull { it.number?.toBigDecimalOrNull() }
-+                    .maxOrNull()?.toPlainString()
++                chapterKeysForCoverage(
++                    catalogs.filter { it.binding.readability == "sample_passed" && language(languageRank(it.binding.language)) }
++                        .flatMap { it.chapterKeys },
++                ).mapNotNull { it.number?.toBigDecimalOrNull() }.maxOrNull()?.toPlainString()
 +            listOf(
 +                "chapter_rows" to ordered.size, "live_catalogs" to catalogs.size,
 +                "portuguese_catalogs" to catalogs.count { it.chapters.isNotEmpty() && languageRank(it.binding.language) < 2 },
@@ -32780,9 +33133,8 @@ index 0000000..28a40be
 +                }
 +                .map { it.toRemoteSChapter() }
 +        val update = provider.getMangaUpdate(request, previous, details, true)
-+        if (update.manga.thumbnail_url.isNullOrBlank()) {
-+            update.manga.thumbnail_url = request.thumbnail_url
-+        }
++        update.manga.thumbnail_url = RemoteCoverAddress.resolve(update.manga.thumbnail_url, provider.baseUrl)
++            ?: RemoteCoverAddress.resolve(request.thumbnail_url, provider.baseUrl)
 +        check(update.chapters.size <= MAX_CHAPTERS_PER_CATALOG) {
 +            "Catálogo excede o limite de comparação automática"
 +        }
@@ -32822,6 +33174,11 @@ index 0000000..28a40be
 +            chapterKeys,
 +        )
 +    }
++
++    private fun highestWholeChapter(catalog: Catalog): Int =
++        chapterKeysForCoverage(catalog.chapterKeys)
++            .mapNotNull { it.number?.toIntOrNull() }
++            .maxOrNull() ?: 0
 +
 +    private fun catalogOrder(originalSource: Long): Comparator<Catalog> =
 +        compareBy<Catalog> {
@@ -32898,6 +33255,8 @@ index 0000000..28a40be
 +        private const val CATALOG_TIMEOUT = 30_000L
 +        private const val DISCOVERY_TIMEOUT = 60_000L
 +        private const val MAX_ACTIVE_CATALOGS = 4
++        private const val RAGNAROK_ID = "ade0306c-f4b6-4890-9edb-1ddf04df2039"
++        private const val RAGNAROK_MIXED_SOURCE = 1987105317893699901L
 +        private const val MAX_CHAPTERS_PER_CATALOG = 20_000
 +    }
 +}
@@ -33373,10 +33732,10 @@ index 0000000..5f26b8f
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
 new file mode 100644
-index 0000000..5b4974d
+index 0000000..758a0ba
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,226 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import tachiyomi.domain.manga.model.WorkIdentityText
@@ -33526,7 +33885,8 @@ index 0000000..5b4974d
 +        Entry(
 +            "19c0fc79-b698-4be5-84c5-33fa4a7e1e0c",
 +            listOf("O Ranker Dorminhoco"),
-+            listOf("The Slumbering Ranker", "Sleeping Ranker", "Ranker Just By Sleeping"),
++            listOf("The Slumbering Ranker", "Sleeping Ranker", "Ranker Just By Sleeping",
++                "Even if I Sleep, I Rank", "Ranker, Even if I Sleep"),
 +            coverFile = "40c29138-3f11-4d36-a65b-7916ee455900.jpg",
 +            creators = listOf("Cheon Jin-hee (천진희)", "Woleog (워럭)"),
 +            legacyArtists = setOf("Daon", "Daon Studios"),
@@ -33577,6 +33937,13 @@ index 0000000..5b4974d
 +            listOf("Ending Maker"),
 +            coverFile = "2c2c64ca-81d9-4917-abd0-73a5c64200b4.jpg",
 +            creators = listOf("Chwiryong (취룡)", "DOES"),
++        ),
++        Entry(
++            "4a43c227-b201-4fb7-b796-924c51797d50",
++            listOf("Upando com os Deuses", "Subindo De Nível Com Os Deuses"),
++            listOf("Level Up with the Gods", "Leveling With the Gods", "Leveling Up With the Gods"),
++            coverFile = "813e10ac-a4d9-42ee-a0a6-ba8ef0d19340.jpg",
++            creators = listOf("Ohyeon (오현)", "B. Ain (흑아인)"),
 +        ),
 +        Entry(
 +            "ade0306c-f4b6-4890-9edb-1ddf04df2039",
@@ -43023,7 +43390,7 @@ index 0000000..f2fafb2
 +internal fun Flow<Manga?>.readerModeChanges(): Flow<Long> =
 +    mapNotNull { it?.readingMode }.distinctUntilChanged()
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
-index 291c3b5..7c01178 100644
+index 291c3b5..1f625e5 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
 @@ -9,12 +9,15 @@ import androidx.lifecycle.ViewModel
@@ -43794,7 +44161,7 @@ index 291c3b5..7c01178 100644
       */
      private fun cancelQueuedDownloads(currentChapter: ReaderChapter): Download? {
          return downloadManager.getQueuedDownloadOrNull(currentChapter.chapter.id!!)?.also {
-@@ -511,8 +741,9 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -511,72 +741,61 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      /**
@@ -43805,8 +44172,28 @@ index 291c3b5..7c01178 100644
 +     *
       * @param currentChapter current chapter, which is going to be marked as read.
       */
-     private fun deleteChapterIfNeeded(currentChapter: ReaderChapter) {
-@@ -532,15 +763,12 @@ class ReaderViewModel @JvmOverloads constructor(
+-    private fun deleteChapterIfNeeded(currentChapter: ReaderChapter) {
+-        val removeAfterReadSlots = downloadPreferences.removeAfterReadSlots.get()
+-        if (removeAfterReadSlots == -1) return
+-
+-        // Determine which chapter should be deleted and enqueue
+-        val currentChapterPosition = chapterList.indexOf(currentChapter)
+-        val chapterToDelete = chapterList.getOrNull(currentChapterPosition - removeAfterReadSlots)
++    private suspend fun deleteChapterIfNeeded(currentChapter: ReaderChapter) {
++        val slots = downloadPreferences.removeAfterReadSlots.get()
++        val chapterToDelete = when {
++            slots > 0 -> chapterList.getOrNull(chapterList.indexOf(currentChapter) - slots)
++            slots == 0 -> currentChapter
++            else -> return
++        }
+ 
+-        // If chapter is completely read, no need to download it
+         chapterToDownload = null
+-
+-        if (chapterToDelete != null) {
+-            enqueueDeleteReadChapters(chapterToDelete)
+-        }
++        if (chapterToDelete != null) enqueueDeleteReadChapters(chapterToDelete)
      }
  
      /**
@@ -43824,19 +44211,32 @@ index 291c3b5..7c01178 100644
          readerChapter.requestedPage = pageIndex
          chapterPageIndex = pageIndex
  
-@@ -556,7 +784,7 @@ class ReaderViewModel @JvmOverloads constructor(
+         if (!incognitoMode && page.status !is Page.State.Error) {
+             readerChapter.chapter.last_page_read = pageIndex
+ 
+-            if (readerChapter.pages?.lastIndex == pageIndex) {
+-                updateChapterProgressOnComplete(readerChapter)
+-            }
++            val completed = readerChapter.pages?.lastIndex == pageIndex
++            if (completed) updateChapterProgressOnComplete(readerChapter)
+ 
+             updateChapter.await(
+                 ChapterUpdate(
                      id = readerChapter.chapter.id!!,
                      read = readerChapter.chapter.read,
                      lastPageRead = readerChapter.chapter.last_page_read.toLong(),
 -                ),
 +                )
              )
++            if (completed) deleteChapterIfNeeded(readerChapter)
          }
      }
-@@ -566,17 +794,13 @@ class ReaderViewModel @JvmOverloads constructor(
-         updateTrackChapterRead(readerChapter)
-         deleteChapterIfNeeded(readerChapter)
  
+     private suspend fun updateChapterProgressOnComplete(readerChapter: ReaderChapter) {
+         readerChapter.chapter.read = true
+         updateTrackChapterRead(readerChapter)
+-        deleteChapterIfNeeded(readerChapter)
+-
 -        val markDuplicateAsRead = libraryPreferences.markDuplicateReadChapterAsRead.get()
 -            .contains(LibraryPreferences.MARK_DUPLICATE_CHAPTER_READ_EXISTING)
 -        if (!markDuplicateAsRead) return
@@ -43848,6 +44248,7 @@ index 291c3b5..7c01178 100644
 -                    chapter.isRecognizedNumber &&
 -                    chapter.chapterNumber.toFloat() == readerChapter.chapter.chapter_number
 -                ) {
++
 +        val currentIdentity =
 +            readerChapter.chapter.toDomainChapter()?.let(ChapterVersions::key) ?: return
 +        val latest = getChaptersByMangaId.await(mangaId, applyScanlatorFilter = false)
@@ -43858,7 +44259,7 @@ index 291c3b5..7c01178 100644
                      ChapterUpdate(id = chapter.id, read = true)
                  } else {
                      null
-@@ -589,9 +813,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -589,9 +808,7 @@ class ReaderViewModel @JvmOverloads constructor(
          chapterReadStartTime = Clock.System.now().toEpochMilliseconds()
      }
  
@@ -43869,7 +44270,7 @@ index 291c3b5..7c01178 100644
      suspend fun updateHistory() {
          getCurrentChapter()?.let { readerChapter ->
              if (incognitoMode) return@let
-@@ -601,75 +823,71 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -601,75 +818,71 @@ class ReaderViewModel @JvmOverloads constructor(
              val sessionReadDuration = chapterReadStartTime?.let { endTime.time - it } ?: 0
  
              upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
@@ -43969,7 +44370,7 @@ index 291c3b5..7c01178 100644
      fun getMangaReadingMode(resolveDefault: Boolean = true): Int {
          val default = readerPreferences.defaultReadingMode.get()
          val readingMode = ReadingMode.fromPreference(manga?.readingMode?.toInt())
-@@ -679,9 +897,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -679,9 +892,7 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -43980,7 +44381,7 @@ index 291c3b5..7c01178 100644
      fun setMangaReadingMode(readingMode: ReadingMode) {
          val manga = manga ?: return
          runBlocking(Dispatchers.IO) {
-@@ -693,19 +909,14 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -693,19 +904,14 @@ class ReaderViewModel @JvmOverloads constructor(
                  currChapter.requestedPage = currChapter.chapter.last_page_read
  
                  mutableState.update {
@@ -44002,7 +44403,7 @@ index 291c3b5..7c01178 100644
      fun getMangaOrientation(resolveDefault: Boolean = true): Int {
          val default = readerPreferences.defaultOrientationType.get()
          val orientation = ReaderOrientation.fromPreference(manga?.readerOrientation?.toInt())
-@@ -715,9 +926,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -715,9 +921,7 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -44013,7 +44414,7 @@ index 291c3b5..7c01178 100644
      fun setMangaOrientationType(orientation: ReaderOrientation) {
          val manga = manga ?: return
          viewModelScope.launchIO {
-@@ -729,10 +938,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -729,10 +933,7 @@ class ReaderViewModel @JvmOverloads constructor(
                  currChapter.requestedPage = currChapter.chapter.last_page_read
  
                  mutableState.update {
@@ -44025,7 +44426,7 @@ index 291c3b5..7c01178 100644
                  }
                  eventChannel.send(Event.SetOrientation(getMangaOrientation()))
                  eventChannel.send(Event.ReloadViewerChapters)
-@@ -749,13 +955,8 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -749,13 +950,8 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -44041,7 +44442,7 @@ index 291c3b5..7c01178 100644
          val chapter = page.chapter.chapter
          val filenameSuffix = " - ${page.number}"
          return DiskUtil.buildValidFilename(
-@@ -794,30 +995,37 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -794,30 +990,37 @@ class ReaderViewModel @JvmOverloads constructor(
          val position = dialog?.translationPosition
          val editor = page?.translationEditor
          if (page == null || position == null || editor == null) {
@@ -44099,7 +44500,7 @@ index 291c3b5..7c01178 100644
          }
      }
  
-@@ -834,8 +1042,8 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -834,8 +1037,8 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      /**
@@ -44110,7 +44511,7 @@ index 291c3b5..7c01178 100644
       */
      fun saveImage() {
          val page = (state.value.dialog as? Dialog.PageActions)?.page
-@@ -849,24 +1057,25 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -849,24 +1052,25 @@ class ReaderViewModel @JvmOverloads constructor(
          val filename = generateFilename(manga, page)
  
          // Pictures directory.
@@ -44150,7 +44551,7 @@ index 291c3b5..7c01178 100644
                  withUIContext {
                      notifier.onComplete(uri)
                      eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
-@@ -898,23 +1107,25 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -898,23 +1102,25 @@ class ReaderViewModel @JvmOverloads constructor(
          try {
              viewModelScope.launchNonCancellable {
                  destDir.deleteRecursively()
@@ -44186,7 +44587,7 @@ index 291c3b5..7c01178 100644
      fun setAsCover() {
          val page = (state.value.dialog as? Dialog.PageActions)?.page
          if (page?.status != Page.State.Ready) return
-@@ -922,16 +1133,17 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -922,16 +1128,17 @@ class ReaderViewModel @JvmOverloads constructor(
          val stream = page.stream ?: return
  
          viewModelScope.launchNonCancellable {
@@ -44213,7 +44614,7 @@ index 291c3b5..7c01178 100644
              eventChannel.send(Event.SetCoverResult(result))
          }
      }
-@@ -944,12 +1156,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -944,12 +1151,13 @@ class ReaderViewModel @JvmOverloads constructor(
  
      sealed interface SaveImageResult {
          class Success(val uri: Uri) : SaveImageResult
@@ -44229,18 +44630,25 @@ index 291c3b5..7c01178 100644
       */
      private fun updateTrackChapterRead(readerChapter: ReaderChapter) {
          if (incognitoMode) return
-@@ -972,7 +1185,9 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -967,13 +1175,12 @@ class ReaderViewModel @JvmOverloads constructor(
+      * Enqueues this [chapter] to be deleted when [deletePendingChapters] is called. The download
+      * manager handles persisting it across process deaths.
+      */
+-    private fun enqueueDeleteReadChapters(chapter: ReaderChapter) {
++    private suspend fun enqueueDeleteReadChapters(chapter: ReaderChapter) {
+         if (!chapter.chapter.read) return
          val manga = manga ?: return
- 
-         viewModelScope.launchNonCancellable {
+-
+-        viewModelScope.launchNonCancellable {
 -            downloadManager.enqueueChaptersToDelete(listOf(chapter.chapter.toDomainChapter()!!), manga)
-+            val key = ChapterVersions.key(chapter.chapter.toDomainChapter()!!)
-+            val versions = unfilteredChapterList.filter { ChapterVersions.key(it) == key }
-+            downloadManager.enqueueChaptersToDelete(versions, manga)
-         }
+-        }
++        val key = chapter.chapter.toDomainChapter()?.let(ChapterVersions::key) ?: return
++        val versions = unfilteredChapterList.filter { ChapterVersions.key(it) == key }
++        downloadManager.enqueueChaptersToDelete(versions.map { it.copy(read = true) }, manga)
      }
  
-@@ -981,9 +1196,7 @@ class ReaderViewModel @JvmOverloads constructor(
+     /**
+@@ -981,9 +1188,7 @@ class ReaderViewModel @JvmOverloads constructor(
       * are ignored.
       */
      private fun deletePendingChapters() {
@@ -44251,7 +44659,7 @@ index 291c3b5..7c01178 100644
      }
  
      @Immutable
-@@ -995,9 +1208,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -995,9 +1200,7 @@ class ReaderViewModel @JvmOverloads constructor(
          val isLoadingAdjacentChapter: Boolean = false,
          val currentPage: Int = -1,
  
@@ -44262,7 +44670,7 @@ index 291c3b5..7c01178 100644
          val viewer: Viewer? = null,
          val dialog: Dialog? = null,
          val menuVisible: Boolean = false,
-@@ -1012,9 +1223,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -1012,9 +1215,13 @@ class ReaderViewModel @JvmOverloads constructor(
  
      sealed interface Dialog {
          data object Loading : Dialog
@@ -44276,7 +44684,7 @@ index 291c3b5..7c01178 100644
          data class PageActions(
              val page: ReaderPage,
              val translationPosition: ManualTranslationPosition?,
-@@ -1023,13 +1238,19 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -1023,13 +1230,19 @@ class ReaderViewModel @JvmOverloads constructor(
  
      sealed interface Event {
          data object ReloadViewerChapters : Event
@@ -72881,6 +73289,58 @@ index 34d97af..441f204 100644
          <item name="postSplashScreenTheme">@style/Theme.Tachiyomi</item>
          <item name="android:statusBarColor">@android:color/transparent</item>
          <item name="android:navigationBarColor">@android:color/transparent</item>
+diff --git a/app/src/test/java/eu/kanade/domain/chapter/interactor/SetReadStatusTest.kt b/app/src/test/java/eu/kanade/domain/chapter/interactor/SetReadStatusTest.kt
+new file mode 100644
+index 0000000..23b918b
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/domain/chapter/interactor/SetReadStatusTest.kt
+@@ -0,0 +1,46 @@
++package eu.kanade.domain.chapter.interactor
++
++import eu.kanade.domain.download.interactor.DeleteDownload
++import io.mockk.coEvery
++import io.mockk.coVerifyOrder
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.test.runTest
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++import tachiyomi.core.common.preference.InMemoryPreferenceStore
++import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.chapter.repository.ChapterRepository
++import tachiyomi.domain.download.service.DownloadPreferences
++import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.manga.repository.MangaRepository
++
++class SetReadStatusTest {
++    private val downloads = mockk<DeleteDownload>(relaxed = true)
++    private val manga = Manga.create().copy(id = 7)
++    private val chapter = Chapter.create().copy(id = 11, mangaId = manga.id)
++    private val mangaRepository = mockk<MangaRepository>().apply {
++        coEvery { getMangaById(manga.id) } returns manga
++    }
++    private val chapterRepository = mockk<ChapterRepository>(relaxed = true)
++    private val preferences = DownloadPreferences(InMemoryPreferenceStore())
++    private val setReadStatus = SetReadStatus(preferences, downloads, mangaRepository, chapterRepository)
++
++    @Test
++    fun `marking as read requests cleanup only after saving reading status`() = runTest {
++        assertEquals(SetReadStatus.Result.Success, setReadStatus.await(true, chapter))
++
++        coVerifyOrder {
++            chapterRepository.updateAll(match { it.single().id == chapter.id && it.single().read == true })
++            downloads.removeRead(manga, listOf(chapter))
++        }
++    }
++
++    @Test
++    fun `an explicit opt out preserves downloads when marking chapters read`() = runTest {
++        preferences.removeAfterMarkedAsRead.set(false)
++        assertEquals(SetReadStatus.Result.Success, setReadStatus.await(true, chapter))
++
++        verify(exactly = 0) { downloads.removeRead(any(), any()) }
++    }
++}
 diff --git a/app/src/test/java/eu/kanade/domain/chapter/model/ChapterRoutingTest.kt b/app/src/test/java/eu/kanade/domain/chapter/model/ChapterRoutingTest.kt
 new file mode 100644
 index 0000000..f3d88b7
@@ -77019,10 +77479,10 @@ index 0000000..872a4a2
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000..85d42e3
+index 0000000..d765b92
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,227 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
@@ -77135,6 +77595,44 @@ index 0000000..85d42e3
 +    }
 +
 +    @Test
++    fun `connected devices are found on later pages of the private Drive listing`() = runTest {
++        val local = "a".repeat(64)
++        val other = "b".repeat(64)
++        val client = store { request ->
++            when {
++                request.url.queryParameter("alt") == "media" -> {
++                    assertEquals("/drive/v3/files/other-file", request.url.encodedPath)
++                    """{"categories":["Lendo"],"works":[]}"""
++                }
++                request.url.queryParameter("pageToken") == "next" ->
++                    """{"files":[{"id":"other-file","name":"polaris-device-v1-$other.json"}]}"""
++                else -> """{"nextPageToken":"next","files":[{"id":"local","name":"polaris-device-v1-$local.json"}]}"""
++            }
++        }
++        assertEquals(snapshot, client.readOtherDevice(local))
++    }
++
++    @Test
++    fun `duplicate device snapshots reuse the newest copy without deleting the older one`() = runTest {
++        val local = "a".repeat(64)
++        val calls = mutableListOf<String>()
++        val client = store { request ->
++            calls += request.method
++            if (request.method == "GET") {
++                """{"files":[
++                    {"id":"newest","name":"polaris-device-v1-$local.json","modifiedTime":"2026-12-04T02:00:00Z"},
++                    {"id":"older","name":"polaris-device-v1-$local.json","modifiedTime":"2026-12-04T01:00:00Z"}
++                ]}"""
++            } else {
++                assertEquals("/upload/drive/v3/files/newest", request.url.encodedPath)
++                """{"id":"newest"}"""
++            }
++        }
++        client.publishDevice(local, snapshot)
++        assertEquals(listOf("GET", "PATCH"), calls)
++    }
++
++    @Test
 +    fun `sending a device update can only overwrite that device copy`() = runTest {
 +        val local = "a".repeat(64)
 +        val other = "b".repeat(64)
@@ -77180,11 +77678,13 @@ index 0000000..85d42e3
 +        val failure = runCatching { store(statusCode = 401) { "" }.account() }.exceptionOrNull()
 +            as DriveLibrarySyncStore.SyncFailure
 +        assertEquals(DriveLibrarySyncStore.SyncFailure.Kind.RECONNECT, failure.kind)
++        assertEquals(DriveLibrarySyncStore.SyncFailure.Reason.HTTP, failure.reason)
++        assertEquals(401, failure.httpStatus)
 +    }
 +
 +    @Test
 +    fun `Drive throttling and temporary service errors allow retry`() = runTest {
-+        for (code in listOf(404, 408, 429, 500, 502, 503, 504)) {
++        for (code in listOf(404, 408, 409, 412, 429, 500, 502, 503, 504)) {
 +            val failure = runCatching { store(statusCode = code) { "" }.account() }.exceptionOrNull()
 +                as DriveLibrarySyncStore.SyncFailure
 +            assertEquals(DriveLibrarySyncStore.SyncFailure.Kind.RETRY, failure.kind, "HTTP $code")
@@ -77212,10 +77712,10 @@ index 0000000..85d42e3
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000..b873c00
+index 0000000..643c07c
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,257 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -77233,6 +77733,7 @@ index 0000000..b873c00
 +import org.junit.jupiter.api.Test
 +import org.junit.jupiter.api.assertThrows
 +import tachiyomi.data.MemoColumnAdapter
++import tachiyomi.domain.chapter.model.Chapter
 +import tachiyomi.domain.manga.model.WorkIdentity
 +import tachiyomi.domain.manga.model.WorkSources
 +import tachiyomi.domain.manga.model.WorkSourceHint
@@ -77320,6 +77821,26 @@ index 0000000..b873c00
 +        assertTrue(preview.deviceOnly.isEmpty())
 +        assertEquals(listOf("Overgeared", "Super Equipado"), preview.ambiguousAccountWorks.map { it.title })
 +        assertEquals(1, LibrarySyncComparison.compare(device, account).sharedWorks.size)
++    }
++
++    @Test
++    fun `the Portuguese and English titles of Returners Magic sync as one confirmed work`() {
++        val local = snapshot(100, "Um Mago Retornado Deve Ser Especial", "Capítulo 25")
++        val remote = snapshot(200, "A Returner's Magic Should Be Special", "Chapter 25")
++        val id = "mangadex:6a468761-5bd6-4de0-a0cb-47cb456ac2e0"
++        val deviceWork = local.works.single().copy(catalogId = id)
++        val accountWork = remote.works.single().copy(catalogId = id)
++        val comparison = LibrarySyncComparison.compare(
++            local.copy(works = listOf(deviceWork)),
++            remote.copy(works = listOf(accountWork)),
++        )
++
++        assertEquals(listOf(LibrarySyncComparison.Match(deviceWork, accountWork)), comparison.sharedWorks)
++        assertTrue(comparison.accountOnly.isEmpty())
++        val editions = listOf(Chapter.create().copy(id = 1), Chapter.create().copy(id = 2, read = true))
++        val progress = accountWork.progress.single().copy(read = true)
++        assertEquals(listOf(editions.first()), ApplyLibrarySync.sharedReadTargets(progress, editions, sharedCatalog = true))
++        assertTrue(ApplyLibrarySync.sharedReadTargets(progress, editions, sharedCatalog = false).isEmpty())
 +    }
 +
 +    @Test
@@ -80424,10 +80945,10 @@ index 0000000..a64600f
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt
 new file mode 100644
-index 0000000..3856367
+index 0000000..2d7d48a
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt
-@@ -0,0 +1,2270 @@
+@@ -0,0 +1,2374 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.source.service.SourcePreferences
@@ -80458,6 +80979,8 @@ index 0000000..3856367
 +import org.junit.jupiter.api.Assertions.assertTrue
 +import org.junit.jupiter.api.BeforeEach
 +import org.junit.jupiter.api.Test
++import org.junit.jupiter.params.ParameterizedTest
++import org.junit.jupiter.params.provider.CsvSource
 +import tachiyomi.core.common.preference.InMemoryPreferenceStore
 +import tachiyomi.domain.chapter.model.Chapter
 +import tachiyomi.domain.chapter.model.ChapterOrigin
@@ -81973,6 +82496,8 @@ index 0000000..3856367
 +        CoverLinkFailures.record(cover, 523, now)
 +        try {
 +            assertNull(CoverLinkFailures.failedAt(cover, now))
++            assertTrue(CoverLinkFailures.shouldDeferRequest(cover, now))
++            assertFalse(CoverLinkFailures.shouldDeferRequest(cover, now + 900_000))
 +            assertTrue(CoverLinkFailures.needsForegroundRecovery(cover, now - 1_000, now))
 +            assertFalse(CoverLinkFailures.needsForegroundRecovery(cover, now, now))
 +            assertFalse(CoverLinkFailures.needsForegroundRecovery(cover, now - 1_000, now + 901_000))
@@ -82124,6 +82649,51 @@ index 0000000..3856367
 +    }
 +
 +    @Test
++    fun `a saved cover without a host is repaired using a relative path from a matching source`() = runTest {
++        val original = Provider(244, 3, "pt-br")
++        val alternate = Provider(245, 5, "pt-br", cover = "/covers/relative-recovery.jpg")
++        val saved = work().copy(source = original.id, favorite = true, thumbnailUrl = "cover-without-host")
++        val scan = catalog(Manager(listOf(original, alternate)), preferences())
++
++        assertTrue(scan.needsLibraryRecovery(saved))
++        val result = scan.fetch(
++            original, saved, listOf(oldChapter()), true, true, true,
++            recoverOnly = true, completeDiscovery = true, libraryBackground = true, preferCoverRecovery = true,
++        )
++
++        assertEquals("https://example.invalid/covers/relative-recovery.jpg", result?.manga?.thumbnail_url)
++        assertEquals(alternate.id, WorkSources.from(result!!.manga.memo).coverSourceId)
++        assertFalse(WorkSources.from(result.manga.memo).coverPending)
++        assertEquals(3, result.chapters.size)
++        assertEquals(0, alternate.chapterRequests)
++    }
++
++    @Test
++    fun `cover only recovery checks another host before spending more attempts on the same host`() = runTest {
++        val original = Provider(246, 3, "pt-br")
++        val sharedHost = listOf(247L, 248L, 249L).map { id ->
++            Provider(id, 3, "pt-br", cover = "https://blocked.invalid/$id.jpg")
++        }
++        val usableCover = "https://healthy.invalid/cover.jpg"
++        val otherHost = Provider(250, 3, "pt-br", cover = usableCover).apply { searchDelayMillis = 30 }
++        val scan = catalog(Manager(listOf(original) + sharedHost + otherHost), preferences())
++        val saved = work().copy(source = original.id, favorite = true)
++        val checks = linkedSetOf<String>()
++
++        val result = scan.fetch(
++            original, saved, listOf(oldChapter()), true, true, true,
++            recoverOnly = true, completeDiscovery = true, libraryBackground = true, preferCoverRecovery = true,
++            validateCover = { url, _ ->
++                checks += url
++                url == usableCover && checks.size <= 3
++            },
++        )
++
++        assertEquals(usableCover, result?.manga?.thumbnail_url)
++        assertEquals(1, checks.count { it.startsWith("https://blocked.invalid/") })
++    }
++
++    @Test
 +    fun `library cover repair skips discovery when the original source returns a new cover`() = runTest {
 +        val original = Provider(242, 3, "pt-br", cover = "https://example.invalid/original.jpg")
 +        val alternate = Provider(243, 5, "pt-br")
@@ -82272,10 +82842,12 @@ index 0000000..3856367
 +        assertTrue(WorkSources.from(result.manga.memo).discoveryIncomplete)
 +    }
 +
-+    @Test
-+    fun `reviewed aliases are tried first in the catalogue language`() = runTest {
-+        val title = "Os Classe-S que eu Criei"
-+        val alias = "The S-Classes That I Raised"
++    @ParameterizedTest
++    @CsvSource(
++        "Os Classe-S que eu Criei, The S-Classes That I Raised",
++        "Upando com os Deuses, Level Up with the Gods",
++    )
++    fun `reviewed aliases are tried first in the catalogue language`(title: String, alias: String) = runTest {
 +        val reviewed = requireNotNull(ReviewedLibraryTitles.find(title))
 +        val identity = WorkIdentity(
 +            "mangadex:${reviewed.id}", reviewed.portuguese + reviewed.english, reviewed.creators,
@@ -82642,6 +83214,59 @@ index 0000000..3856367
 +        assertEquals(20, sequence.count { ChapterOrigin.from(it.chapter.memo)?.language == "en" })
 +        assertEquals(2, en.searches)
 +        assertEquals(root.url, result.manga.url)
++    }
++
++    @Test
++    fun `recovery retries a previously readable longer Portuguese catalogue and keeps the English tail`() = runTest {
++        val short = Provider(1, 30, "pt-BR", cover = "https://example.invalid/ranker.jpg")
++        val english = Provider(2, 154, "en")
++        val portuguese = Provider(3, 146, "pt-BR")
++        val fallback = WorkSource(
++            3, portuguese.name, "pt-BR", "/work", "The Star", continuous = 146,
++            active = false, available = false, readability = "sample_passed",
++        )
++        val saved = work().let { it.copy(favorite = true, memo = WorkSources(candidates = listOf(fallback)).attach(it.memo)) }
++        val scan = catalog(Manager(listOf(short, english, portuguese)), preferences())
++        val result = scan.fetch(
++            short, saved, listOf(oldChapter()), true, true, true, recoverOnly = true, completeDiscovery = true,
++        )!!
++        val sequence = ChapterVersions.sequence(
++            result.chapters.mapIndexed { index, chapter ->
++                Chapter.create().copy(id = index.toLong(), name = chapter.name, url = chapter.url, memo = chapter.memo)
++            },
++            short.id,
++        ).associate { it.group.key.number to ChapterOrigin.from(it.chapter.memo)?.language }
++        assertEquals("pt-BR", sequence["146"])
++        assertEquals("en", sequence["154"])
++        assertEquals(1, portuguese.chapterRequests)
++    }
++
++    @Test
++    fun `the mixed Ragnarok source cannot inflate the comic list or erase existing chapter history`() = runTest {
++        val mixedId = 1987105317893699901L
++        val pt = Provider(1, 76, "pt-BR", ptTitle, "DAUL")
++        val en = Provider(2, 81, "en", enTitle, "DAUL")
++        val mixed = Provider(mixedId, 201, "en", enTitle, "DAUL")
++        val identity = WorkIdentity(
++            "mangadex:ade0306c-f4b6-4890-9edb-1ddf04df2039", listOf(ptTitle, enTitle), listOf("DAUL"), 0,
++        )
++        val scan = AutomaticSourceCatalog(
++            Manager(listOf(pt, en, mixed)), preferences(),
++            resolveIdentity = { identity }, checkReadability = { _, _ -> true },
++        )
++        val root = work().copy(title = ptTitle, author = "DAUL", favorite = true)
++        val mixedOrigin = ChapterOrigin(mixedId, mixed.name, "en", "/work", "/chapter/201")
++        val saved = oldChapter().copy(
++            url = ChapterOrigin.storedUrl(mixedId, "/chapter/201"), name = "Chapter 201", chapterNumber = 201.0,
++            memo = mixedOrigin.attach(kotlinx.serialization.json.JsonObject(emptyMap())),
++        )
++        val result = scan.fetch(pt, root, listOf(saved), true, true, true, completeDiscovery = true)!!
++        val chapters = result.chapters.mapIndexed { index, chapter ->
++            Chapter.create().copy(id = index.toLong(), name = chapter.name, url = chapter.url, memo = chapter.memo)
++        }
++        val retained = chapters.single { it.url == saved.url }
++        assertTrue(ChapterOrigin.from(retained.memo)!!.quarantined)
++        assertEquals(81, ChapterVersions.groups(chapters).mapNotNull { it.key.number?.toIntOrNull() }.max())
 +    }
 +
 +    @Test
@@ -94663,10 +95288,10 @@ index 0000000..5dbb16c
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterOrigin.kt b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterOrigin.kt
 new file mode 100644
-index 0000000..4672e38
+index 0000000..f37a544
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterOrigin.kt
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,47 @@
 +package tachiyomi.domain.chapter.model
 +
 +import kotlinx.serialization.Serializable
@@ -94687,6 +95312,7 @@ index 0000000..4672e38
 +    val rank: Int = 0,
 +    val available: Boolean = true,
 +    val sourceMemo: JsonObject = JsonObject(emptyMap()),
++    val quarantined: Boolean = false,
 +) {
 +    fun attach(memo: JsonObject): JsonObject = JsonObject(memo + (KEY to json.encodeToJsonElement(this)))
 +
@@ -94758,10 +95384,10 @@ index 0000000..1a4b64b
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
 new file mode 100644
-index 0000000..a11e45a
+index 0000000..922e4b8
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,188 @@
 +package tachiyomi.domain.chapter.model
 +
 +import java.math.BigDecimal
@@ -94876,8 +95502,11 @@ index 0000000..a11e45a
 +        )
 +    }
 +
-+    fun groups(chapters: List<Chapter>): List<Group> =
-+        chapters.groupBy(::key).map { (key, versions) -> Group(key, versions) }
++    fun groups(chapters: List<Chapter>, includeQuarantined: Boolean = false): List<Group> =
++        chapters.asSequence()
++            .filter { includeQuarantined || ChapterOrigin.from(it.memo)?.quarantined != true }
++            .groupBy(::key)
++            .map { (key, versions) -> Group(key, versions) }
 +
 +    data class Selection(val group: Group, val chapter: Chapter)
 +
@@ -95000,7 +95629,7 @@ index ae4af51..ef19632 100644
  
      suspend fun update(chapterUpdate: ChapterUpdate)
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/service/MissingChapters.kt b/domain/src/main/java/tachiyomi/domain/chapter/service/MissingChapters.kt
-index 55cce54..685ed99 100644
+index 55cce54..b767323 100644
 --- a/domain/src/main/java/tachiyomi/domain/chapter/service/MissingChapters.kt
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/service/MissingChapters.kt
 @@ -1,6 +1,7 @@
@@ -95011,15 +95640,37 @@ index 55cce54..685ed99 100644
  import kotlin.math.floor
  
  fun List<Double>.missingChaptersCount(): Int {
-@@ -47,3 +48,17 @@ fun calculateChapterGap(higherChapterNumber: Double, lowerChapterNumber: Double)
+@@ -47,3 +48,39 @@ fun calculateChapterGap(higherChapterNumber: Double, lowerChapterNumber: Double)
      if (higherChapterNumber < 0.0 || lowerChapterNumber < 0.0) return 0
      return floor(higherChapterNumber).toInt() - floor(lowerChapterNumber).toInt() - 1
  }
 +
++/**
++ * A lone extreme number can come from parsing the series title as a chapter number.
++ * Ignore it when estimating coverage and keep the underlying chapter available to read.
++ */
++fun chapterKeysForCoverage(keys: Iterable<ChapterVersions.Key>): List<ChapterVersions.Key> =
++    keys.filter { it.special == null }
++        .groupBy { it.season to it.volume }
++        .values
++        .flatMap { group ->
++            val numbers = group.mapNotNull { it.number?.toIntOrNull() }.distinct().sorted()
++            val highest = numbers.lastOrNull()
++            val previous = numbers.getOrNull(numbers.lastIndex - 1)
++            if (numbers.size >= 4 && highest != null && previous != null &&
++                highest >= 10_000 && highest - previous.toLong() > 1_000 &&
++                highest >= (previous + 1L) * 10
++            ) {
++                group.filterNot { it.number?.toIntOrNull() == highest }
++            } else {
++                group
++            }
++        }
++
 +/** Count gaps only between known whole chapters in the same season and volume. */
 +fun chapterGapCount(keys: Iterable<ChapterVersions.Key>): Int =
-+    keys.asSequence()
-+        .filter { it.special == null && it.part == null }
++    chapterKeysForCoverage(keys.filter { it.part == null })
++        .asSequence()
 +        .mapNotNull { key ->
 +            val number = key.number?.toIntOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
 +            (key.season to key.volume) to number
@@ -95029,6 +95680,24 @@ index 55cce54..685ed99 100644
 +        .sumOf { numbers ->
 +            numbers.distinct().sorted().zipWithNext().sumOf { (first, second) -> (second - first - 1).toLong() }
 +        }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+diff --git a/domain/src/main/java/tachiyomi/domain/download/service/DownloadPreferences.kt b/domain/src/main/java/tachiyomi/domain/download/service/DownloadPreferences.kt
+index bf5b84f..e2ae405 100644
+--- a/domain/src/main/java/tachiyomi/domain/download/service/DownloadPreferences.kt
++++ b/domain/src/main/java/tachiyomi/domain/download/service/DownloadPreferences.kt
+@@ -18,11 +18,11 @@ class DownloadPreferences(
+ 
+     val autoDownloadWhileReading: Preference<Int> = preferenceStore.getInt("auto_download_while_reading", 0)
+ 
+-    val removeAfterReadSlots: Preference<Int> = preferenceStore.getInt("remove_after_read_slots", -1)
++    val removeAfterReadSlots: Preference<Int> = preferenceStore.getInt("remove_after_read_slots", 0)
+ 
+     val removeAfterMarkedAsRead: Preference<Boolean> = preferenceStore.getBoolean(
+         "pref_remove_after_marked_as_read_key",
+-        false,
++        true,
+     )
+ 
+     val removeBookmarkedChapters: Preference<Boolean> = preferenceStore.getBoolean("pref_remove_bookmarked", false)
 diff --git a/domain/src/main/java/tachiyomi/domain/history/interactor/GetNextChapters.kt b/domain/src/main/java/tachiyomi/domain/history/interactor/GetNextChapters.kt
 index 2e7fefc..e0e2ed5 100644
 --- a/domain/src/main/java/tachiyomi/domain/history/interactor/GetNextChapters.kt
@@ -96147,10 +96816,10 @@ index 0000000..11edcd8
 +    }
 +}
 diff --git a/domain/src/test/java/tachiyomi/domain/chapter/service/MissingChaptersTest.kt b/domain/src/test/java/tachiyomi/domain/chapter/service/MissingChaptersTest.kt
-index 3435cc8..815a633 100644
+index 3435cc8..96c574e 100644
 --- a/domain/src/test/java/tachiyomi/domain/chapter/service/MissingChaptersTest.kt
 +++ b/domain/src/test/java/tachiyomi/domain/chapter/service/MissingChaptersTest.kt
-@@ -5,9 +5,21 @@ import org.junit.jupiter.api.Test
+@@ -5,9 +5,39 @@ import org.junit.jupiter.api.Test
  import org.junit.jupiter.api.parallel.Execution
  import org.junit.jupiter.api.parallel.ExecutionMode
  import tachiyomi.domain.chapter.model.Chapter
@@ -96168,6 +96837,24 @@ index 3435cc8..815a633 100644
 +            key("22", "2", "3"), key("24", "2", "3"),
 +        )
 +        chapterGapCount(keys) shouldBe 2
++    }
++
++    @Test
++    fun `a number from the work title does not inflate inferred chapter gaps or coverage`() {
++        val keys = listOf(200, 201, 203, 204, 99_990_000).map {
++            ChapterVersions.Key(it.toString(), season = null, volume = null, part = null, special = null)
++        }
++        chapterGapCount(keys) shouldBe 1
++        chapterKeysForCoverage(keys).map { it.number } shouldBe listOf("200", "201", "203", "204")
++    }
++
++    @Test
++    fun `a regularly numbered high range preserves real gaps`() {
++        val keys = listOf(99_989_996, 99_989_997, 99_989_999, 99_990_000).map {
++            ChapterVersions.Key(it.toString(), season = null, volume = null, part = null, special = null)
++        }
++        chapterGapCount(keys) shouldBe 1
++        chapterKeysForCoverage(keys) shouldBe keys
 +    }
  
      @Test
@@ -97353,7 +98040,7 @@ index d1748bc..a493558 100644
 +    <string name="polaris_update_search_pending">Busca de fontes pendente</string>
  </resources>
 diff --git a/i18n/src/commonMain/moko-resources/base/strings.xml b/i18n/src/commonMain/moko-resources/base/strings.xml
-index c0832ba..446d6fb 100644
+index c0832ba..6606d72 100644
 --- a/i18n/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n/src/commonMain/moko-resources/base/strings.xml
 @@ -1,6 +1,6 @@
@@ -97364,6 +98051,15 @@ index c0832ba..446d6fb 100644
  
      <!-- Generic strings -->
      <string name="on">On</string>
+@@ -523,7 +523,7 @@
+ 
+       <!-- Downloads section -->
+     <string name="pref_category_delete_chapters">Delete chapters</string>
+-    <string name="pref_remove_after_marked_as_read">After manually marked as read</string>
++    <string name="pref_remove_after_marked_as_read">When marked as read</string>
+     <string name="pref_remove_after_read">After reading automatically delete</string>
+     <string name="pref_remove_bookmarked_chapters">Allow deleting bookmarked chapters</string>
+     <string name="pref_remove_exclude_categories">Excluded categories</string>
 @@ -679,6 +679,7 @@
      <!-- More -->
      <string name="fdroid_warning">F-Droid builds are not officially supported.\nTap to learn more.</string>
@@ -97373,9 +98069,18 @@ index c0832ba..446d6fb 100644
      <string name="pref_incognito_mode_summary">Pauses reading history</string>
      <string name="pref_incognito_mode_extension_summary">Pause reading history for extension</string>
 diff --git a/i18n/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 8498ad0..88646f3 100644
+index 8498ad0..afaf664 100644
 --- a/i18n/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n/src/commonMain/moko-resources/pt-rBR/strings.xml
+@@ -127,7 +127,7 @@
+     <string name="color_filter_g_value">Verde</string>
+     <string name="color_filter_b_value">Azul</string>
+     <string name="color_filter_a_value">Alfa</string>
+-    <string name="pref_remove_after_marked_as_read">Após marcado como lido manualmente</string>
++    <string name="pref_remove_after_marked_as_read">Ao marcar como lido</string>
+     <string name="pref_remove_after_read">Excluir automaticamente após a leitura</string>
+     <string name="disabled">Desativado</string>
+     <string name="last_read_chapter">Último capítulo lido</string>
 @@ -359,6 +359,7 @@
      <string name="licenses">Licenças de código aberto</string>
      <string name="website">Site</string>
