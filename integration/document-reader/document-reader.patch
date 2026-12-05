@@ -21,7 +21,7 @@ index 79aff85..c2e70c6 100644
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698..6f6bd5f 100644
+index 63e2698..153a674 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,6 +3,7 @@ import mihon.gradle.getBuildTime
@@ -63,8 +63,8 @@ index 63e2698..6f6bd5f 100644
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 131
-+        versionName = "0.1.0-beta.29"
++        versionCode = 132
++        versionName = "0.1.0-beta.30"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -3579,15 +3579,20 @@ index b7eaaf7..5b99d02 100644
      }
  }
 diff --git a/app/src/main/java/eu/kanade/domain/base/BasePreferences.kt b/app/src/main/java/eu/kanade/domain/base/BasePreferences.kt
-index d38c55b..ba14ef3 100644
+index d38c55b..de81d7a 100644
 --- a/app/src/main/java/eu/kanade/domain/base/BasePreferences.kt
 +++ b/app/src/main/java/eu/kanade/domain/base/BasePreferences.kt
-@@ -19,6 +19,11 @@ class BasePreferences(
+@@ -19,6 +19,16 @@ class BasePreferences(
  
      val incognitoMode: Preference<Boolean> = preferenceStore.getBoolean(Preference.appStateKey("incognito_mode"), false)
  
 +    val advancedDiagnostics: Preference<Boolean> = preferenceStore.getBoolean(
 +        Preference.appStateKey("polaris_advanced_diagnostics"),
++        false,
++    )
++
++    val glossaryStandby: Preference<Boolean> = preferenceStore.getBoolean(
++        Preference.appStateKey("polaris_glossary_standby"),
 +        false,
 +    )
 +
@@ -9431,10 +9436,10 @@ index e093873..f93a68b 100644
                  }
              }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
-index 31cbd6d..bf4f8a5 100644
+index 31cbd6d..66757a4 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
-@@ -26,9 +26,12 @@ import cafe.adriel.voyager.navigator.LocalNavigator
+@@ -26,9 +26,13 @@ import cafe.adriel.voyager.navigator.LocalNavigator
  import cafe.adriel.voyager.navigator.currentOrThrow
  import eu.kanade.domain.base.BasePreferences
  import eu.kanade.domain.extension.interactor.TrustExtension
@@ -9444,10 +9449,11 @@ index 31cbd6d..bf4f8a5 100644
  import eu.kanade.presentation.more.settings.screen.advanced.ClearDatabaseScreen
  import eu.kanade.presentation.more.settings.screen.debug.DebugInfoScreen
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
++import eu.kanade.translation.GlossaryStandbyJob
  import eu.kanade.tachiyomi.data.download.DownloadCache
  import eu.kanade.tachiyomi.data.library.MetadataUpdateJob
  import eu.kanade.tachiyomi.network.NetworkHelper
-@@ -46,15 +49,16 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
+@@ -46,15 +50,16 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
  import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
  import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
  import eu.kanade.tachiyomi.ui.more.OnboardingScreen
@@ -9465,7 +9471,7 @@ index 31cbd6d..bf4f8a5 100644
  import okhttp3.Headers
  import tachiyomi.core.common.util.lang.launchNonCancellable
  import tachiyomi.core.common.util.lang.withUIContext
-@@ -62,7 +66,10 @@ import tachiyomi.core.common.util.system.ImageUtil
+@@ -62,7 +67,10 @@ import tachiyomi.core.common.util.system.ImageUtil
  import tachiyomi.core.common.util.system.logcat
  import tachiyomi.domain.library.service.LibraryPreferences
  import tachiyomi.domain.manga.interactor.ResetViewerFlags
@@ -9476,12 +9482,19 @@ index 31cbd6d..bf4f8a5 100644
  import tachiyomi.presentation.core.i18n.stringResource
  import tachiyomi.presentation.core.util.collectAsState
  import uy.kohesive.injekt.Injekt
-@@ -84,17 +91,48 @@ object SettingsAdvancedScreen : SearchableSettings {
+@@ -84,17 +92,58 @@ object SettingsAdvancedScreen : SearchableSettings {
          val basePreferences = remember { Injekt.get<BasePreferences>() }
          val networkPreferences = remember { Injekt.get<NetworkPreferences>() }
          val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
 +        val sendCrashReport = rememberCrashReportSender()
-+
+ 
+-        return listOf(
+-            Preference.PreferenceItem.TextPreference(
+-                title = stringResource(MR.strings.pref_dump_crash_logs),
+-                subtitle = stringResource(MR.strings.pref_dump_crash_logs_summary),
+-                onClick = {
+-                    scope.launch {
+-                        CrashLogUtil(context).dumpLogs()
 +        val exportDiagnostics = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
 +            if (uri != null) {
 +                scope.launch {
@@ -9495,25 +9508,28 @@ index 31cbd6d..bf4f8a5 100644
 +                        throw error
 +                    } catch (_: Exception) {
 +                        context.toast(ATMR.strings.polaris_diagnostics_error)
-+                    }
+                     }
 +                }
 +            }
 +        }
- 
-         return listOf(
++
++        return listOf(
++            Preference.PreferenceItem.SwitchPreference(
++                preference = basePreferences.glossaryStandby,
++                title = stringResource(ATMR.strings.polaris_glossary_standby),
++                subtitle = stringResource(ATMR.strings.polaris_glossary_standby_summary),
++                onValueChanged = { enabled ->
++                    basePreferences.glossaryStandby.set(enabled)
++                    GlossaryStandbyJob.schedule(context.applicationContext, enabled)
++                    false
+                 },
+             ),
 +            Preference.PreferenceItem.SwitchPreference(
 +                preference = basePreferences.advancedDiagnostics,
 +                title = stringResource(ATMR.strings.polaris_diagnostics_collect),
 +                subtitle = stringResource(ATMR.strings.polaris_diagnostics_warning),
 +            ),
-             Preference.PreferenceItem.TextPreference(
--                title = stringResource(MR.strings.pref_dump_crash_logs),
--                subtitle = stringResource(MR.strings.pref_dump_crash_logs_summary),
--                onClick = {
--                    scope.launch {
--                        CrashLogUtil(context).dumpLogs()
--                    }
--                },
++            Preference.PreferenceItem.TextPreference(
 +                title = stringResource(ATMR.strings.polaris_diagnostics_export),
 +                subtitle = stringResource(ATMR.strings.polaris_diagnostics_export_summary),
 +                onClick = { exportDiagnostics.launch("Polaris-diagnostico-${System.currentTimeMillis()}.json") },
@@ -9522,7 +9538,7 @@ index 31cbd6d..bf4f8a5 100644
 +                title = stringResource(ATMR.strings.polaris_crash_save),
 +                subtitle = stringResource(ATMR.strings.polaris_crash_save_summary),
 +                onClick = rememberCrashReportExporter(),
-             ),
++            ),
 +            sendCrashReport?.let {
 +                Preference.PreferenceItem.TextPreference(
 +                    title = stringResource(ATMR.strings.polaris_crash_send),
@@ -9532,7 +9548,7 @@ index 31cbd6d..bf4f8a5 100644
              Preference.PreferenceItem.SwitchPreference(
                  preference = networkPreferences.verboseLogging,
                  title = stringResource(MR.strings.pref_verbose_logging),
-@@ -127,7 +165,7 @@ object SettingsAdvancedScreen : SearchableSettings {
+@@ -127,7 +176,7 @@ object SettingsAdvancedScreen : SearchableSettings {
              getLibraryGroup(libraryPreferences = libraryPreferences),
              getReaderGroup(basePreferences = basePreferences),
              getExtensionsGroup(basePreferences = basePreferences),
@@ -11131,7 +11147,7 @@ index a198c3f..9a3e84f 100644
                      preference = translationPreferences.translationEngineTemperature(),
                      title = stringResource(ATMR.strings.pref_engine_temperature),
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index 7f411fd..4ca7527 100644
+index 7f411fd..5aea785 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -11196,7 +11212,7 @@ index 7f411fd..4ca7527 100644
  
      // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
 -    private const val POLARIS_READER_REVISION = "P20261031.2"
-+    private const val POLARIS_READER_REVISION = "P20261205.4"
++    private const val POLARIS_READER_REVISION = "P20261205.5"
  
      @Composable
      override fun Content() {
@@ -14157,10 +14173,14 @@ index 0000000..59585d9
 +        )
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
-index 0086c13..85afd12 100644
+index 0086c13..cd8a1e8 100644
 --- a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
-@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
+@@ -25,23 +25,37 @@ import androidx.compose.material3.TextButton
+ import androidx.compose.material3.TopAppBar
+ import androidx.compose.material3.TopAppBarDefaults
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.runtime.getValue
  import androidx.compose.runtime.mutableStateOf
  import androidx.compose.runtime.remember
@@ -14168,10 +14188,14 @@ index 0086c13..85afd12 100644
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
-@@ -35,13 +36,19 @@ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.platform.LocalContext
++import tachiyomi.presentation.core.i18n.stringResource
+ import androidx.compose.ui.unit.dp
  import cafe.adriel.voyager.navigator.LocalNavigator
  import cafe.adriel.voyager.navigator.currentOrThrow
  import eu.kanade.presentation.util.Screen
++import eu.kanade.domain.base.BasePreferences
++import eu.kanade.translation.GlossaryStandbyJob
 +import eu.kanade.translation.TranslationManager
  import eu.kanade.translation.memory.GlossarySaveResult
  import eu.kanade.translation.memory.TranslationGlossaryManager
@@ -14180,6 +14204,8 @@ index 0086c13..85afd12 100644
  import eu.kanade.translation.translator.ComicTranslationContext
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.launch
++import tachiyomi.i18n.at.ATMR
++import tachiyomi.presentation.core.util.collectAsState
 +import uy.kohesive.injekt.Injekt
 +import uy.kohesive.injekt.api.get
  
@@ -14188,21 +14214,79 @@ index 0086c13..85afd12 100644
      private val mangaTitle: String,
  ) : Screen() {
  
-@@ -49,6 +56,9 @@ class TranslationGlossaryScreen(
+@@ -49,6 +63,18 @@ class TranslationGlossaryScreen(
      @Composable
      override fun Content() {
          val navigator = LocalNavigator.currentOrThrow
 +        val scope = rememberCoroutineScope()
++        val appContext = LocalContext.current.applicationContext
++        val standbyPermission = remember { Injekt.get<BasePreferences>().glossaryStandby }
++        val standbyAllowed by standbyPermission.collectAsState()
++        val selectedPreference = remember { GlossaryStandbyJob.selectedWorks() }
++        val selectedWorks by selectedPreference.collectAsState()
++        val standbySelected = mangaId.toString() in selectedWorks
++        val progressPreference = remember(mangaId) { GlossaryStandbyJob.progress(mangaId) }
++        val progress by progressPreference.collectAsState()
++        val standbyEvidence = remember(progress) { GlossaryStandbyJob.decode(progress) }
 +        var updating by remember { mutableStateOf(false) }
 +        var suggestions by remember { mutableStateOf(emptyList<String>()) }
          val translationContext = remember(mangaTitle) {
              ComicTranslationContext(mangaTitle = mangaTitle, chapterName = "")
          }
-@@ -112,6 +122,32 @@ class TranslationGlossaryScreen(
+@@ -69,6 +95,10 @@ class TranslationGlossaryScreen(
+             learnedCorrectionCount = TranslationGlossaryManager.learnedCorrectionCount(translationContext)
+         }
+ 
++        LaunchedEffect(standbyEvidence.offered) {
++            refresh()
++        }
++
+         Scaffold(
+             topBar = {
+                 TopAppBar(
+@@ -112,6 +142,70 @@ class TranslationGlossaryScreen(
                              color = MaterialTheme.colorScheme.onSurfaceVariant,
                              modifier = Modifier.padding(bottom = 12.dp),
                          )
 +                        Button(
++                            enabled = standbyAllowed || standbySelected,
++                            onClick = {
++                                val workId = mangaId.toString()
++                                val current = selectedPreference.get()
++                                if (workId in current) {
++                                    selectedPreference.set(current - workId)
++                                } else if (standbyPermission.get()) {
++                                    selectedPreference.set(current + workId)
++                                    GlossaryStandbyJob.runSoon(appContext)
++                                }
++                            },
++                        ) {
++                            Text(
++                                stringResource(
++                                    if (standbySelected) ATMR.strings.polaris_glossary_standby_stop
++                                    else ATMR.strings.polaris_glossary_standby_start,
++                                ),
++                            )
++                        }
++                        Text(
++                            text = when {
++                                !standbyAllowed -> stringResource(ATMR.strings.polaris_glossary_standby_permission)
++                                standbySelected -> stringResource(ATMR.strings.polaris_glossary_standby_queued)
++                                else -> stringResource(ATMR.strings.polaris_glossary_standby_work_summary)
++                            },
++                            style = MaterialTheme.typography.bodySmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        )
++                        if (standbyEvidence.completed.isNotEmpty()) {
++                            Text(
++                                text = stringResource(
++                                    ATMR.strings.polaris_glossary_standby_progress,
++                                    standbyEvidence.completed.size,
++                                ),
++                                style = MaterialTheme.typography.bodySmall,
++                            )
++                        }
++                        TextButton(
 +                            enabled = !updating,
 +                            onClick = {
 +                                updating = true
@@ -14226,12 +14310,12 @@ index 0086c13..85afd12 100644
 +                                }
 +                            },
 +                        ) {
-+                            Text(if (updating) "Analisando capítulos…" else "Atualizar glossário")
++                            Text(if (updating) "Analisando capítulos…" else "Revisar traduções salvas")
 +                        }
                          if (learnedCorrectionCount > 0) {
                              Text(
                                  text = "$learnedCorrectionCount correções manuais aprendidas nesta obra.",
-@@ -204,6 +240,26 @@ class TranslationGlossaryScreen(
+@@ -204,6 +298,26 @@ class TranslationGlossaryScreen(
                      }
                  }
  
@@ -18403,10 +18487,10 @@ index 0000000..15d1c6f
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/AdvancedDiagnostics.kt b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/AdvancedDiagnostics.kt
 new file mode 100644
-index 0000000..881f660
+index 0000000..e44cba6
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/AdvancedDiagnostics.kt
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,307 @@
 +package eu.kanade.tachiyomi.data.diagnostics
 +
 +import android.app.ActivityManager
@@ -18419,6 +18503,7 @@ index 0000000..881f660
 +import eu.kanade.domain.base.BasePreferences
 +import eu.kanade.tachiyomi.BuildConfig
 +import eu.kanade.tachiyomi.extension.preparation.RepositoryIdentity
++import eu.kanade.translation.diagnostics.glossaryStandbyInventory
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
@@ -18578,6 +18663,9 @@ index 0000000..881f660
 +            sequenceOf(diagnosticLine("device_sample", listOf("trigger" to "export") + deviceFields(context)))
 +        }
 +        val current = checkNotNull(state)
++        val glossary = if (current.preferences.incognitoMode.get()) emptySequence() else {
++            diagnosticSection("glossary_standby_inventory") { glossaryStandbyInventory(current.preferences) }
++        }
 +        val runtime = if (current.preferences.incognitoMode.get()) emptySequence() else {
 +            val fatal = diagnosticSection("runtime_fatal") {
 +                val file = current.lastFatal
@@ -18605,7 +18693,7 @@ index 0000000..881f660
 +                "process_64_bit" to android.os.Process.is64Bit(),
 +                "collection_enabled" to isCollecting,
 +            ),
-+            extra = device + runtime + repositories + library,
++            extra = device + runtime + repositories + library + glossary,
 +        ) {
 +            context.contentResolver.openOutputStream(destination, "wt")
 +                ?: throw IOException("Diagnostic export destination unavailable")
@@ -46323,7 +46411,7 @@ index 0000000..71d727a
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt b/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
-index ce9709e..1e79f84 100644
+index ce9709e..026d32f 100644
 --- a/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
 +++ b/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
 @@ -4,7 +4,9 @@ import android.content.Context
@@ -46377,7 +46465,7 @@ index ce9709e..1e79f84 100644
  
  internal data class TextTranslatorConfiguration(
      val primaryEngine: Int,
-@@ -125,12 +133,12 @@ class ChapterTranslator(
+@@ -125,31 +133,43 @@ class ChapterTranslator(
      val isRunning: Boolean
          get() = translationJob?.isActive == true
  
@@ -46393,7 +46481,20 @@ index ce9709e..1e79f84 100644
              enabled = { translationPreferences.dbnetExperimental().get() },
          )
      }
-@@ -141,15 +149,17 @@ class ChapterTranslator(
+     private var textTranslator: TextTranslator? = null
+     private var textTranslatorConfiguration: TextTranslatorConfiguration? = null
+ 
++    internal suspend fun recognizeGlossaryPage(image: OcrImage) =
++        ocrEngineManager.withEngine(
++            OcrEngineType.fromPref(translationPreferences.ocrEngine()),
++            TextRecognizerLanguage.ENGLISH,
++        ) { it.recognize(image) }
++
++    internal suspend fun releaseGlossaryOcr() {
++        if (!isRunning) ocrEngineManager.release()
++    }
++
+     private suspend fun ensureTextTranslator(
          fromLang: TextRecognizerLanguage,
          toLang: TextTranslatorLanguage,
      ): TextTranslator {
@@ -46418,7 +46519,7 @@ index ce9709e..1e79f84 100644
              textTranslatorConfiguration = configuration
          }
          return requireNotNull(textTranslator)
-@@ -158,7 +168,9 @@ class ChapterTranslator(
+@@ -158,7 +178,9 @@ class ChapterTranslator(
      fun start(): Boolean {
          if (isRunning || queueState.value.isEmpty()) return false
          val pending = queueState.value.filter { it.status != Translation.State.TRANSLATED }
@@ -46429,7 +46530,7 @@ index ce9709e..1e79f84 100644
          isPaused = false
          launchTranslatorJob()
          return pending.isNotEmpty()
-@@ -166,7 +178,9 @@ class ChapterTranslator(
+@@ -166,7 +188,9 @@ class ChapterTranslator(
  
      fun stop(reason: String? = null) {
          cancelTranslatorJob()
@@ -46440,7 +46541,7 @@ index ce9709e..1e79f84 100644
          if (reason == null || !isPaused) releaseOcrEngineAsync()
          if (reason != null) return
          isPaused = false
-@@ -174,10 +188,18 @@ class ChapterTranslator(
+@@ -174,10 +198,18 @@ class ChapterTranslator(
  
      fun pause() {
          cancelTranslatorJob()
@@ -46460,7 +46561,7 @@ index ce9709e..1e79f84 100644
      fun clearQueue() {
          cancelTranslatorJob()
          releaseOcrEngineAsync()
-@@ -186,60 +208,143 @@ class ChapterTranslator(
+@@ -186,60 +218,143 @@ class ChapterTranslator(
  
      private fun launchTranslatorJob() {
          if (isRunning) return
@@ -46636,7 +46737,7 @@ index ce9709e..1e79f84 100644
      }
  
      private suspend fun translateChapter(translation: Translation) {
-@@ -247,142 +352,312 @@ class ChapterTranslator(
+@@ -247,142 +362,312 @@ class ChapterTranslator(
          val selectedOcrType = OcrEngineType.fromPref(translationPreferences.ocrEngine())
          var processedPages = 0
          var accumulatedOcrTimeMs = 0L
@@ -47014,7 +47115,7 @@ index ce9709e..1e79f84 100644
          blocks.forEach { block ->
              val analysis = analyzer.analyze(block)
              block.cleanupRegion = analysis.cleanupRegion
-@@ -394,44 +669,66 @@ class ChapterTranslator(
+@@ -394,44 +679,66 @@ class ChapterTranslator(
          }
      }
  
@@ -47111,7 +47212,7 @@ index ce9709e..1e79f84 100644
              return ChapterPages(pages)
          }
      }
-@@ -440,14 +737,20 @@ class ChapterTranslator(
+@@ -440,14 +747,20 @@ class ChapterTranslator(
          val pages: List<Pair<String, () -> InputStream>>,
          private val closeable: Closeable? = null,
      ) : Closeable {
@@ -47135,7 +47236,7 @@ index ce9709e..1e79f84 100644
              totalChaptersInSession++
          }
          translation.status = Translation.State.QUEUE
-@@ -456,7 +759,10 @@ class ChapterTranslator(
+@@ -456,7 +769,10 @@ class ChapterTranslator(
  
      private fun removeFromQueue(translation: Translation) {
          _queueState.update {
@@ -47147,7 +47248,7 @@ index ce9709e..1e79f84 100644
                  translation.status = Translation.State.NOT_TRANSLATED
              }
              it - translation
-@@ -467,7 +773,10 @@ class ChapterTranslator(
+@@ -467,7 +783,10 @@ class ChapterTranslator(
          _queueState.update { queue ->
              val translations = queue.filter { predicate(it) }
              translations.forEach { translation ->
@@ -47159,7 +47260,7 @@ index ce9709e..1e79f84 100644
                      translation.status = Translation.State.NOT_TRANSLATED
                  }
              }
-@@ -475,26 +784,38 @@ class ChapterTranslator(
+@@ -475,26 +794,38 @@ class ChapterTranslator(
          }
      }
  
@@ -47203,7 +47304,7 @@ index ce9709e..1e79f84 100644
          }
          if (!isPaused) releaseOcrEngineAsync()
          notifier.dismissProgress()
-@@ -502,15 +823,21 @@ class ChapterTranslator(
+@@ -502,15 +833,21 @@ class ChapterTranslator(
  
      private fun releaseOcrEngineAsync() {
          scope.launch {
@@ -47417,6 +47518,389 @@ index 0000000..99de352
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt b/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt
+new file mode 100644
+index 0000000..0c44372
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt
+@@ -0,0 +1,377 @@
++package eu.kanade.translation
++
++import android.content.Context
++import android.net.ConnectivityManager
++import android.net.NetworkCapabilities
++import android.net.Uri
++import android.os.SystemClock
++import androidx.work.Constraints
++import androidx.work.CoroutineWorker
++import androidx.work.ExistingPeriodicWorkPolicy
++import androidx.work.ExistingWorkPolicy
++import androidx.work.OneTimeWorkRequestBuilder
++import androidx.work.PeriodicWorkRequestBuilder
++import androidx.work.WorkManager
++import androidx.work.WorkerParameters
++import eu.kanade.domain.base.BasePreferences
++import eu.kanade.domain.source.interactor.GetIncognitoState
++import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
++import eu.kanade.tachiyomi.data.download.DownloadManager
++import eu.kanade.tachiyomi.data.download.DownloadProvider
++import eu.kanade.tachiyomi.source.online.HttpSource
++import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
++import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
++import eu.kanade.translation.memory.StandbyGlossaryChapter
++import eu.kanade.translation.memory.StandbyGlossaryEvidence
++import eu.kanade.translation.memory.StandbyGlossaryLearning
++import eu.kanade.translation.memory.TranslationMemory
++import eu.kanade.translation.recognizer.OcrImage
++import eu.kanade.translation.translator.ComicTranslationContext
++import java.io.File
++import java.util.Locale
++import java.util.concurrent.TimeUnit
++import java.util.concurrent.TimeoutException
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
++import kotlinx.serialization.json.Json
++import tachiyomi.core.common.preference.PreferenceStore
++import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
++import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.chapter.model.ChapterOrigin
++import tachiyomi.domain.manga.interactor.GetManga
++import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.source.service.SourceManager
++import tachiyomi.source.local.LocalSource
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
++
++class GlossaryStandbyJob(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
++    private val manager: TranslationManager = Injekt.get()
++    private val base: BasePreferences = Injekt.get()
++    private val sourceManager: SourceManager = Injekt.get()
++    private val downloads: DownloadManager = Injekt.get()
++    private val incognito: GetIncognitoState = Injekt.get()
++    private val getManga: GetManga = Injekt.get()
++
++    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
++        val started = SystemClock.elapsedRealtime()
++        var outcome = "finished"
++        try {
++            outcome = withTimeoutOrNull(6 * 60_000L) {
++                session.withLock {
++                    if (!base.glossaryStandby.get()) return@withLock "disabled"
++                    if (selectedWorks().get().isEmpty()) return@withLock "no_selected_works"
++                    if (base.incognitoMode.get()) return@withLock "incognito"
++                    if (manager.isRunning) return@withLock "foreground_translation"
++                    if (withTimeoutOrNull(20_000L) { sourceManager.isInitialized.first { it } } != true) {
++                        return@withLock "sources_not_ready"
++                    }
++                    try {
++                        analyzeWorks()
++                        "finished"
++                    } finally {
++                        withContext(NonCancellable) { manager.releaseGlossaryOcr() }
++                    }
++                }
++            } ?: "time_budget"
++        } catch (error: CancellationException) {
++            outcome = "interrupted"
++            throw error
++        } catch (error: Exception) {
++            outcome = "failed"
++            AdvancedDiagnostics.record("glossary_standby_run_error") {
++                listOf("error" to error.javaClass.simpleName)
++            }
++            return@withContext Result.failure()
++        } finally {
++            AdvancedDiagnostics.record("glossary_standby_run") {
++                listOf("outcome" to outcome, "elapsed_ms" to SystemClock.elapsedRealtime() - started)
++            }
++        }
++        Result.success()
++    }
++
++    private suspend fun analyzeWorks() {
++        val preference = Injekt.get<PreferenceStore>().getLong("polaris_glossary_standby_last_work", 0L)
++        val lastWork = preference.get()
++        val ids = selectedWorks().get().mapNotNull(String::toLongOrNull).sorted()
++        for (mangaId in ids.filter { it > lastWork } + ids.filter { it <= lastWork }) {
++            if (!enabled(mangaId)) continue
++            preference.set(mangaId)
++            val work = getManga.await(mangaId) ?: continue
++            if (incognito.await(work.source)) continue
++            var evidence = snapshot(mangaId)
++            val chapters = Injekt.get<GetChaptersByMangaId>().await(mangaId)
++            val owners = mutableMapOf(mangaId to work)
++            var attempted = 0
++            var waitingForNetwork = 0
++            var waitingToRetry = 0
++            var otherLanguages = 0
++            for (chapter in chapters.sortedWith(compareBy<Chapter> { it.chapterNumber }.thenBy { it.sourceOrder })) {
++                if (attempted >= 2 || !enabled(mangaId)) break
++                if (chapter.id in evidence.completed) continue
++                val previous = evidence.pending[chapter.id] ?: StandbyGlossaryChapter()
++                if (previous.retryAfter > System.currentTimeMillis()) {
++                    waitingToRetry++
++                    continue
++                }
++                val ownerId = chapter.mangaId.takeIf { it > 0 } ?: mangaId
++                val owner = owners[ownerId] ?: getManga.await(ownerId)?.also { owners[ownerId] = it } ?: continue
++                val origin = ChapterOrigin.from(chapter.memo)
++                val sourceId = origin?.sourceId ?: owner.source
++                if (incognito.await(sourceId) || incognito.await(owner.source)) continue
++                val source = sourceManager.get(sourceId)
++                val language = origin?.language?.takeIf { it.isNotBlank() } ?: (source as? HttpSource)?.lang
++                if (language?.substringBefore('-')?.substringBefore('_')?.equals("en", true) != true) {
++                    otherLanguages++
++                    continue
++                }
++
++                val stored = manager.storedGlossaryChapter(owner, chapter)
++                val localOnly = !canReadOnline()
++                if (stored.isEmpty() && localOnly && source !is LocalSource && !downloads.isChapterDownloaded(chapter, owner)) {
++                    waitingForNetwork++
++                    continue
++                }
++                attempted++
++                val started = SystemClock.elapsedRealtime()
++                val names = if (stored.isNotEmpty()) {
++                    stored.values.asSequence().flatMap { it.blocks.asSequence() }
++                        .filter { it.translation.isNotBlank() }
++                        .flatMap { StandbyGlossaryEvidence.namesInDialogue(it.text) }
++                        .take(128).toSet()
++                } else {
++                    analyzePages(work.id, owner, chapter, sourceId, previous) { checkpoint ->
++                        evidence = evidence.copy(pending = evidence.pending + (chapter.id to checkpoint))
++                        save(mangaId, evidence)
++                    }
++                }
++                if (!enabled(mangaId) || incognito.await(sourceId) || incognito.await(owner.source)) break
++                if (names == null) continue
++                val logicalChapter = if (chapter.isRecognizedNumber && chapter.chapterNumber.isFinite()) {
++                    chapter.chapterNumber.toString()
++                } else {
++                    chapter.name.trim().lowercase(Locale.ROOT)
++                }
++                evidence = evidence.finish(chapter.id, logicalChapter, names)
++                val ready = evidence.readyNames()
++                val saved = TranslationMemory.rememberStandbyNames(ComicTranslationContext(work.title, ""), ready.map { it.display })
++                val method = if (stored.isNotEmpty()) "saved_translation" else "ocr"
++                val added = ready.filter { it.display in saved }.map { candidate ->
++                    StandbyGlossaryLearning(
++                        candidate.display, candidate.chapters, chapter.id, sourceId, method, System.currentTimeMillis(),
++                    )
++                }
++                evidence = evidence.copy(learned = evidence.learned + added).markOffered(ready)
++                save(mangaId, evidence)
++                AdvancedDiagnostics.record("glossary_standby_chapter") {
++                    listOf(
++                        "manga_id" to mangaId, "chapter_id" to chapter.id, "source_id" to sourceId,
++                        "method" to method, "used_saved_translation" to stored.isNotEmpty(),
++                        "candidate_names" to names.size, "promoted_names" to added.size,
++                        "already_in_glossary" to ready.size - added.size,
++                        "elapsed_ms" to SystemClock.elapsedRealtime() - started,
++                    )
++                }
++                for (entry in added) {
++                    AdvancedDiagnostics.record("glossary_standby_learned") {
++                        listOf(
++                            "manga_id" to mangaId, "chapter_id" to chapter.id, "source_id" to sourceId,
++                            "name" to entry.name, "evidence_chapters" to entry.evidenceChapters, "method" to method,
++                        )
++                    }
++                }
++            }
++            AdvancedDiagnostics.record("glossary_standby_work") {
++                listOf(
++                    "manga_id" to mangaId, "known_chapters" to chapters.size,
++                    "completed_chapters" to evidence.completed.size, "attempted_this_run" to attempted,
++                    "waiting_for_network_seen" to waitingForNetwork, "waiting_to_retry_seen" to waitingToRetry,
++                    "ineligible_language_seen" to otherLanguages,
++                    "offline_mode" to base.downloadedOnly.get(),
++                )
++            }
++        }
++    }
++
++    private suspend fun analyzePages(
++        workId: Long,
++        owner: Manga,
++        chapter: Chapter,
++        sourceId: Long,
++        prior: StandbyGlossaryChapter,
++        checkpoint: (StandbyGlossaryChapter) -> Unit,
++    ): Set<String>? {
++        val readerChapter = ReaderChapter(chapter)
++        val chapterLoader = ChapterLoader(applicationContext, downloads, Injekt.get<DownloadProvider>(), owner, sourceManager) {
++            !canReadOnline()
++        }
++        var progress = prior.copy(sourceId = sourceId)
++        val started = SystemClock.elapsedRealtime()
++        var stage = "open_chapter"
++        var outcome = "time_budget"
++        var errorType: String? = null
++        try {
++            return withTimeoutOrNull(3 * 60_000L) {
++                val loader = chapterLoader.getPageLoader(readerChapter)
++                try {
++                    stage = "list_pages"
++                    val pages = loader.getPages()
++                    check(pages.isNotEmpty())
++                    if (progress.pageCount != pages.size) {
++                        progress = StandbyGlossaryChapter(pageCount = pages.size, sourceId = sourceId)
++                    }
++                    var scanned = 0
++                    for (page in pages.drop(progress.nextPage)) {
++                        ensureActive()
++                        if (!enabled(workId) || incognito.await(sourceId) || incognito.await(owner.source)) {
++                            outcome = "paused"
++                            return@withTimeoutOrNull null
++                        }
++                        if (!loader.isLocal && !canReadOnline()) {
++                            outcome = "waiting_for_network"
++                            return@withTimeoutOrNull null
++                        }
++                        if (scanned >= 24) {
++                            outcome = "page_budget"
++                            return@withTimeoutOrNull null
++                        }
++                        val found = withTimeoutOrNull(55_000L) {
++                            stage = "load_page"
++                            if (!loader.isLocal) loader.verifyPage(page)
++                            val stream = checkNotNull(page.stream)
++                            val tmp = File.createTempFile("standby-glossary-", ".img", applicationContext.cacheDir)
++                            try {
++                                stream().use { input ->
++                                    tmp.outputStream().use { output ->
++                                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
++                                        var total = 0
++                                        while (true) {
++                                            ensureActive()
++                                            val read = input.read(buffer)
++                                            if (read < 0) break
++                                            total += read
++                                            check(total <= 24 * 1024 * 1024)
++                                            output.write(buffer, 0, read)
++                                        }
++                                    }
++                                }
++                                stage = "ocr"
++                                manager.recognizeGlossaryPage(OcrImage(Uri.fromFile(tmp)) { tmp.inputStream() })
++                                    .blocks.asSequence()
++                                    .filter { it.confidence?.let { value -> value >= 0.75f } != false }
++                                    .flatMap { StandbyGlossaryEvidence.namesInDialogue(it.text) }
++                                    .take(128).toSet()
++                            } finally {
++                                tmp.delete()
++                            }
++                        } ?: throw TimeoutException("Glossary page timed out")
++                        progress = progress.copy(
++                            nextPage = progress.nextPage + 1,
++                            names = (progress.names + found).take(128).toSet(),
++                            retryAfter = 0,
++                            failureStage = null,
++                        )
++                        checkpoint(progress)
++                        scanned++
++                    }
++                    outcome = "finished"
++                    progress.names
++                } finally {
++                    loader.recycle()
++                }
++            }
++        } catch (error: CancellationException) {
++            outcome = "interrupted"
++            throw error
++        } catch (error: Exception) {
++            outcome = "retry_scheduled"
++            errorType = error.javaClass.simpleName
++            progress = progress.copy(
++                retryAfter = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(6),
++                failureStage = stage,
++            )
++            checkpoint(progress)
++            return null
++        } finally {
++            if (AdvancedDiagnostics.isCollecting && !incognito.await(sourceId) && !incognito.await(owner.source)) {
++                AdvancedDiagnostics.record("glossary_standby_ocr") {
++                    listOf(
++                        "manga_id" to workId, "chapter_id" to chapter.id, "source_id" to sourceId,
++                        "stage" to stage, "outcome" to outcome, "error_type" to errorType,
++                        "starting_page_offset" to prior.nextPage, "next_page_offset" to progress.nextPage,
++                        "total_pages" to progress.pageCount, "retry_after_ms" to progress.retryAfter.takeIf { it > 0 },
++                        "elapsed_ms" to SystemClock.elapsedRealtime() - started,
++                    )
++                }
++            }
++        }
++    }
++
++    private fun enabled(mangaId: Long): Boolean = base.glossaryStandby.get() &&
++        !base.incognitoMode.get() && mangaId.toString() in selectedWorks().get() && !manager.isRunning
++
++    private fun canReadOnline(): Boolean {
++        if (base.downloadedOnly.get()) return false
++        val connectivity = applicationContext.getSystemService(ConnectivityManager::class.java) ?: return false
++        val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
++        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
++            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
++    }
++
++    companion object {
++        private const val PERIODIC = "polaris-glossary-standby"
++        private const val IMMEDIATE = "polaris-glossary-standby-now"
++        private const val PROGRESS_PREFIX = "polaris_glossary_standby_state_"
++        private val session = Mutex()
++        private val constraints = Constraints.Builder()
++            .setRequiresCharging(true)
++            .setRequiresStorageNotLow(true)
++            .build()
++
++        internal fun selectedWorks() = Injekt.get<PreferenceStore>().getStringSet("polaris_glossary_standby_works")
++
++        internal fun progress(mangaId: Long) = Injekt.get<PreferenceStore>().getString("$PROGRESS_PREFIX$mangaId")
++
++        internal fun knownWorkIds(): Set<Long> = Injekt.get<PreferenceStore>().getAll().keys
++            .filter { it.startsWith(PROGRESS_PREFIX) }
++            .mapNotNullTo(mutableSetOf()) { it.removePrefix(PROGRESS_PREFIX).toLongOrNull() }
++
++        internal fun snapshot(mangaId: Long): StandbyGlossaryEvidence = decode(progress(mangaId).get())
++
++        internal fun decode(encoded: String): StandbyGlossaryEvidence =
++            runCatching { Json.decodeFromString<StandbyGlossaryEvidence>(encoded) }.getOrDefault(StandbyGlossaryEvidence())
++
++        private fun save(mangaId: Long, evidence: StandbyGlossaryEvidence) {
++            progress(mangaId).set(Json.encodeToString(evidence))
++        }
++
++        internal fun schedule(context: Context, enabled: Boolean) {
++            val manager = WorkManager.getInstance(context)
++            if (enabled) {
++                manager.enqueueUniquePeriodicWork(
++                    PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
++                    PeriodicWorkRequestBuilder<GlossaryStandbyJob>(15, TimeUnit.MINUTES)
++                        .setConstraints(constraints).build(),
++                )
++            } else {
++                manager.cancelUniqueWork(PERIODIC)
++                manager.cancelUniqueWork(IMMEDIATE)
++            }
++        }
++
++        internal fun runSoon(context: Context) {
++            WorkManager.getInstance(context).enqueueUniqueWork(
++                IMMEDIATE, ExistingWorkPolicy.KEEP,
++                OneTimeWorkRequestBuilder<GlossaryStandbyJob>().setConstraints(constraints).build(),
++            )
++        }
++    }
++}
 diff --git a/app/src/main/java/eu/kanade/translation/MlKitProcessing.kt b/app/src/main/java/eu/kanade/translation/MlKitProcessing.kt
 new file mode 100644
 index 0000000..4325175
@@ -47532,7 +48016,7 @@ index 0000000..0be4de6
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/TranslationManager.kt b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
-index ec83930..3e75c61 100644
+index ec83930..1d87725 100644
 --- a/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 +++ b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 @@ -3,7 +3,9 @@ package eu.kanade.translation
@@ -47545,10 +48029,11 @@ index ec83930..3e75c61 100644
  import eu.kanade.translation.memory.TranslationCache
  import eu.kanade.translation.memory.TranslationMemory
  import eu.kanade.translation.model.AddedManualTranslation
-@@ -16,12 +18,17 @@ import eu.kanade.translation.model.TranslationPageEditor
+@@ -16,12 +18,18 @@ import eu.kanade.translation.model.TranslationPageEditor
  import eu.kanade.translation.model.defaultCleanupRegion
  import eu.kanade.translation.model.defaultLayoutRegion
  import eu.kanade.translation.recognizer.TextRecognizerLanguage
++import eu.kanade.translation.recognizer.OcrImage
 +import eu.kanade.translation.translator.reviewComicTerminology
  import eu.kanade.translation.translator.ComicTranslationContext
  import eu.kanade.translation.translator.TextTranslatorLanguage
@@ -47563,7 +48048,7 @@ index ec83930..3e75c61 100644
  import kotlinx.coroutines.flow.Flow
  import kotlinx.coroutines.flow.asFlow
  import kotlinx.coroutines.flow.drop
-@@ -37,15 +44,17 @@ import kotlinx.coroutines.withContext
+@@ -37,15 +45,17 @@ import kotlinx.coroutines.withContext
  import kotlinx.serialization.decodeFromString
  import kotlinx.serialization.encodeToString
  import kotlinx.serialization.json.Json
@@ -47583,7 +48068,7 @@ index ec83930..3e75c61 100644
  
  class TranslationManager(
      private val context: Context,
-@@ -53,10 +62,11 @@ class TranslationManager(
+@@ -53,10 +63,11 @@ class TranslationManager(
      private val sourceManager: SourceManager = Injekt.get(),
      private val translationPreferences: TranslationPreferences = Injekt.get(),
  ) {
@@ -47599,7 +48084,7 @@ index ec83930..3e75c61 100644
  
      fun completeRequestedDownload(manga: Manga, chapter: Chapter): Boolean =
          pendingDownloads.complete(chapter.id) {
-@@ -72,6 +82,19 @@ class TranslationManager(
+@@ -72,6 +83,19 @@ class TranslationManager(
      private val translator = ChapterTranslator(context, provider)
      private val editorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
      private val translationFileMutex = Mutex()
@@ -47619,7 +48104,7 @@ index ec83930..3e75c61 100644
  
      val isRunning: Boolean
          get() = translator.isRunning
-@@ -79,20 +102,24 @@ class TranslationManager(
+@@ -79,20 +103,24 @@ class TranslationManager(
      val queueState
          get() = translator.queueState
  
@@ -47645,7 +48130,23 @@ index ec83930..3e75c61 100644
          translator.clearQueue()
          TranslationJob.stop(context)
      }
-@@ -105,18 +132,47 @@ class TranslationManager(
+@@ -101,22 +129,63 @@ class TranslationManager(
+         translator.onWorkerFinished()
+     }
+ 
++    internal suspend fun recognizeGlossaryPage(image: OcrImage) = translator.recognizeGlossaryPage(image)
++
++    internal suspend fun releaseGlossaryOcr() = translator.releaseGlossaryOcr()
++
++    internal suspend fun storedGlossaryChapter(manga: Manga, chapter: Chapter): Map<String, PageTranslation> {
++        val source = sourceManager.getOrStub(manga.source)
++        val file = provider.findTranslationFile(chapter.name, chapter.scanlator, manga.title, source, chapter.url)
++            ?: return emptyMap()
++        if (file.length() !in 1..4L * 1024 * 1024) return emptyMap()
++        return translationFileMutex.withLock { getChapterTranslation(file) }
++    }
++
+     fun getQueuedTranslationOrNull(chapterId: Long): Translation? {
          return queueState.value.find { it.chapter.id == chapterId }
      }
  
@@ -47700,7 +48201,7 @@ index ec83930..3e75c61 100644
              from = translationPreferences.translateFromLanguage().get(),
              to = translationPreferences.translateToLanguage().get(),
          )
-@@ -127,9 +183,19 @@ class TranslationManager(
+@@ -127,9 +196,19 @@ class TranslationManager(
          chapters: Iterable<Chapter>,
          origin: TranslationRequestOrigin,
      ) {
@@ -47723,7 +48224,7 @@ index ec83930..3e75c61 100644
          startTranslation()
      }
  
-@@ -139,10 +205,13 @@ class TranslationManager(
+@@ -139,10 +218,13 @@ class TranslationManager(
          scanlator: String?,
          title: String,
          sourceId: Long,
@@ -47738,7 +48239,7 @@ index ec83930..3e75c61 100644
          return Translation.State.NOT_TRANSLATED
      }
  
-@@ -151,34 +220,72 @@ class TranslationManager(
+@@ -151,34 +233,72 @@ class TranslationManager(
          chapterScanlator: String?,
          mangaTitle: String,
          sourceId: Long,
@@ -47827,7 +48328,7 @@ index ec83930..3e75c61 100644
          try {
              return readStoredPages(file)
          } catch (e: Exception) {
-@@ -193,44 +300,49 @@ class TranslationManager(
+@@ -193,44 +313,49 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -47915,7 +48416,7 @@ index ec83930..3e75c61 100644
  
      private fun addManualTranslation(
          chapterName: String,
-@@ -238,6 +350,7 @@ class TranslationManager(
+@@ -238,6 +363,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -47923,7 +48424,7 @@ index ec83930..3e75c61 100644
          position: ManualTranslationPosition,
          sourceText: String,
          translation: String,
-@@ -248,43 +361,53 @@ class TranslationManager(
+@@ -248,43 +374,53 @@ class TranslationManager(
              val cleanTranslation = translation.trim()
              val result = runCatching {
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -48012,7 +48513,7 @@ index ec83930..3e75c61 100644
                  if (cleanSourceText.isNotEmpty()) {
                      rememberEditedTranslation(
                          mangaTitle = mangaTitle,
-@@ -308,37 +431,48 @@ class TranslationManager(
+@@ -308,37 +444,48 @@ class TranslationManager(
          pageHeight: Float,
      ): TranslationBlock {
          val explicitLines = sourceText.lines().count(String::isNotBlank).coerceAtLeast(1)
@@ -48090,7 +48591,7 @@ index ec83930..3e75c61 100644
          // Do not reopen/decode the page here. Archive readers may still own the
          // stream while the chapter is visible, and a second decode during save
          // can terminate the reader before the JSON is written. Manual blocks use
-@@ -355,6 +489,7 @@ class TranslationManager(
+@@ -355,6 +502,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48098,7 +48599,7 @@ index ec83930..3e75c61 100644
          blockIndex: Int,
          translation: String,
          onResult: (Result<String>) -> Unit,
-@@ -363,19 +498,21 @@ class TranslationManager(
+@@ -363,19 +511,21 @@ class TranslationManager(
              val result = runCatching {
                  val cleanTranslation = translation.trim()
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -48132,7 +48633,7 @@ index ec83930..3e75c61 100644
                  rememberEditedTranslation(
                      mangaTitle = mangaTitle,
                      chapterName = chapterName,
-@@ -394,23 +531,29 @@ class TranslationManager(
+@@ -394,23 +544,29 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48174,7 +48675,7 @@ index ec83930..3e75c61 100644
                  val comicContext = ComicTranslationContext(mangaTitle, chapterName)
                  // Retranslate means the user wants a fresh engine result. Remove
                  // only the learned complete-line correction; explicit glossary
-@@ -420,8 +563,9 @@ class TranslationManager(
+@@ -420,8 +576,9 @@ class TranslationManager(
  
                  val singlePage = PageTranslation(blocks = mutableListOf(sourceBlock))
                  val pages = mutableMapOf(pageKey to singlePage)
@@ -48186,7 +48687,7 @@ index ec83930..3e75c61 100644
                  try {
                      textTranslator.translate(pages, comicContext)
                  } finally {
-@@ -429,7 +573,9 @@ class TranslationManager(
+@@ -429,7 +586,9 @@ class TranslationManager(
                  }
  
                  val translatedText = singlePage.blocks.firstOrNull()?.translation?.trim().orEmpty()
@@ -48197,7 +48698,7 @@ index ec83930..3e75c61 100644
                  translationFileMutex.withLock {
                      updateStoredBlock(
                          chapterName = chapterName,
-@@ -437,6 +583,7 @@ class TranslationManager(
+@@ -437,6 +596,7 @@ class TranslationManager(
                          mangaTitle = mangaTitle,
                          source = source,
                          pageKey = pageKey,
@@ -48205,7 +48706,7 @@ index ec83930..3e75c61 100644
                          blockIndex = blockIndex,
                      ) { block ->
                          block.translation = translatedText
-@@ -454,7 +601,8 @@ class TranslationManager(
+@@ -454,7 +614,8 @@ class TranslationManager(
          sourceText: String,
          translation: String,
      ) {
@@ -48215,7 +48716,7 @@ index ec83930..3e75c61 100644
          val toLang = TextTranslatorLanguage.fromPref(translationPreferences.translateToLanguage())
          val comicContext = ComicTranslationContext(mangaTitle, chapterName)
          TranslationMemory.rememberCorrection(
-@@ -477,10 +625,12 @@ class TranslationManager(
+@@ -477,10 +638,12 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48230,7 +48731,7 @@ index ec83930..3e75c61 100644
          val pages = readStoredPages(file)
          val page = pages[pageKey] ?: error("A página traduzida não foi encontrada.")
          return page.blocks.getOrNull(blockIndex) ?: error("O balão traduzido não foi encontrado.")
-@@ -492,48 +642,49 @@ class TranslationManager(
+@@ -492,48 +655,49 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48302,7 +48803,7 @@ index ec83930..3e75c61 100644
          output.use {
              it.write(payload)
              it.flush()
-@@ -560,8 +711,10 @@ class TranslationManager(
+@@ -560,8 +724,10 @@ class TranslationManager(
  
              when (character) {
                  '"' -> inString = true
@@ -48315,7 +48816,7 @@ index ec83930..3e75c61 100644
                      depth--
                      if (depth == 0) return raw.substring(start, index + 1)
                      if (depth < 0) return null
-@@ -572,23 +725,94 @@ class TranslationManager(
+@@ -572,23 +738,94 @@ class TranslationManager(
      }
  
      fun deleteTranslation(chapter: Chapter, manga: Manga, source: Source) {
@@ -48420,7 +48921,7 @@ index ec83930..3e75c61 100644
          }
      }
  
-@@ -611,19 +835,22 @@ class TranslationManager(
+@@ -611,19 +848,22 @@ class TranslationManager(
          }
      }
  
@@ -49485,6 +49986,94 @@ index 3966e6d..79b0395 100644
 +        emitDiagnostic = { diagnostic -> android.util.Log.i("PolarisDBNet", diagnostic) },
      )
  }
+diff --git a/app/src/main/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnostics.kt b/app/src/main/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnostics.kt
+new file mode 100644
+index 0000000..51d050a
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnostics.kt
+@@ -0,0 +1,82 @@
++package eu.kanade.translation.diagnostics
++
++import eu.kanade.domain.base.BasePreferences
++import eu.kanade.domain.source.interactor.GetIncognitoState
++import eu.kanade.tachiyomi.data.diagnostics.diagnosticLine
++import eu.kanade.translation.GlossaryStandbyJob
++import eu.kanade.translation.memory.StandbyGlossaryEvidence
++import eu.kanade.translation.memory.TranslationGlossaryManager
++import eu.kanade.translation.memory.TranslationMemoryEntry
++import eu.kanade.translation.memory.TranslationMemoryEntryType
++import eu.kanade.translation.translator.ComicTranslationContext
++import java.util.Locale
++import tachiyomi.domain.manga.interactor.GetManga
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
++
++internal suspend fun glossaryStandbyInventory(preferences: BasePreferences): Sequence<ByteArray> {
++    val selected = GlossaryStandbyJob.selectedWorks().get().mapNotNull(String::toLongOrNull).toSet()
++    val tracked = selected + GlossaryStandbyJob.knownWorkIds().sorted()
++    val workLimit = 100
++    val getManga = Injekt.get<GetManga>()
++    val incognito = Injekt.get<GetIncognitoState>()
++    return buildList {
++        add(diagnosticLine("glossary_standby_inventory", listOf(
++            "enabled" to preferences.glossaryStandby.get(), "selected_work_count" to selected.size,
++            "tracked_work_count" to tracked.size, "work_limit" to workLimit,
++            "offline_mode" to preferences.downloadedOnly.get(),
++        )))
++        for (id in tracked.take(workLimit)) {
++            val work = getManga.await(id) ?: continue
++            if (incognito.await(work.source)) continue
++            val evidence = GlossaryStandbyJob.snapshot(id)
++            val entries = if (evidence.learned.isNotEmpty()) {
++                TranslationGlossaryManager.list(ComicTranslationContext(work.title, ""))
++            } else {
++                emptyList()
++            }
++            addAll(
++                glossaryStandbyWorkRecords(
++                    id, work.title, id in selected, evidence, entries, { !incognito.await(it) },
++                ),
++            )
++        }
++    }.asSequence()
++}
++
++internal fun glossaryStandbyWorkRecords(
++    mangaId: Long,
++    title: String,
++    selected: Boolean,
++    evidence: StandbyGlossaryEvidence,
++    entries: List<TranslationMemoryEntry>,
++    sourceVisible: (Long) -> Boolean,
++): List<ByteArray> = buildList {
++    val activeNames = entries.asSequence().filter {
++        it.type == TranslationMemoryEntryType.NAME && it.isProtected && it.source.equals(it.target, ignoreCase = true)
++    }.mapTo(hashSetOf()) { it.source.lowercase(Locale.ROOT) }
++    val visibleLearned = evidence.learned.filter { sourceVisible(it.sourceId) }
++    val activeLearned = visibleLearned.filter { it.name.lowercase(Locale.ROOT) in activeNames }
++    val pending = evidence.pending.entries.filter { it.value.sourceId?.let(sourceVisible) == true }
++    val linkedFields = listOf("manga_id" to mangaId, "title" to title)
++    add(diagnosticLine("glossary_standby_work_snapshot", linkedFields + listOf(
++        "selected" to selected, "completed_chapters" to evidence.completed.size,
++        "tracked_candidates" to evidence.occurrences.size,
++        "pending_checkpoints" to pending.size,
++        "learned_names" to visibleLearned.size, "active_learned_names" to activeLearned.size,
++    )))
++    for (entry in activeLearned) {
++        add(diagnosticLine("glossary_standby_learning_snapshot", linkedFields + listOf(
++            "name" to entry.name, "evidence_chapters" to entry.evidenceChapters,
++            "chapter_id" to entry.chapterId, "source_id" to entry.sourceId,
++            "method" to entry.method, "learned_at_ms" to entry.learnedAt,
++        )))
++    }
++    for ((chapterId, checkpoint) in pending.sortedByDescending { it.value.retryAfter }.take(8)) {
++        add(diagnosticLine("glossary_standby_checkpoint", linkedFields + listOf(
++            "chapter_id" to chapterId, "source_id" to checkpoint.sourceId,
++            "next_page_offset" to checkpoint.nextPage, "total_pages" to checkpoint.pageCount,
++            "failure_stage" to checkpoint.failureStage, "retry_after_ms" to checkpoint.retryAfter.takeIf { it > 0 },
++        )))
++    }
++}
 diff --git a/app/src/main/java/eu/kanade/translation/diagnostics/ReaderCaptureSession.kt b/app/src/main/java/eu/kanade/translation/diagnostics/ReaderCaptureSession.kt
 new file mode 100644
 index 0000000..848d732
@@ -49736,6 +50325,96 @@ index 0000000..343da88
 +        )
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/translation/memory/StandbyGlossaryEvidence.kt b/app/src/main/java/eu/kanade/translation/memory/StandbyGlossaryEvidence.kt
+new file mode 100644
+index 0000000..c606b16
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/translation/memory/StandbyGlossaryEvidence.kt
+@@ -0,0 +1,84 @@
++package eu.kanade.translation.memory
++
++import java.util.Locale
++import kotlinx.serialization.Serializable
++
++@Serializable
++internal data class StandbyGlossaryEvidence(
++    val completed: Set<Long> = emptySet(),
++    val countedChapters: Set<String> = emptySet(),
++    val pending: Map<Long, StandbyGlossaryChapter> = emptyMap(),
++    val occurrences: Map<String, StandbyGlossaryName> = emptyMap(),
++    val offered: Set<String> = emptySet(),
++    val learned: List<StandbyGlossaryLearning> = emptyList(),
++) {
++    fun finish(chapterId: Long, logicalChapter: String, names: Set<String>): StandbyGlossaryEvidence {
++        if (chapterId in completed) return this
++        val finished = copy(completed = completed + chapterId, pending = pending - chapterId)
++        if (names.isEmpty() || logicalChapter in countedChapters) return finished
++        val updated = occurrences.toMutableMap()
++        for (name in names.distinctBy(::key)) {
++            val key = key(name)
++            if (key in offered) continue
++            val previous = updated[key]
++            updated[key] = StandbyGlossaryName(previous?.display ?: name, (previous?.chapters ?: 0) + 1)
++        }
++        val retained = updated.entries.sortedByDescending { it.value.chapters }.take(512)
++        return finished.copy(
++            countedChapters = countedChapters + logicalChapter,
++            occurrences = retained.associate { it.key to it.value },
++        )
++    }
++
++    fun readyNames(): List<StandbyGlossaryName> =
++        occurrences.values.filter { it.chapters >= 3 }.take((24 - offered.size).coerceAtLeast(0))
++
++    fun markOffered(names: List<StandbyGlossaryName>): StandbyGlossaryEvidence {
++        val keys = names.map { key(it.display) }
++        return copy(occurrences = occurrences - keys.toSet(), offered = offered + keys)
++    }
++
++    companion object {
++        private fun key(name: String) = name.lowercase(Locale.ROOT)
++
++        private val name = Regex("""(?<=\p{Ll} )[A-Z][a-z]{2,}(?:[-'][A-Z]?[a-z]+)? [A-Z][a-z]{2,}(?:[-'][A-Z]?[a-z]+)?(?![\p{L}\p{N}])""")
++        private val excludedLine = Regex("""(?i)https?://|www[.]|discord|scanlation|asurascans|all rights reserved|typesetting|(?:story|art|translation)\s*[_:]""")
++        private val excludedWords = setOf(
++            "chapter", "episode", "next", "previous", "part", "season", "first", "second", "third",
++            "comic", "credits", "studio", "manga", "scan", "scans", "translation", "copyright",
++            "happy", "birthday", "new", "year", "thank", "good", "morning", "night", "skill",
++            "level", "system", "attack", "guild", "king", "master", "lord", "lady", "legendary",
++        )
++        private val spaces = Regex("""\s+""")
++
++        fun namesInDialogue(text: String): Sequence<String> {
++            if (excludedLine.containsMatchIn(text)) return emptySequence()
++            return name.findAll(text.replace(spaces, " ")).map { it.value }.filter { candidate ->
++                key(candidate).split(' ').none(excludedWords::contains)
++            }
++        }
++    }
++}
++
++@Serializable
++internal data class StandbyGlossaryChapter(
++    val nextPage: Int = 0,
++    val pageCount: Int = 0,
++    val names: Set<String> = emptySet(),
++    val retryAfter: Long = 0,
++    val failureStage: String? = null,
++    val sourceId: Long? = null,
++)
++
++@Serializable
++internal data class StandbyGlossaryName(val display: String, val chapters: Int)
++
++@Serializable
++internal data class StandbyGlossaryLearning(
++    val name: String,
++    val evidenceChapters: Int,
++    val chapterId: Long,
++    val sourceId: Long,
++    val method: String,
++    val learnedAt: Long,
++)
 diff --git a/app/src/main/java/eu/kanade/translation/memory/TranslationCache.kt b/app/src/main/java/eu/kanade/translation/memory/TranslationCache.kt
 index 3152b26..21abfad 100644
 --- a/app/src/main/java/eu/kanade/translation/memory/TranslationCache.kt
@@ -49841,6 +50520,35 @@ index 285c7e6..16d8c1d 100644
      private fun protectedToken(index: Int): String =
          "YOMOTSUTERM${index.toString().padStart(4, '0')}ZXQ"
  
+diff --git a/app/src/main/java/eu/kanade/translation/memory/TranslationMemory.kt b/app/src/main/java/eu/kanade/translation/memory/TranslationMemory.kt
+index 2d656e1..ec32486 100644
+--- a/app/src/main/java/eu/kanade/translation/memory/TranslationMemory.kt
++++ b/app/src/main/java/eu/kanade/translation/memory/TranslationMemory.kt
+@@ -109,6 +109,24 @@ object TranslationMemory {
+         )
+     }
+ 
++    internal fun rememberStandbyNames(context: ComicTranslationContext, names: List<String>): Set<String> {
++        if (names.isEmpty()) return emptySet()
++        val saved = mutableSetOf<String>()
++        mutate(context, Injekt.get()) { memory ->
++            for (name in names) {
++                val entry = sanitizeEntry(TranslationMemoryEntry(name, name, TranslationMemoryEntryType.NAME, true))
++                if (entry.source.isEmpty() || memory.values.any {
++                        normalizeSourceKey(it.source) == normalizeSourceKey(entry.source)
++                    }
++                ) continue
++                memory[entryKey(entry)] = entry
++                saved += name
++            }
++            saved.isNotEmpty()
++        }
++        return saved
++    }
++
+     fun rememberCorrection(
+         context: ComicTranslationContext,
+         source: String,
 diff --git a/app/src/main/java/eu/kanade/translation/model/Translation.kt b/app/src/main/java/eu/kanade/translation/model/Translation.kt
 index 6830781..f522b0f 100644
 --- a/app/src/main/java/eu/kanade/translation/model/Translation.kt
@@ -89990,6 +90698,70 @@ index 0000000..b0969c8
 +        assertEquals(17, TranslationFileIdentity.suffix(a).length)
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnosticsTest.kt b/app/src/test/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnosticsTest.kt
+new file mode 100644
+index 0000000..d648909
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnosticsTest.kt
+@@ -0,0 +1,58 @@
++package eu.kanade.translation.diagnostics
++
++import eu.kanade.translation.memory.StandbyGlossaryChapter
++import eu.kanade.translation.memory.StandbyGlossaryEvidence
++import eu.kanade.translation.memory.StandbyGlossaryLearning
++import eu.kanade.translation.memory.TranslationMemoryEntry
++import eu.kanade.translation.memory.TranslationMemoryEntryType
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Test
++
++class GlossaryStandbyDiagnosticsTest {
++    @Test
++    fun `earlier standby state retains progress without attributing names to a source`() {
++        val old = Json.decodeFromString<StandbyGlossaryEvidence>(
++            """{"completed":[7],"offered":["arthur leywin"],"pending":{"8":{"nextPage":2,"pageCount":9}}}""",
++        )
++        assertEquals(setOf(7L), old.completed)
++        assertEquals(2, old.pending.getValue(8L).nextPage)
++        assertEquals(emptyList<StandbyGlossaryLearning>(), old.learned)
++    }
++
++    @Test
++    fun `snapshot reports active learning and retry stage while omitting private and removed names`() {
++        val evidence = StandbyGlossaryEvidence(
++            completed = setOf(7L, 8L, 9L),
++            pending = mapOf(
++                10L to StandbyGlossaryChapter(3, 9, setOf("Unconfirmed Name"), 123L, "ocr", 1L),
++                11L to StandbyGlossaryChapter(4, 9, sourceId = 2L),
++            ),
++            learned = listOf(
++                StandbyGlossaryLearning("Arthur Leywin", 3, 9L, 1L, "ocr", 123L),
++                StandbyGlossaryLearning("Hidden Name", 3, 9L, 2L, "ocr", 123L),
++                StandbyGlossaryLearning("Removed Name", 3, 9L, 1L, "ocr", 123L),
++            ),
++        )
++        val records = glossaryStandbyWorkRecords(
++            100L, "An English comic", false, evidence,
++            listOf("Arthur Leywin", "Hidden Name").map {
++                TranslationMemoryEntry(it, it, TranslationMemoryEntryType.NAME, true)
++            },
++        ) { it != 2L }.map { Json.parseToJsonElement(it.decodeToString()).jsonObject }
++        val summary = records.single { it.getValue("event").jsonPrimitive.content == "glossary_standby_work_snapshot" }
++        val learning = records.single { it.getValue("event").jsonPrimitive.content == "glossary_standby_learning_snapshot" }
++        val checkpoint = records.single { it.getValue("event").jsonPrimitive.content == "glossary_standby_checkpoint" }
++        assertEquals("2", summary.getValue("learned_names").jsonPrimitive.content)
++        assertEquals("Arthur Leywin", learning.getValue("name").jsonPrimitive.content)
++        assertEquals("3", learning.getValue("evidence_chapters").jsonPrimitive.content)
++        assertEquals("10", checkpoint.getValue("chapter_id").jsonPrimitive.content)
++        assertEquals("ocr", checkpoint.getValue("failure_stage").jsonPrimitive.content)
++        assertFalse(records.any { record ->
++            listOf("Unconfirmed Name", "Hidden Name", "Removed Name").any { it in record.toString() }
++        })
++    }
++}
 diff --git a/app/src/test/java/eu/kanade/translation/memory/GlossaryChapterEvidenceTest.kt b/app/src/test/java/eu/kanade/translation/memory/GlossaryChapterEvidenceTest.kt
 new file mode 100644
 index 0000000..5366dbb
@@ -90026,6 +90798,57 @@ index 0000000..5366dbb
 +
 +    private fun block(text: String, translation: String) =
 +        TranslationBlock(text, translation, 10f, 10f, 0f, 0f, 10f, 10f, 0f)
++}
+diff --git a/app/src/test/java/eu/kanade/translation/memory/StandbyGlossaryEvidenceTest.kt b/app/src/test/java/eu/kanade/translation/memory/StandbyGlossaryEvidenceTest.kt
+new file mode 100644
+index 0000000..d75384a
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/translation/memory/StandbyGlossaryEvidenceTest.kt
+@@ -0,0 +1,45 @@
++package eu.kanade.translation.memory
++
++import kotlinx.serialization.json.Json
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class StandbyGlossaryEvidenceTest {
++    @Test
++    fun `variants and repeated pages count only once for each chapter`() {
++        val names = setOf("Arthur Leywin", "ARTHUR LEYWIN")
++        val state = StandbyGlossaryEvidence()
++            .finish(1, "1", names)
++            .finish(1, "1", names)
++            .finish(2, "1", names)
++            .finish(3, "2", names)
++
++        assertEquals(setOf(1L, 2L, 3L), state.completed)
++        assertTrue(state.readyNames().isEmpty())
++        val eligible = state.finish(4, "3", names)
++        assertEquals(listOf(StandbyGlossaryName("Arthur Leywin", 3)), eligible.readyNames())
++        assertTrue(eligible.markOffered(eligible.readyNames()).finish(5, "4", names).readyNames().isEmpty())
++    }
++
++    @Test
++    fun `a saved cursor preserves the page and names when work is restarted`() {
++        val saved = StandbyGlossaryEvidence(
++            pending = mapOf(17L to StandbyGlossaryChapter(8, 20, setOf("Arthur Leywin"))),
++        )
++        val restored = Json.decodeFromString<StandbyGlossaryEvidence>(Json.encodeToString(saved))
++        assertEquals(saved, restored)
++        val chapter = restored.pending.getValue(17L)
++        assertEquals(8, chapter.nextPage)
++        assertTrue(restored.finish(17, "9", chapter.names).pending.isEmpty())
++    }
++
++    @Test
++    fun `OCR accepts names in dialogue and skips credits and generic phrases`() {
++        val dialogue = StandbyGlossaryEvidence.namesInDialogue("I saw Arthur Leywin at the gate")
++        assertEquals(listOf("Arthur Leywin"), dialogue.toList())
++        assertTrue(StandbyGlossaryEvidence.namesInDialogue("Visit the New Year event").none())
++        assertTrue(StandbyGlossaryEvidence.namesInDialogue("Translation: by Arthur Leywin").none())
++        assertTrue(StandbyGlossaryEvidence.namesInDialogue("Arthur Leywin").none())
++    }
 +}
 diff --git a/app/src/test/java/eu/kanade/translation/memory/TranslationGlossaryTest.kt b/app/src/test/java/eu/kanade/translation/memory/TranslationGlossaryTest.kt
 index bf211e6..5499cde 100644
@@ -98060,7 +98883,7 @@ index 9839272..0ac8bdd 100644
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index 7ed4795..db067bb 100644
+index 7ed4795..41bd3ea 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -98072,7 +98895,7 @@ index 7ed4795..db067bb 100644
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -73,12 +73,413 @@
+@@ -73,12 +73,421 @@
      <string name="repository_add_error">Could not add this repository. Check your connection and try again.</string>
      <string name="repository_refresh_error">Repository added, but extension listings could not be refreshed. Refresh the Extensions screen.</string>
      <string name="chapter_group_version">Group/version: %1$s</string>
@@ -98437,7 +99260,7 @@ index 7ed4795..db067bb 100644
 +    <string name="polaris_sync_restore_sources_result">Repositories added: %1$d. Repositories pending: %2$d. Extensions or sources still pending: %3$d.</string>
 +    <string name="polaris_crash_description">Save the report to Drive or another location, or reopen Polaris.</string>
 +    <string name="polaris_diagnostics_collect">Advanced diagnostics</string>
-+    <string name="polaris_diagnostics_warning">May slow down Polaris. Records app screens, task states, errors and performance signals in this device’s cache. Paused in incognito mode. The export can include short text samples from translated pages provided by online sources.</string>
++    <string name="polaris_diagnostics_warning">May slow down Polaris. Records app screens, task states, errors and performance signals in this device’s cache. Paused in incognito mode. The export can include short text samples from translated pages provided by online sources and names learned for the glossary.</string>
 +    <string name="polaris_diagnostics_export">Export diagnostics</string>
 +    <string name="polaris_diagnostics_export_summary">Save the recorded events, library titles, repositories and device state in a single file.</string>
 +    <string name="polaris_diagnostics_saved">Polaris diagnostics saved</string>
@@ -98487,9 +99310,17 @@ index 7ed4795..db067bb 100644
 +    <string name="polaris_update_chapters_pending">Chapters awaiting a readable source</string>
 +    <string name="polaris_update_chapter_gaps">Chapter numbers missing in known ranges (%1$d)</string>
 +    <string name="polaris_update_search_pending">Source search will resume in the background</string>
++    <string name="polaris_glossary_standby">Background glossary learning</string>
++    <string name="polaris_glossary_standby_summary">Choose which titles to analyze from their glossaries. Polaris studies English chapters while charging, with online pages limited to unmetered connections.</string>
++    <string name="polaris_glossary_standby_start">Analyze while charging</string>
++    <string name="polaris_glossary_standby_stop">Pause analysis for this title</string>
++    <string name="polaris_glossary_standby_permission">Allow background glossary learning in Settings → Advanced to use this option.</string>
++    <string name="polaris_glossary_standby_queued">Scheduled while charging. Polaris saves progress as it reads each page.</string>
++    <string name="polaris_glossary_standby_work_summary">Polaris learns recurring names from English chapters in this title.</string>
++    <string name="polaris_glossary_standby_progress">Chapters analyzed: %1$d</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index d1748bc..8d93597 100644
+index d1748bc..d86dbb8 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -98501,7 +99332,7 @@ index d1748bc..8d93597 100644
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -73,12 +73,413 @@
+@@ -73,12 +73,421 @@
      <string name="repository_add_error">Não foi possível adicionar o repositório. Confira a conexão e tente novamente.</string>
      <string name="repository_refresh_error">Repositório adicionado, mas não foi possível atualizar as extensões. Atualize a tela Extensões.</string>
      <string name="chapter_group_version">Grupo/versão: %1$s</string>
@@ -98866,7 +99697,7 @@ index d1748bc..8d93597 100644
 +    <string name="polaris_sync_restore_sources_result">Repositórios adicionados: %1$d. Repositórios pendentes: %2$d. Extensões ou fontes ainda pendentes: %3$d.</string>
 +    <string name="polaris_crash_description">Salve o relatório no Drive ou em outro local, ou reabra o Polaris.</string>
 +    <string name="polaris_diagnostics_collect">Coleta avançada de diagnóstico</string>
-+    <string name="polaris_diagnostics_warning">Pode deixar o Polaris mais lento. Registra telas, tarefas, falhas e indicadores de desempenho no cache deste aparelho. Pausa no modo anônimo. A exportação pode incluir trechos curtos de páginas traduzidas de fontes online.</string>
++    <string name="polaris_diagnostics_warning">Pode deixar o Polaris mais lento. Registra telas, tarefas, falhas e indicadores de desempenho no cache deste aparelho. Pausa no modo anônimo. A exportação pode incluir trechos curtos de páginas traduzidas de fontes online e nomes aprendidos pelo glossário.</string>
 +    <string name="polaris_diagnostics_export">Exportar diagnóstico</string>
 +    <string name="polaris_diagnostics_export_summary">Salve a coleta, os títulos da biblioteca, os repositórios e o estado do aparelho em um único arquivo.</string>
 +    <string name="polaris_diagnostics_saved">Diagnóstico do Polaris salvo</string>
@@ -98916,6 +99747,14 @@ index d1748bc..8d93597 100644
 +    <string name="polaris_update_chapters_pending">Capítulos aguardando uma fonte legível</string>
 +    <string name="polaris_update_chapter_gaps">Números de capítulo ausentes nos intervalos conhecidos (%1$d)</string>
 +    <string name="polaris_update_search_pending">Busca de fontes pendente</string>
++    <string name="polaris_glossary_standby">Aprender glossário em segundo plano</string>
++    <string name="polaris_glossary_standby_summary">Escolha as obras no glossário de cada uma. O Polaris analisa capítulos em inglês enquanto carrega e só busca páginas on-line em conexões sem limite de dados.</string>
++    <string name="polaris_glossary_standby_start">Analisar enquanto carrega</string>
++    <string name="polaris_glossary_standby_stop">Pausar análise desta obra</string>
++    <string name="polaris_glossary_standby_permission">Ative o aprendizado do glossário em Configurações → Avançado para usar esta opção.</string>
++    <string name="polaris_glossary_standby_queued">Agendado para quando o celular estiver carregando. O progresso é salvo a cada página.</string>
++    <string name="polaris_glossary_standby_work_summary">O Polaris aprende nomes recorrentes nos capítulos em inglês desta obra.</string>
++    <string name="polaris_glossary_standby_progress">Capítulos analisados: %1$d</string>
  </resources>
 diff --git a/i18n/src/commonMain/moko-resources/base/strings.xml b/i18n/src/commonMain/moko-resources/base/strings.xml
 index c0832ba..6606d72 100644
