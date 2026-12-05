@@ -21,7 +21,7 @@ index 79aff85..c2e70c6 100644
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698..3fdac91 100644
+index 63e2698..6f6bd5f 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,6 +3,7 @@ import mihon.gradle.getBuildTime
@@ -63,8 +63,8 @@ index 63e2698..3fdac91 100644
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 130
-+        versionName = "0.1.0-beta.28"
++        versionCode = 131
++        versionName = "0.1.0-beta.29"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -7605,7 +7605,7 @@ index 0000000..e76ddfa
 +    )
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/manga/MangaScreen.kt b/app/src/main/java/eu/kanade/presentation/manga/MangaScreen.kt
-index d7597c6..04abcfd 100644
+index d7597c6..9bafb9c 100644
 --- a/app/src/main/java/eu/kanade/presentation/manga/MangaScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/manga/MangaScreen.kt
 @@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
@@ -7745,7 +7745,15 @@ index d7597c6..04abcfd 100644
  
      val (chapters, listItem, isAnySelected) = remember(state) {
          Triple(
-@@ -394,12 +425,13 @@ private fun MangaScreenSmallImpl(
+@@ -307,6 +338,7 @@ private fun MangaScreenSmallImpl(
+                 label = "Top Bar Background",
+             )
+             MangaToolbar(
++                mangaId = state.manga.id,
+                 title = state.manga.title,
+                 hasFilters = state.filterActive,
+                 navigateUp = navigateUp,
+@@ -394,12 +426,13 @@ private fun MangaScreenSmallImpl(
                          key = MangaScreenItem.INFO_BOX,
                          contentType = MangaScreenItem.INFO_BOX,
                      ) {
@@ -7761,7 +7769,7 @@ index d7597c6..04abcfd 100644
                              onCoverClick = onCoverClicked,
                              doSearch = onSearch,
                          )
-@@ -442,12 +474,13 @@ private fun MangaScreenSmallImpl(
+@@ -442,12 +475,13 @@ private fun MangaScreenSmallImpl(
                          key = MangaScreenItem.CHAPTER_HEADER,
                          contentType = MangaScreenItem.CHAPTER_HEADER,
                      ) {
@@ -7778,7 +7786,7 @@ index d7597c6..04abcfd 100644
                              missingChapterCount = missingChapterCount,
                              onClick = onFilterClicked,
                          )
-@@ -463,7 +496,7 @@ private fun MangaScreenSmallImpl(
+@@ -463,7 +497,7 @@ private fun MangaScreenSmallImpl(
                          onDownloadChapter = onDownloadChapter,
                          onChapterSelected = onChapterSelected,
                          onChapterSwipe = onChapterSwipe,
@@ -7787,7 +7795,7 @@ index d7597c6..04abcfd 100644
                      )
                  }
              }
-@@ -481,7 +514,7 @@ fun MangaScreenLargeImpl(
+@@ -481,7 +515,7 @@ fun MangaScreenLargeImpl(
      navigateUp: () -> Unit,
      onChapterClicked: (Chapter) -> Unit,
      onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
@@ -7796,7 +7804,7 @@ index d7597c6..04abcfd 100644
      onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
      onAddToLibraryClicked: () -> Unit,
      onWebViewClicked: (() -> Unit)?,
-@@ -523,6 +556,7 @@ fun MangaScreenLargeImpl(
+@@ -523,6 +557,7 @@ fun MangaScreenLargeImpl(
      onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
      onAllChapterSelected: (Boolean) -> Unit,
      onInvertSelection: () -> Unit,
@@ -7804,7 +7812,7 @@ index d7597c6..04abcfd 100644
  ) {
      val layoutDirection = LocalLayoutDirection.current
      val density = LocalDensity.current
-@@ -539,6 +573,7 @@ fun MangaScreenLargeImpl(
+@@ -539,6 +574,7 @@ fun MangaScreenLargeImpl(
      var topBarHeight by remember { mutableIntStateOf(0) }
  
      val chapterListState = rememberLazyListState()
@@ -7812,7 +7820,15 @@ index d7597c6..04abcfd 100644
  
      BackHandler(enabled = isAnySelected) {
          onAllChapterSelected(false)
-@@ -639,12 +674,13 @@ fun MangaScreenLargeImpl(
+@@ -550,6 +586,7 @@ fun MangaScreenLargeImpl(
+                 chapters.count { it.selected }
+             }
+             MangaToolbar(
++                mangaId = state.manga.id,
+                 modifier = Modifier.onSizeChanged { topBarHeight = it.height },
+                 title = state.manga.title,
+                 hasFilters = state.filterActive,
+@@ -639,12 +676,13 @@ fun MangaScreenLargeImpl(
                              .verticalScroll(rememberScrollState())
                              .padding(bottom = contentPadding.calculateBottomPadding()),
                      ) {
@@ -7828,7 +7844,7 @@ index d7597c6..04abcfd 100644
                              onCoverClick = onCoverClicked,
                              doSearch = onSearch,
                          )
-@@ -688,12 +724,13 @@ fun MangaScreenLargeImpl(
+@@ -688,12 +726,13 @@ fun MangaScreenLargeImpl(
                                  key = MangaScreenItem.CHAPTER_HEADER,
                                  contentType = MangaScreenItem.CHAPTER_HEADER,
                              ) {
@@ -7845,7 +7861,7 @@ index d7597c6..04abcfd 100644
                                      missingChapterCount = missingChapterCount,
                                      onClick = onFilterButtonClicked,
                                  )
-@@ -709,7 +746,7 @@ fun MangaScreenLargeImpl(
+@@ -709,7 +748,7 @@ fun MangaScreenLargeImpl(
                                  onDownloadChapter = onDownloadChapter,
                                  onChapterSelected = onChapterSelected,
                                  onChapterSwipe = onChapterSwipe,
@@ -7854,7 +7870,7 @@ index d7597c6..04abcfd 100644
                              )
                          }
                      }
-@@ -775,6 +812,17 @@ private fun SharedMangaBottomActionMenu(
+@@ -775,6 +814,17 @@ private fun SharedMangaBottomActionMenu(
      )
  }
  
@@ -7872,7 +7888,7 @@ index d7597c6..04abcfd 100644
  private fun LazyListScope.sharedChapterItems(
      manga: Manga,
      chapters: List<ChapterList>,
-@@ -783,7 +831,7 @@ private fun LazyListScope.sharedChapterItems(
+@@ -783,7 +833,7 @@ private fun LazyListScope.sharedChapterItems(
      chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
      onChapterClicked: (Chapter) -> Unit,
      onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
@@ -7881,7 +7897,7 @@ index d7597c6..04abcfd 100644
      onTranslationChapter: ((ChapterList.Item, ChapterTranslationAction) -> Unit)?,
      onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
      onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
-@@ -812,7 +860,7 @@ private fun LazyListScope.sharedChapterItems(
+@@ -812,7 +862,7 @@ private fun LazyListScope.sharedChapterItems(
                              formatChapterNumber(item.chapter.chapterNumber),
                          )
                      } else {
@@ -7890,7 +7906,7 @@ index d7597c6..04abcfd 100644
                      },
                      date = relativeDateText(item.chapter.dateUpload),
                      readProgress = item.chapter.lastPageRead
-@@ -823,13 +871,14 @@ private fun LazyListScope.sharedChapterItems(
+@@ -823,13 +873,14 @@ private fun LazyListScope.sharedChapterItems(
                                  it + 1,
                              )
                          },
@@ -7907,7 +7923,7 @@ index d7597c6..04abcfd 100644
                      translationStateProvider = { item.translationState },
                      downloadProgressProvider = { item.downloadProgress },
                      chapterSwipeStartAction = chapterSwipeStartAction,
-@@ -845,10 +894,11 @@ private fun LazyListScope.sharedChapterItems(
+@@ -845,10 +896,11 @@ private fun LazyListScope.sharedChapterItems(
                              onToggleSelection = { onChapterSelected(item, !item.selected, false) },
                              onChapterClicked = onChapterClicked,
                          )
@@ -7922,7 +7938,7 @@ index d7597c6..04abcfd 100644
                          { onTranslationChapter(item, it) }
                      } else {
                          null
-@@ -879,3 +929,31 @@ private fun onChapterItemClick(
+@@ -879,3 +931,31 @@ private fun onChapterItemClick(
          else -> onChapterClicked(chapterItem.chapter)
      }
  }
@@ -8237,6 +8253,27 @@ index 661b4ee..c0c75bf 100644
                      modifier = Modifier.padding(start = 4.dp),
                      translationStateProvider = translationStateProvider,
                      onClick = { onTranslationClick.invoke(it) },
+diff --git a/app/src/main/java/eu/kanade/presentation/manga/components/MangaToolbar.kt b/app/src/main/java/eu/kanade/presentation/manga/components/MangaToolbar.kt
+index 9a1bbe2..de1dcf9 100644
+--- a/app/src/main/java/eu/kanade/presentation/manga/components/MangaToolbar.kt
++++ b/app/src/main/java/eu/kanade/presentation/manga/components/MangaToolbar.kt
+@@ -38,6 +38,7 @@ import tachiyomi.presentation.core.theme.active
+ 
+ @Composable
+ fun MangaToolbar(
++    mangaId: Long,
+     title: String,
+     hasFilters: Boolean,
+     navigateUp: () -> Unit,
+@@ -172,7 +173,7 @@ fun MangaToolbar(
+                         add(
+                             AppBar.OverflowAction(
+                                 title = "Glossário de tradução",
+-                                onClick = { navigator.push(TranslationGlossaryScreen(title)) },
++                                onClick = { navigator.push(TranslationGlossaryScreen(mangaId, title)) },
+                             ),
+                         )
+                         add(
 diff --git a/app/src/main/java/eu/kanade/presentation/more/LogoHeader.kt b/app/src/main/java/eu/kanade/presentation/more/LogoHeader.kt
 index 8bcfcbe..d575038 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/LogoHeader.kt
@@ -11094,7 +11131,7 @@ index a198c3f..9a3e84f 100644
                      preference = translationPreferences.translationEngineTemperature(),
                      title = stringResource(ATMR.strings.pref_engine_temperature),
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index 7f411fd..8003583 100644
+index 7f411fd..4ca7527 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -11159,7 +11196,7 @@ index 7f411fd..8003583 100644
  
      // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
 -    private const val POLARIS_READER_REVISION = "P20261031.2"
-+    private const val POLARIS_READER_REVISION = "P20261205.3"
++    private const val POLARIS_READER_REVISION = "P20261205.4"
  
      @Composable
      override fun Content() {
@@ -14119,6 +14156,108 @@ index 0000000..59585d9
 +            surfaceTint = Color(0xFFF2BE64),
 +        )
 +}
+diff --git a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
+index 0086c13..85afd12 100644
+--- a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
++++ b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
+@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+@@ -35,13 +36,19 @@ import androidx.compose.ui.unit.dp
+ import cafe.adriel.voyager.navigator.LocalNavigator
+ import cafe.adriel.voyager.navigator.currentOrThrow
+ import eu.kanade.presentation.util.Screen
++import eu.kanade.translation.TranslationManager
+ import eu.kanade.translation.memory.GlossarySaveResult
+ import eu.kanade.translation.memory.TranslationGlossaryManager
+ import eu.kanade.translation.memory.TranslationMemoryEntry
+ import eu.kanade.translation.memory.TranslationMemoryEntryType
+ import eu.kanade.translation.translator.ComicTranslationContext
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.launch
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
+ 
+ class TranslationGlossaryScreen(
++    private val mangaId: Long,
+     private val mangaTitle: String,
+ ) : Screen() {
+ 
+@@ -49,6 +56,9 @@ class TranslationGlossaryScreen(
+     @Composable
+     override fun Content() {
+         val navigator = LocalNavigator.currentOrThrow
++        val scope = rememberCoroutineScope()
++        var updating by remember { mutableStateOf(false) }
++        var suggestions by remember { mutableStateOf(emptyList<String>()) }
+         val translationContext = remember(mangaTitle) {
+             ComicTranslationContext(mangaTitle = mangaTitle, chapterName = "")
+         }
+@@ -112,6 +122,32 @@ class TranslationGlossaryScreen(
+                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                             modifier = Modifier.padding(bottom = 12.dp),
+                         )
++                        Button(
++                            enabled = !updating,
++                            onClick = {
++                                updating = true
++                                scope.launch {
++                                    try {
++                                        val evidence = Injekt.get<TranslationManager>().refreshGlossaryEvidence(mangaId)
++                                        refresh()
++                                        suggestions = evidence.suggestions(entries)
++                                        message = if (evidence.chaptersAnalyzed == 0) {
++                                            "Traduza capítulos desta obra para atualizar o glossário."
++                                        } else {
++                                            "${evidence.chaptersAnalyzed} capítulos analisados. ${suggestions.size} sugestões."
++                                        }
++                                    } catch (error: CancellationException) {
++                                        throw error
++                                    } catch (_: Exception) {
++                                        message = "Não foi possível atualizar o glossário."
++                                    } finally {
++                                        updating = false
++                                    }
++                                }
++                            },
++                        ) {
++                            Text(if (updating) "Analisando capítulos…" else "Atualizar glossário")
++                        }
+                         if (learnedCorrectionCount > 0) {
+                             Text(
+                                 text = "$learnedCorrectionCount correções manuais aprendidas nesta obra.",
+@@ -204,6 +240,26 @@ class TranslationGlossaryScreen(
+                     }
+                 }
+ 
++                items(suggestions, key = { "suggestion:$it" }) { name ->
++                    Row(
++                        modifier = Modifier.fillMaxWidth(),
++                        verticalAlignment = Alignment.CenterVertically,
++                    ) {
++                        Text(name, modifier = Modifier.weight(1f))
++                        TextButton(onClick = {
++                            if (entries.none { it.source.equals(name, ignoreCase = true) }) {
++                                TranslationGlossaryManager.save(
++                                    translationContext, name, name, TranslationMemoryEntryType.NAME, isProtected = true,
++                                )
++                            }
++                            suggestions = suggestions - name
++                            refresh()
++                        }) {
++                            Text("Proteger nome")
++                        }
++                    }
++                }
++
+                 if (entries.isEmpty()) {
+                     item {
+                         Text(
 diff --git a/app/src/main/java/eu/kanade/presentation/util/Navigator.kt b/app/src/main/java/eu/kanade/presentation/util/Navigator.kt
 index 1b49fa7..0e810d6 100644
 --- a/app/src/main/java/eu/kanade/presentation/util/Navigator.kt
@@ -24302,30 +24441,38 @@ index 0000000..1833fb1
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
 new file mode 100644
-index 0000000..287ca78
+index 0000000..79ccf91
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,282 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
-+import java.security.MessageDigest
 +import java.time.Instant
 +import java.util.concurrent.TimeUnit
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
++import kotlinx.serialization.ExperimentalSerializationApi
 +import kotlinx.serialization.Serializable
 +import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.encodeToStream
 +import okhttp3.HttpUrl
 +import okhttp3.HttpUrl.Companion.toHttpUrl
 +import okhttp3.MediaType.Companion.toMediaType
 +import okhttp3.MultipartBody
 +import okhttp3.OkHttpClient
 +import okhttp3.Request
++import okhttp3.RequestBody
 +import okhttp3.RequestBody.Companion.toRequestBody
 +import okhttp3.ResponseBody
++import okio.Buffer
++import okio.BufferedSource
++import okio.ForwardingSink
++import okio.GzipSink
++import okio.GzipSource
++import okio.buffer
 +
 +internal class DriveLibrarySyncStore(
 +    private val token: String,
@@ -24349,60 +24496,96 @@ index 0000000..287ca78
 +        readFile(id)
 +    }
 +
-+    private fun readFile(id: String): LibrarySyncSnapshot {
++    private fun readFile(id: String, compact: Boolean = false): LibrarySyncSnapshot {
 +        val url = filesUrl.newBuilder().addPathSegment(id).addQueryParameter("alt", "media").build()
-+        val raw = execute(request(url).build(), MAX_BYTES)
++        val raw = execute(request(url).build()) { body ->
++            if (compact) {
++                body.source().use { source ->
++                    source.checkSize(MAX_COMPRESSED_BYTES)
++                    GzipSource(source).buffer().use { decoded ->
++                        decoded.checkSize(MAX_EXPANDED_BYTES)
++                        decoded.readUtf8()
++                    }
++                }
++            } else {
++                body.readLimited(MAX_LEGACY_BYTES)
++            }
++        }
 +        LibrarySyncPayload.checkDepth(raw)
 +        return json.decodeFromString<LibrarySyncSnapshot>(raw).also(LibrarySyncPayload::validate)
 +    }
 +
 +    suspend fun readOtherDevice(deviceId: String): LibrarySyncSnapshot? = withContext(Dispatchers.IO) {
-+        val localName = deviceFileName(deviceId)
++        val localNames = setOf(deviceFileName(deviceId), deviceFileName(deviceId, compact = true))
 +        val copies = files(deviceCopies = true)
-+        val other = copies.filter { it.name != localName && it.name?.matches(deviceNamePattern) == true }
++        val other = copies.filter { it.name !in localNames && it.name?.matches(deviceNamePattern) == true }
 +            .maxWithOrNull(newestFile)
 +        when {
-+            other != null -> readFile(other.id)
-+            copies.any { it.name == localName } -> null
++            other != null -> readFile(other.id, compact = other.name?.endsWith(".json.gz") == true)
++            copies.any { it.name in localNames } -> null
 +            else -> read()
 +        }
 +    }
 +
 +    suspend fun publishDevice(deviceId: String, snapshot: LibrarySyncSnapshot) = withContext(Dispatchers.IO) {
 +        writer.withLock {
-+            val name = deviceFileName(deviceId)
-+            val copies = files(deviceCopies = true).filter { it.name == name }
++            val legacyName = deviceFileName(deviceId)
++            val compactName = deviceFileName(deviceId, compact = true)
++            val copies = files(deviceCopies = true)
++            val compactCopies = copies.filter { it.name == compactName }
++            val raw = encode(snapshot)
++            // Keep one format active per device once it moves to the compact snapshot.
++            val compact = raw.size > MAX_LEGACY_BYTES || compactCopies.isNotEmpty()
++            val name = if (compact) compactName else legacyName
++            val data = if (compact) {
++                val output = Buffer()
++                GzipSink(limitedUpload(output, MAX_COMPRESSED_BYTES)).buffer().use { it.writeAll(raw) }
++                output.readByteString()
++            } else {
++                raw.readByteString()
++            }
 +            // A timed-out create can still reach Drive. Keep older copies and update the latest.
-+            val existing = copies.maxWithOrNull(newestFile)
-+            val data = encode(snapshot)
++            val existing = if (compact) compactCopies.maxWithOrNull(newestFile)
++                else copies.filter { it.name == legacyName }.maxWithOrNull(newestFile)
++            val mediaType = if (compact) gzipType else jsonType
 +            if (existing == null) {
-+                uploadNew(name, data)
-+            } else if (existing.md5Checksum != MessageDigest.getInstance("MD5").digest(data).toHexString()) {
++                uploadNew(name, data.toRequestBody(mediaType))
++            } else if (existing.md5Checksum != data.md5().hex()) {
 +                val url = uploadUrl.newBuilder().addPathSegment(existing.id)
 +                    .addQueryParameter("uploadType", "media").addQueryParameter("fields", "id").build()
-+                execute(request(url).patch(data.toRequestBody(jsonType)).build(), MAX_METADATA)
++                execute(request(url).patch(data.toRequestBody(mediaType)).build(), MAX_METADATA)
 +            }
 +        }
 +        Unit
 +    }
 +
-+    private fun encode(snapshot: LibrarySyncSnapshot): ByteArray {
++    @OptIn(ExperimentalSerializationApi::class)
++    private fun encode(snapshot: LibrarySyncSnapshot): Buffer {
 +        LibrarySyncPayload.validate(snapshot)
-+        return json.encodeToString(LibrarySyncSnapshot.serializer(), snapshot).encodeToByteArray().also {
-+            if (it.size > MAX_BYTES) {
++        val output = Buffer()
++        limitedUpload(output, MAX_EXPANDED_BYTES).buffer().use {
++            json.encodeToStream(LibrarySyncSnapshot.serializer(), snapshot, it.outputStream())
++        }
++        return output
++    }
++
++    private fun limitedUpload(output: Buffer, limit: Long) = object : ForwardingSink(output) {
++        override fun write(source: Buffer, byteCount: Long) {
++            if (output.size + byteCount > limit) {
 +                throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.UPLOAD_TOO_LARGE)
 +            }
++            super.write(source, byteCount)
 +        }
 +    }
 +
-+    private fun uploadNew(name: String, data: ByteArray) {
++    private fun uploadNew(name: String, content: RequestBody) {
 +        val metadata = json.encodeToString(
 +            FileMetadata.serializer(),
 +            FileMetadata(name, listOf("appDataFolder")),
 +        )
 +        val body = MultipartBody.Builder().setType("multipart/related".toMediaType())
 +            .addPart(metadata.toRequestBody(jsonType))
-+            .addPart(data.toRequestBody(jsonType))
++            .addPart(content)
 +            .build()
 +        val url = uploadUrl.newBuilder().addQueryParameter("uploadType", "multipart")
 +            .addQueryParameter("fields", "id").build()
@@ -24437,13 +24620,17 @@ index 0000000..287ca78
 +        throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.TOO_MANY_FILES)
 +    }
 +
-+    private fun deviceFileName(deviceId: String): String =
-+        "$DEVICE_PREFIX$deviceId.json".also { require(deviceNamePattern.matches(it)) }
++    private fun deviceFileName(deviceId: String, compact: Boolean = false): String {
++        require(deviceIdPattern.matches(deviceId))
++        return if (compact) "${DEVICE_PREFIX}v2-$deviceId.json.gz" else "${DEVICE_PREFIX}v1-$deviceId.json"
++    }
 +
 +    private fun request(url: HttpUrl): Request.Builder =
 +        Request.Builder().url(url).header("Authorization", "Bearer $token")
 +
-+    private fun execute(request: Request, limit: Long): String =
++    private fun execute(request: Request, limit: Long): String = execute(request) { it.readLimited(limit) }
++
++    private fun <T> execute(request: Request, read: (ResponseBody) -> T): T =
 +        client.newCall(request).execute().use { response ->
 +            if (!response.isSuccessful) {
 +                val kind = when (response.code) {
@@ -24454,7 +24641,7 @@ index 0000000..287ca78
 +                }
 +                throw SyncFailure(kind, SyncFailure.Reason.HTTP, response.code)
 +            }
-+            response.body.readLimited(limit)
++            read(response.body)
 +        }
 +
 +    private fun ResponseBody.isRateLimited(): Boolean {
@@ -24469,10 +24656,14 @@ index 0000000..287ca78
 +    }
 +
 +    private fun ResponseBody.readLimited(limit: Long): String = source().use {
-+        if (it.request(limit + 1)) {
++        it.checkSize(limit)
++        it.readUtf8()
++    }
++
++    private fun BufferedSource.checkSize(limit: Long) {
++        if (request(limit + 1)) {
 +            throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.RESPONSE_TOO_LARGE)
 +        }
-+        it.readUtf8()
 +    }
 +
 +    class SyncFailure(val kind: Kind, val reason: Reason, val httpStatus: Int? = null) : IOException(reason.name) {
@@ -24515,15 +24706,19 @@ index 0000000..287ca78
 +        private val writer = Mutex()
 +        private val newestFile = compareBy<DriveFile> { it.modifiedTime?.let(Instant::parse) ?: Instant.MIN }
 +            .thenBy { it.id }
-+        private const val DEVICE_PREFIX = "polaris-device-v1-"
++        private const val DEVICE_PREFIX = "polaris-device-"
 +        private val driveFileId = Regex("[a-zA-Z0-9_-]+")
-+        private val deviceNamePattern = Regex("polaris-device-v1-[a-f0-9]{64}[.]json")
++        private val deviceIdPattern = Regex("[a-f0-9]{64}")
++        private val deviceNamePattern = Regex("polaris-device-(?:v1-[a-f0-9]{64}[.]json|v2-[a-f0-9]{64}[.]json[.]gz)")
 +        private val uploadUrl = "https://www.googleapis.com/upload/drive/v3/files".toHttpUrl()
-+        private const val MAX_BYTES = 4L * 1024 * 1024
++        private const val MAX_LEGACY_BYTES = 4L * 1024 * 1024
++        private const val MAX_COMPRESSED_BYTES = 8L * 1024 * 1024
++        private const val MAX_EXPANDED_BYTES = 24L * 1024 * 1024
 +        private const val MAX_FILE_PAGES = 10
 +        private const val MAX_METADATA = 64L * 1024
 +        private val filesUrl = "https://www.googleapis.com/drive/v3/files".toHttpUrl()
 +        private val jsonType = "application/json; charset=utf-8".toMediaType()
++        private val gzipType = "application/gzip".toMediaType()
 +        private val defaultClient = OkHttpClient.Builder()
 +            .callTimeout(30, TimeUnit.SECONDS)
 +            .followRedirects(false)
@@ -46128,7 +46323,7 @@ index 0000000..71d727a
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt b/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
-index ce9709e..9cb80fa 100644
+index ce9709e..1e79f84 100644
 --- a/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
 +++ b/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
 @@ -4,7 +4,9 @@ import android.content.Context
@@ -46141,15 +46336,16 @@ index ce9709e..9cb80fa 100644
  import eu.kanade.tachiyomi.source.online.HttpSource
  import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
  import eu.kanade.tachiyomi.util.system.toast
-@@ -14,6 +16,7 @@ import eu.kanade.translation.model.PageTranslation
+@@ -14,6 +16,8 @@ import eu.kanade.translation.model.PageTranslation
  import eu.kanade.translation.model.Translation
  import eu.kanade.translation.model.TranslationBlock
  import eu.kanade.translation.model.TranslationBlockGrouper
 +import eu.kanade.translation.model.TranslationCandidatePolicy
++import eu.kanade.translation.diagnostics.TranslationPageDiagnostics
  import eu.kanade.translation.model.TranslationRecoveryPolicy
  import eu.kanade.translation.model.TranslationRegion
  import eu.kanade.translation.model.normalizeTranslationText
-@@ -29,6 +32,8 @@ import eu.kanade.translation.translator.ComicTranslationContext
+@@ -29,6 +33,8 @@ import eu.kanade.translation.translator.ComicTranslationContext
  import eu.kanade.translation.translator.TextTranslator
  import eu.kanade.translation.translator.TextTranslatorLanguage
  import eu.kanade.translation.translator.TextTranslators
@@ -46158,7 +46354,7 @@ index ce9709e..9cb80fa 100644
  import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
-@@ -52,7 +57,9 @@ import kotlinx.coroutines.withContext
+@@ -52,7 +58,9 @@ import kotlinx.coroutines.withContext
  import kotlinx.serialization.json.Json
  import kotlinx.serialization.json.encodeToStream
  import logcat.LogPriority
@@ -46168,7 +46364,7 @@ index ce9709e..9cb80fa 100644
  import tachiyomi.core.common.util.lang.launchIO
  import tachiyomi.core.common.util.lang.launchUI
  import tachiyomi.core.common.util.system.ImageUtil
-@@ -62,10 +69,10 @@ import tachiyomi.domain.manga.model.Manga
+@@ -62,10 +70,10 @@ import tachiyomi.domain.manga.model.Manga
  import tachiyomi.domain.source.service.SourceManager
  import tachiyomi.domain.translation.TranslationPreferences
  import tachiyomi.i18n.at.ATMR
@@ -46181,7 +46377,7 @@ index ce9709e..9cb80fa 100644
  
  internal data class TextTranslatorConfiguration(
      val primaryEngine: Int,
-@@ -125,12 +132,12 @@ class ChapterTranslator(
+@@ -125,12 +133,12 @@ class ChapterTranslator(
      val isRunning: Boolean
          get() = translationJob?.isActive == true
  
@@ -46197,7 +46393,7 @@ index ce9709e..9cb80fa 100644
              enabled = { translationPreferences.dbnetExperimental().get() },
          )
      }
-@@ -141,15 +148,17 @@ class ChapterTranslator(
+@@ -141,15 +149,17 @@ class ChapterTranslator(
          fromLang: TextRecognizerLanguage,
          toLang: TextTranslatorLanguage,
      ): TextTranslator {
@@ -46222,7 +46418,7 @@ index ce9709e..9cb80fa 100644
              textTranslatorConfiguration = configuration
          }
          return requireNotNull(textTranslator)
-@@ -158,7 +167,9 @@ class ChapterTranslator(
+@@ -158,7 +168,9 @@ class ChapterTranslator(
      fun start(): Boolean {
          if (isRunning || queueState.value.isEmpty()) return false
          val pending = queueState.value.filter { it.status != Translation.State.TRANSLATED }
@@ -46233,7 +46429,7 @@ index ce9709e..9cb80fa 100644
          isPaused = false
          launchTranslatorJob()
          return pending.isNotEmpty()
-@@ -166,7 +177,9 @@ class ChapterTranslator(
+@@ -166,7 +178,9 @@ class ChapterTranslator(
  
      fun stop(reason: String? = null) {
          cancelTranslatorJob()
@@ -46244,7 +46440,7 @@ index ce9709e..9cb80fa 100644
          if (reason == null || !isPaused) releaseOcrEngineAsync()
          if (reason != null) return
          isPaused = false
-@@ -174,10 +187,18 @@ class ChapterTranslator(
+@@ -174,10 +188,18 @@ class ChapterTranslator(
  
      fun pause() {
          cancelTranslatorJob()
@@ -46264,7 +46460,7 @@ index ce9709e..9cb80fa 100644
      fun clearQueue() {
          cancelTranslatorJob()
          releaseOcrEngineAsync()
-@@ -186,60 +207,143 @@ class ChapterTranslator(
+@@ -186,60 +208,143 @@ class ChapterTranslator(
  
      private fun launchTranslatorJob() {
          if (isRunning) return
@@ -46440,11 +46636,14 @@ index ce9709e..9cb80fa 100644
      }
  
      private suspend fun translateChapter(translation: Translation) {
-@@ -247,142 +351,285 @@ class ChapterTranslator(
+@@ -247,142 +352,312 @@ class ChapterTranslator(
          val selectedOcrType = OcrEngineType.fromPref(translationPreferences.ocrEngine())
          var processedPages = 0
          var accumulatedOcrTimeMs = 0L
 +        var failureType: String? = null
++        var configuredTranslator: String? = null
++        val englishDialogue = translation.fromLang == TextRecognizerLanguage.ENGLISH
++        val pageNumbers = if (englishDialogue && AdvancedDiagnostics.isCollecting) mutableMapOf<String, Int>() else null
          try {
              val chapterNumber = synchronized(sessionLock) { completedChaptersInSession + 1 }
 -            notifier.onPreparing(translation.manga, translation.chapter.name, chapterNumber, currentSessionTotal())
@@ -46455,6 +46654,7 @@ index ce9709e..9cb80fa 100644
 +                currentSessionTotal(),
 +            )
              val translator = ensureTextTranslator(translation.fromLang, translation.toLang)
++            configuredTranslator = textTranslatorConfiguration?.primaryEngine?.let { TextTranslators.entries.getOrNull(it)?.name }
              val strictOcrGrouping = selectedOcrType == OcrEngineType.PADDLE_OCR
 -            val translationMangaDir = provider.getMangaDir(translation.manga.title, translation.source)
 -            val saveFile = provider.getTranslationFileName(translation.chapter.name, translation.chapter.scanlator)
@@ -46556,9 +46756,6 @@ index ce9709e..9cb80fa 100644
 -                                        })
 -                                    },
 -                                    strictOcrGrouping,
--                                )
--                            } finally { analysisBitmap?.recycle() }
--                            if (pageTranslation.blocks.isNotEmpty()) pages[fileName] = pageTranslation
 +                            val blocks =
 +                                result.blocks
 +                                    .map { block ->
@@ -46567,6 +46764,7 @@ index ce9709e..9cb80fa 100644
 +                                    .filter {
 +                                        TranslationCandidatePolicy.retainRecognizedText(it.text)
 +                                    }
++                            val analysisStart = System.nanoTime()
 +                            val analysisBitmap =
 +                                decodeAnalysisBitmap(tmpFile, result.width, result.height)
 +                            val pageTranslation =
@@ -46596,6 +46794,15 @@ index ce9709e..9cb80fa 100644
 +                                } finally {
 +                                    analysisBitmap?.recycle()
 +                                }
++                            if (pageNumbers != null) {
++                                pageNumbers[fileName] = index + 1
++                                TranslationPageDiagnostics.selection(
++                                    translation.manga.id, translation.chapter.id, index + 1,
++                                    result, blocks.size, pageTranslation, elapsedMs(analysisStart),
+                                 )
+-                            } finally { analysisBitmap?.recycle() }
+-                            if (pageTranslation.blocks.isNotEmpty()) pages[fileName] = pageTranslation
++                            }
 +                            if (pageTranslation.blocks.isNotEmpty())
 +                                pages[fileName] = pageTranslation
                              notifier.onPageProgress(
@@ -46630,7 +46837,7 @@ index ce9709e..9cb80fa 100644
 +            val automaticPages =
 +                pages.mapValuesTo(mutableMapOf()) { (_, page) ->
 +                    PageTranslation(
-+                        page.blocks.filter(::isTranslatableBlock).toMutableList(),
++                        page.blocks.filter { TranslationRecoveryPolicy.isTranslatable(it, englishDialogue) }.toMutableList(),
 +                        page.imgWidth,
 +                        page.imgHeight,
 +                    )
@@ -46670,10 +46877,22 @@ index ce9709e..9cb80fa 100644
 +                // While waiting for network LLM response, pre-extract and index manual candidates
 +                // concurrently
 +                val manualCandidatesByPage =
-+                    pages.mapValues { (_, page) -> page.blocks.filterNot(::isTranslatableBlock) }
++                    pages.mapValues { (_, page) ->
++                        page.blocks.filterNot { TranslationRecoveryPolicy.isTranslatable(it, englishDialogue) }
++                    }
  
                  // Await LLM translation network result
                  translationDeferred.await()
++                if (pageNumbers != null) {
++                    automaticPages.forEach { (pageKey, page) ->
++                        val number = pageNumbers.getValue(pageKey)
++                        TranslationPageDiagnostics.outcome(
++                            translation.manga.id, translation.chapter.id, number, page,
++                            manualCandidatesByPage[pageKey].orEmpty(),
++                            includeExcerpts = translation.source !is LocalSource,
++                        )
++                    }
++                }
  
                  // Multi-core parallel post-translation grouping across pages
                  supervisorScope {
@@ -46727,6 +46946,9 @@ index ce9709e..9cb80fa 100644
 +                listOf(
 +                    "work_id" to translation.manga.id, "chapter_id" to translation.chapter.id,
 +                    "state" to translation.status.name, "ocr_engine" to selectedOcrType.name,
++                    "source_language" to translation.fromLang.code, "target_language" to translation.toLang.code,
++                    "configured_translator" to configuredTranslator,
++                    "chapter_number" to translation.chapter.chapterNumber,
 +                    "pages_processed" to processedPages, "ocr_ms" to accumulatedOcrTimeMs,
 +                    "duration_ms" to elapsedMs(pipelineStart), "error" to failureType,
 +                )
@@ -46792,28 +47014,12 @@ index ce9709e..9cb80fa 100644
          blocks.forEach { block ->
              val analysis = analyzer.analyze(block)
              block.cleanupRegion = analysis.cleanupRegion
-@@ -398,40 +645,66 @@ class ChapterTranslator(
-         return TranslationRecoveryPolicy.isTranslatable(block)
+@@ -394,44 +669,66 @@ class ChapterTranslator(
+         }
      }
  
--    private fun decodeAnalysisBitmap(file: UniFile, width: Int, height: Int): Bitmap? = runCatching {
--        var sampleSize = 1
--        while (true) {
--            val sampledPixels = (width / sampleSize).toLong() * (height / sampleSize).toLong()
--            val nextSampleSize = sampleSize * 2
--            if (sampledPixels <= MAX_ANALYSIS_PIXELS || width / nextSampleSize < MIN_ANALYSIS_WIDTH) break
--            sampleSize = nextSampleSize
--        }
--        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565; inSampleSize = sampleSize }
--        file.openInputStream().use { BitmapFactory.decodeStream(it, null, options) }
--    }.getOrNull()
--
--    private fun isLikelySoundEffect(block: TranslationBlock, pageWidth: Int, pageHeight: Int): Boolean {
--        val compactText = block.text.filterNot(Char::isWhitespace)
--        if (compactText.length !in 1..12) return false
--        val glyphWidthRatio = block.symWidth / pageWidth.coerceAtLeast(1)
--        val glyphHeightRatio = block.symHeight / pageHeight.coerceAtLeast(1)
--        return glyphWidthRatio >= 0.045f || glyphHeightRatio >= 0.045f
+-    private fun isTranslatableBlock(block: TranslationBlock): Boolean {
+-        return TranslationRecoveryPolicy.isTranslatable(block)
 -    }
 +    private fun decodeAnalysisBitmap(file: UniFile, width: Int, height: Int): Bitmap? =
 +        runCatching {
@@ -46837,7 +47043,26 @@ index ce9709e..9cb80fa 100644
 +                file.openInputStream().use { BitmapFactory.decodeStream(it, null, options) }
 +            }
 +            .getOrNull()
-+
+ 
+-    private fun decodeAnalysisBitmap(file: UniFile, width: Int, height: Int): Bitmap? = runCatching {
+-        var sampleSize = 1
+-        while (true) {
+-            val sampledPixels = (width / sampleSize).toLong() * (height / sampleSize).toLong()
+-            val nextSampleSize = sampleSize * 2
+-            if (sampledPixels <= MAX_ANALYSIS_PIXELS || width / nextSampleSize < MIN_ANALYSIS_WIDTH) break
+-            sampleSize = nextSampleSize
+-        }
+-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565; inSampleSize = sampleSize }
+-        file.openInputStream().use { BitmapFactory.decodeStream(it, null, options) }
+-    }.getOrNull()
+-
+-    private fun isLikelySoundEffect(block: TranslationBlock, pageWidth: Int, pageHeight: Int): Boolean {
+-        val compactText = block.text.filterNot(Char::isWhitespace)
+-        if (compactText.length !in 1..12) return false
+-        val glyphWidthRatio = block.symWidth / pageWidth.coerceAtLeast(1)
+-        val glyphHeightRatio = block.symHeight / pageHeight.coerceAtLeast(1)
+-        return glyphWidthRatio >= 0.045f || glyphHeightRatio >= 0.045f
+-    }
 +    private fun isLikelySoundEffect(
 +        block: TranslationBlock,
 +        pageWidth: Int,
@@ -46886,7 +47111,7 @@ index ce9709e..9cb80fa 100644
              return ChapterPages(pages)
          }
      }
-@@ -440,14 +713,20 @@ class ChapterTranslator(
+@@ -440,14 +737,20 @@ class ChapterTranslator(
          val pages: List<Pair<String, () -> InputStream>>,
          private val closeable: Closeable? = null,
      ) : Closeable {
@@ -46910,7 +47135,7 @@ index ce9709e..9cb80fa 100644
              totalChaptersInSession++
          }
          translation.status = Translation.State.QUEUE
-@@ -456,7 +735,10 @@ class ChapterTranslator(
+@@ -456,7 +759,10 @@ class ChapterTranslator(
  
      private fun removeFromQueue(translation: Translation) {
          _queueState.update {
@@ -46922,7 +47147,7 @@ index ce9709e..9cb80fa 100644
                  translation.status = Translation.State.NOT_TRANSLATED
              }
              it - translation
-@@ -467,7 +749,10 @@ class ChapterTranslator(
+@@ -467,7 +773,10 @@ class ChapterTranslator(
          _queueState.update { queue ->
              val translations = queue.filter { predicate(it) }
              translations.forEach { translation ->
@@ -46934,7 +47159,7 @@ index ce9709e..9cb80fa 100644
                      translation.status = Translation.State.NOT_TRANSLATED
                  }
              }
-@@ -475,26 +760,38 @@ class ChapterTranslator(
+@@ -475,26 +784,38 @@ class ChapterTranslator(
          }
      }
  
@@ -46978,7 +47203,7 @@ index ce9709e..9cb80fa 100644
          }
          if (!isPaused) releaseOcrEngineAsync()
          notifier.dismissProgress()
-@@ -502,15 +799,21 @@ class ChapterTranslator(
+@@ -502,15 +823,21 @@ class ChapterTranslator(
  
      private fun releaseOcrEngineAsync() {
          scope.launch {
@@ -47307,27 +47532,38 @@ index 0000000..0be4de6
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/TranslationManager.kt b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
-index ec83930..96ff996 100644
+index ec83930..3e75c61 100644
 --- a/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 +++ b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
-@@ -3,6 +3,7 @@ package eu.kanade.translation
+@@ -3,7 +3,9 @@ package eu.kanade.translation
  import android.content.Context
  import com.hippo.unifile.UniFile
  import eu.kanade.tachiyomi.source.Source
 +import eu.kanade.tachiyomi.util.system.toast
  import eu.kanade.translation.data.TranslationProvider
++import eu.kanade.translation.memory.GlossaryChapterEvidence
  import eu.kanade.translation.memory.TranslationCache
  import eu.kanade.translation.memory.TranslationMemory
-@@ -19,6 +20,8 @@ import eu.kanade.translation.recognizer.TextRecognizerLanguage
+ import eu.kanade.translation.model.AddedManualTranslation
+@@ -16,12 +18,17 @@ import eu.kanade.translation.model.TranslationPageEditor
+ import eu.kanade.translation.model.defaultCleanupRegion
+ import eu.kanade.translation.model.defaultLayoutRegion
+ import eu.kanade.translation.recognizer.TextRecognizerLanguage
++import eu.kanade.translation.translator.reviewComicTerminology
  import eu.kanade.translation.translator.ComicTranslationContext
  import eu.kanade.translation.translator.TextTranslatorLanguage
  import eu.kanade.translation.translator.TextTranslators
 +import kotlin.math.ceil
 +import kotlin.math.max
++import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.SupervisorJob
-@@ -37,15 +40,16 @@ import kotlinx.coroutines.withContext
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.asFlow
+ import kotlinx.coroutines.flow.drop
+@@ -37,15 +44,17 @@ import kotlinx.coroutines.withContext
  import kotlinx.serialization.decodeFromString
  import kotlinx.serialization.encodeToString
  import kotlinx.serialization.json.Json
@@ -47336,6 +47572,7 @@ index ec83930..96ff996 100644
 +import tachiyomi.core.common.util.lang.launchUI
 +import tachiyomi.core.common.util.system.logcat
  import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.manga.interactor.GetManga
  import tachiyomi.domain.manga.model.Manga
  import tachiyomi.domain.source.service.SourceManager
  import tachiyomi.domain.translation.TranslationPreferences
@@ -47346,7 +47583,7 @@ index ec83930..96ff996 100644
  
  class TranslationManager(
      private val context: Context,
-@@ -53,10 +57,11 @@ class TranslationManager(
+@@ -53,10 +62,11 @@ class TranslationManager(
      private val sourceManager: SourceManager = Injekt.get(),
      private val translationPreferences: TranslationPreferences = Injekt.get(),
  ) {
@@ -47362,7 +47599,7 @@ index ec83930..96ff996 100644
  
      fun completeRequestedDownload(manga: Manga, chapter: Chapter): Boolean =
          pendingDownloads.complete(chapter.id) {
-@@ -72,6 +77,19 @@ class TranslationManager(
+@@ -72,6 +82,19 @@ class TranslationManager(
      private val translator = ChapterTranslator(context, provider)
      private val editorScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
      private val translationFileMutex = Mutex()
@@ -47382,7 +47619,7 @@ index ec83930..96ff996 100644
  
      val isRunning: Boolean
          get() = translator.isRunning
-@@ -79,20 +97,24 @@ class TranslationManager(
+@@ -79,20 +102,24 @@ class TranslationManager(
      val queueState
          get() = translator.queueState
  
@@ -47408,7 +47645,7 @@ index ec83930..96ff996 100644
          translator.clearQueue()
          TranslationJob.stop(context)
      }
-@@ -105,18 +127,47 @@ class TranslationManager(
+@@ -105,18 +132,47 @@ class TranslationManager(
          return queueState.value.find { it.chapter.id == chapterId }
      }
  
@@ -47463,7 +47700,7 @@ index ec83930..96ff996 100644
              from = translationPreferences.translateFromLanguage().get(),
              to = translationPreferences.translateToLanguage().get(),
          )
-@@ -127,9 +178,19 @@ class TranslationManager(
+@@ -127,9 +183,19 @@ class TranslationManager(
          chapters: Iterable<Chapter>,
          origin: TranslationRequestOrigin,
      ) {
@@ -47486,7 +47723,7 @@ index ec83930..96ff996 100644
          startTranslation()
      }
  
-@@ -139,10 +200,13 @@ class TranslationManager(
+@@ -139,10 +205,13 @@ class TranslationManager(
          scanlator: String?,
          title: String,
          sourceId: Long,
@@ -47501,7 +47738,7 @@ index ec83930..96ff996 100644
          return Translation.State.NOT_TRANSLATED
      }
  
-@@ -151,34 +215,39 @@ class TranslationManager(
+@@ -151,34 +220,72 @@ class TranslationManager(
          chapterScanlator: String?,
          mangaTitle: String,
          sourceId: Long,
@@ -47513,7 +47750,7 @@ index ec83930..96ff996 100644
 -        return file?.exists() == true
 +        val source = sourceManager.get(sourceId) ?: return false
 +        return isChapterTranslated(chapterName, chapterScanlator, mangaTitle, source, chapterUrl)
-     }
++    }
 +
 +    internal fun isChapterTranslated(
 +        chapterName: String,
@@ -47524,6 +47761,32 @@ index ec83930..96ff996 100644
 +    ): Boolean =
 +        provider.findTranslationFile(chapterName, chapterScanlator, mangaTitle, source, chapterUrl)
 +            ?.exists() == true
++
++    internal suspend fun refreshGlossaryEvidence(mangaId: Long): GlossaryChapterEvidence = withContext(Dispatchers.IO) {
++        val evidence = GlossaryChapterEvidence()
++        val manga = Injekt.get<GetManga>().await(mangaId) ?: return@withContext evidence
++        val source = sourceManager.getOrStub(manga.source)
++        val directory = provider.findMangaDir(manga.title, source) ?: return@withContext evidence
++        val files = directory.listFiles().orEmpty().filter {
++            it.isFile && it.name?.endsWith(".json", ignoreCase = true) == true
++        }.sortedBy { it.name }
++        val samples = if (files.size <= 48) files else List(48) { index ->
++            files[(index.toLong() * files.lastIndex / 47).toInt()]
++        }
++        for (file in samples) {
++            ensureActive()
++            if (file.length() !in 1..4L * 1024 * 1024) continue
++            val pages = try {
++                translationFileMutex.withLock { readStoredPages(file) }
++            } catch (error: CancellationException) {
++                throw error
++            } catch (_: Exception) {
++                continue
++            }
++            evidence.observe(pages)
++        }
++        evidence
+     }
 +
      fun getChapterTranslation(
          chapterName: String,
@@ -47539,12 +47802,20 @@ index ec83930..96ff996 100644
 -                title,
 -                source,
 -            ) ?: return emptyMap()
+-            return getChapterTranslation(file)
+-        } catch (_: Exception) {
+-        }
 +            val file =
 +                provider.findTranslationFile(chapterName, scanlator, title, source, chapterUrl)
 +                    ?: return emptyMap()
-             return getChapterTranslation(file)
--        } catch (_: Exception) {
--        }
++            val pages = getChapterTranslation(file)
++            reviewComicTerminology(
++                pages,
++                ComicTranslationContext(title, chapterName),
++                TextRecognizerLanguage.fromPref(translationPreferences.translateFromLanguage()),
++                TextTranslatorLanguage.fromPref(translationPreferences.translateToLanguage()),
++            )
++            return pages
 +        } catch (_: Exception) {}
          return emptyMap()
      }
@@ -47556,7 +47827,7 @@ index ec83930..96ff996 100644
          try {
              return readStoredPages(file)
          } catch (e: Exception) {
-@@ -193,44 +262,49 @@ class TranslationManager(
+@@ -193,44 +300,49 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -47644,7 +47915,7 @@ index ec83930..96ff996 100644
  
      private fun addManualTranslation(
          chapterName: String,
-@@ -238,6 +312,7 @@ class TranslationManager(
+@@ -238,6 +350,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -47652,7 +47923,7 @@ index ec83930..96ff996 100644
          position: ManualTranslationPosition,
          sourceText: String,
          translation: String,
-@@ -248,43 +323,53 @@ class TranslationManager(
+@@ -248,43 +361,53 @@ class TranslationManager(
              val cleanTranslation = translation.trim()
              val result = runCatching {
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -47741,7 +48012,7 @@ index ec83930..96ff996 100644
                  if (cleanSourceText.isNotEmpty()) {
                      rememberEditedTranslation(
                          mangaTitle = mangaTitle,
-@@ -308,37 +393,48 @@ class TranslationManager(
+@@ -308,37 +431,48 @@ class TranslationManager(
          pageHeight: Float,
      ): TranslationBlock {
          val explicitLines = sourceText.lines().count(String::isNotBlank).coerceAtLeast(1)
@@ -47819,7 +48090,7 @@ index ec83930..96ff996 100644
          // Do not reopen/decode the page here. Archive readers may still own the
          // stream while the chapter is visible, and a second decode during save
          // can terminate the reader before the JSON is written. Manual blocks use
-@@ -355,6 +451,7 @@ class TranslationManager(
+@@ -355,6 +489,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -47827,7 +48098,7 @@ index ec83930..96ff996 100644
          blockIndex: Int,
          translation: String,
          onResult: (Result<String>) -> Unit,
-@@ -363,19 +460,21 @@ class TranslationManager(
+@@ -363,19 +498,21 @@ class TranslationManager(
              val result = runCatching {
                  val cleanTranslation = translation.trim()
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -47861,7 +48132,7 @@ index ec83930..96ff996 100644
                  rememberEditedTranslation(
                      mangaTitle = mangaTitle,
                      chapterName = chapterName,
-@@ -394,23 +493,29 @@ class TranslationManager(
+@@ -394,23 +531,29 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -47903,7 +48174,7 @@ index ec83930..96ff996 100644
                  val comicContext = ComicTranslationContext(mangaTitle, chapterName)
                  // Retranslate means the user wants a fresh engine result. Remove
                  // only the learned complete-line correction; explicit glossary
-@@ -420,8 +525,9 @@ class TranslationManager(
+@@ -420,8 +563,9 @@ class TranslationManager(
  
                  val singlePage = PageTranslation(blocks = mutableListOf(sourceBlock))
                  val pages = mutableMapOf(pageKey to singlePage)
@@ -47915,7 +48186,7 @@ index ec83930..96ff996 100644
                  try {
                      textTranslator.translate(pages, comicContext)
                  } finally {
-@@ -429,7 +535,9 @@ class TranslationManager(
+@@ -429,7 +573,9 @@ class TranslationManager(
                  }
  
                  val translatedText = singlePage.blocks.firstOrNull()?.translation?.trim().orEmpty()
@@ -47926,7 +48197,7 @@ index ec83930..96ff996 100644
                  translationFileMutex.withLock {
                      updateStoredBlock(
                          chapterName = chapterName,
-@@ -437,6 +545,7 @@ class TranslationManager(
+@@ -437,6 +583,7 @@ class TranslationManager(
                          mangaTitle = mangaTitle,
                          source = source,
                          pageKey = pageKey,
@@ -47934,7 +48205,7 @@ index ec83930..96ff996 100644
                          blockIndex = blockIndex,
                      ) { block ->
                          block.translation = translatedText
-@@ -454,7 +563,8 @@ class TranslationManager(
+@@ -454,7 +601,8 @@ class TranslationManager(
          sourceText: String,
          translation: String,
      ) {
@@ -47944,7 +48215,7 @@ index ec83930..96ff996 100644
          val toLang = TextTranslatorLanguage.fromPref(translationPreferences.translateToLanguage())
          val comicContext = ComicTranslationContext(mangaTitle, chapterName)
          TranslationMemory.rememberCorrection(
-@@ -477,10 +587,12 @@ class TranslationManager(
+@@ -477,10 +625,12 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -47959,7 +48230,7 @@ index ec83930..96ff996 100644
          val pages = readStoredPages(file)
          val page = pages[pageKey] ?: error("A página traduzida não foi encontrada.")
          return page.blocks.getOrNull(blockIndex) ?: error("O balão traduzido não foi encontrado.")
-@@ -492,48 +604,49 @@ class TranslationManager(
+@@ -492,48 +642,49 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48031,7 +48302,7 @@ index ec83930..96ff996 100644
          output.use {
              it.write(payload)
              it.flush()
-@@ -560,8 +673,10 @@ class TranslationManager(
+@@ -560,8 +711,10 @@ class TranslationManager(
  
              when (character) {
                  '"' -> inString = true
@@ -48044,7 +48315,7 @@ index ec83930..96ff996 100644
                      depth--
                      if (depth == 0) return raw.substring(start, index + 1)
                      if (depth < 0) return null
-@@ -572,23 +687,94 @@ class TranslationManager(
+@@ -572,23 +725,94 @@ class TranslationManager(
      }
  
      fun deleteTranslation(chapter: Chapter, manga: Manga, source: Source) {
@@ -48149,7 +48420,7 @@ index ec83930..96ff996 100644
          }
      }
  
-@@ -611,19 +797,22 @@ class TranslationManager(
+@@ -611,19 +835,22 @@ class TranslationManager(
          }
      }
  
@@ -49325,6 +49596,146 @@ index 0000000..848d732
 +        return Snapshot(chapterId, page.index, metadata.toString(), record.toString(), page.stream)
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/translation/diagnostics/TranslationPageDiagnostics.kt b/app/src/main/java/eu/kanade/translation/diagnostics/TranslationPageDiagnostics.kt
+new file mode 100644
+index 0000000..a85228c
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/translation/diagnostics/TranslationPageDiagnostics.kt
+@@ -0,0 +1,72 @@
++package eu.kanade.translation.diagnostics
++
++import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
++import eu.kanade.translation.model.PageTranslation
++import eu.kanade.translation.model.TranslationBlock
++import eu.kanade.translation.model.TranslationRecoveryPolicy
++import eu.kanade.translation.recognizer.OcrPage
++
++internal object TranslationPageDiagnostics {
++    fun selection(workId: Long, chapterId: Long, pageNumber: Int, ocr: OcrPage, retained: Int, page: PageTranslation, analysisMs: Long) {
++        AdvancedDiagnostics.record("runtime_translation_page_selection") {
++            val decisions = page.blocks.groupingBy { TranslationRecoveryPolicy.decision(it, allowShortEnglishDialogue = true) }.eachCount()
++            listOf(
++                "work_id" to workId, "chapter_id" to chapterId, "page" to pageNumber,
++                "width" to ocr.width, "height" to ocr.height, "ocr_blocks" to ocr.blocks.size,
++                "nonblank_ocr_blocks" to retained, "layout_blocks" to page.blocks.size,
++                "accepted" to decisions.filterKeys { it.accepted }.values.sum(),
++                "narrow_dialogue" to decisions[TranslationRecoveryPolicy.Decision.NARROW_DIALOGUE],
++                "no_layout" to decisions[TranslationRecoveryPolicy.Decision.NO_LAYOUT],
++                "no_balloon_or_background" to decisions[TranslationRecoveryPolicy.Decision.NO_BALLOON_OR_BACKGROUND],
++                "unsafe_narrow_block" to decisions[TranslationRecoveryPolicy.Decision.UNSAFE_NARROW_BLOCK],
++                "ocr_ms" to ocr.metrics?.ocrTimeMs, "detection_ms" to ocr.metrics?.detectionTimeMs,
++                "recognition_ms" to ocr.metrics?.recognitionTimeMs, "layout_ms" to analysisMs,
++                "mean_ocr_confidence" to ocr.blocks.mapNotNull { it.confidence?.takeIf(Float::isFinite) }
++                    .takeIf { it.isNotEmpty() }?.average(),
++            )
++        }
++    }
++
++    fun outcome(
++        workId: Long,
++        chapterId: Long,
++        pageNumber: Int,
++        page: PageTranslation,
++        manual: List<TranslationBlock>,
++        includeExcerpts: Boolean,
++    ) {
++        AdvancedDiagnostics.record("runtime_translation_page_outcome") {
++            val unchanged = page.blocks.filter {
++                it.translation.isNotBlank() && it.text.trim().equals(it.translation.trim(), ignoreCase = true)
++            }
++            val missing = page.blocks.filter { it.translation.isBlank() }
++            val sample = (missing + unchanged + manual).firstOrNull()
++                ?: page.blocks.firstOrNull().takeIf { pageNumber == 1 || pageNumber % 10 == 0 }
++            buildList {
++                add("work_id" to workId)
++                add("chapter_id" to chapterId)
++                add("page" to pageNumber)
++                add("translated" to page.blocks.size - missing.size - unchanged.size)
++                add("untranslated" to missing.size)
++                add("unchanged" to unchanged.size)
++                add("manual_candidates" to manual.size)
++                if (sample != null) {
++                    add("sample_x" to sample.x.takeIf(Float::isFinite))
++                    add("sample_y" to sample.y.takeIf(Float::isFinite))
++                    add("sample_width" to sample.width.takeIf(Float::isFinite))
++                    add("sample_height" to sample.height.takeIf(Float::isFinite))
++                    if (includeExcerpts) {
++                        add("sample_source" to excerpt(sample.text))
++                        add("sample_translation" to excerpt(sample.translation))
++                    }
++                }
++            }
++        }
++    }
++
++    private fun excerpt(text: String): String =
++        text.replace(address, "[contato]").replace(space, " ").trim().take(120)
++
++    private val address = Regex("""(?i)(?:https?://|www[.])\S+|[\w.+-]+@[\w.-]+\.[a-z]{2,}""")
++    private val space = Regex("""\s+""")
++}
+diff --git a/app/src/main/java/eu/kanade/translation/memory/GlossaryChapterEvidence.kt b/app/src/main/java/eu/kanade/translation/memory/GlossaryChapterEvidence.kt
+new file mode 100644
+index 0000000..343da88
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/translation/memory/GlossaryChapterEvidence.kt
+@@ -0,0 +1,56 @@
++package eu.kanade.translation.memory
++
++import eu.kanade.translation.model.PageTranslation
++import java.util.Locale
++
++/** Find recurring names preserved by the translation and leave approval to the reader. */
++internal class GlossaryChapterEvidence {
++    private data class Name(val display: String, var chapters: Int = 0)
++
++    private val names = linkedMapOf<String, Name>()
++    var chaptersAnalyzed = 0
++        private set
++
++    fun observe(pages: Map<String, PageTranslation>) {
++        if (pages.isEmpty()) return
++        chaptersAnalyzed++
++        val observed = linkedMapOf<String, String>()
++        for (page in pages.values) {
++            for (block in page.blocks) {
++                if (block.translation.isBlank() || hasCredits.containsMatchIn(block.text)) continue
++                val source = block.text.replace(space, " ")
++                for (match in namePair.findAll(block.translation)) {
++                    val name = match.value
++                    val words = name.lowercase(Locale.ROOT).split(' ')
++                    if (words.any(commonWords::contains)) continue
++                    if (!Regex("""(?i)(?<![\p{L}\p{N}])${Regex.escape(name)}(?![\p{L}\p{N}])""").containsMatchIn(source)) continue
++                    observed.putIfAbsent(name.lowercase(Locale.ROOT), name)
++                }
++            }
++        }
++        for ((key, display) in observed) {
++            names.getOrPut(key) { Name(display) }.chapters++
++        }
++    }
++
++    fun suggestions(existing: Collection<TranslationMemoryEntry>): List<String> {
++        val known = existing.mapTo(hashSetOf()) { it.source.lowercase(Locale.ROOT) }
++        return names.asSequence()
++            .filter { (key, name) -> key !in known && name.chapters >= 2 }
++            .sortedWith(compareByDescending<Map.Entry<String, Name>> { it.value.chapters }.thenBy { it.key })
++            .take(12)
++            .map { it.value.display }
++            .toList()
++    }
++
++    private companion object {
++        val space = Regex("""\s+""")
++        val namePair = Regex("""(?<![\p{L}\p{N}])\p{Lu}[\p{Ll}]{2,}(?:[-']\p{Lu}?\p{Ll}+)? \p{Lu}[\p{Ll}]{2,}(?:[-']\p{Lu}?\p{Ll}+)?(?![\p{L}\p{N}])""")
++        val hasCredits = Regex("""(?i)https?://|www[.]|discord|asurascans|scanlation|all rights reserved|typesetting|(?:story|art|translation)\s*[_:]""")
++        val commonWords = setOf(
++            "aqui", "boa", "bom", "está", "mais", "não", "senhor", "senhora", "sim", "você", "vocês",
++            "capítulo", "episódio", "próximo", "parte", "deus", "deusa", "feliz", "muito", "nada",
++            "scanner", "scan", "tradução", "créditos", "continuar", "continua",
++        )
++    }
++}
 diff --git a/app/src/main/java/eu/kanade/translation/memory/TranslationCache.kt b/app/src/main/java/eu/kanade/translation/memory/TranslationCache.kt
 index 3152b26..21abfad 100644
 --- a/app/src/main/java/eu/kanade/translation/memory/TranslationCache.kt
@@ -49367,10 +49778,37 @@ index 3152b26..21abfad 100644
          scope: String,
          preferenceStore: PreferenceStore,
 diff --git a/app/src/main/java/eu/kanade/translation/memory/TranslationGlossary.kt b/app/src/main/java/eu/kanade/translation/memory/TranslationGlossary.kt
-index 285c7e6..77720a8 100644
+index 285c7e6..16d8c1d 100644
 --- a/app/src/main/java/eu/kanade/translation/memory/TranslationGlossary.kt
 +++ b/app/src/main/java/eu/kanade/translation/memory/TranslationGlossary.kt
-@@ -155,12 +155,12 @@ object TranslationGlossary {
+@@ -32,10 +32,7 @@ object TranslationGlossary {
+         if (source.isEmpty()) return result
+ 
+         val normalizedSource = normalizeForWholeMatch(source)
+-        entries.firstOrNull { entry ->
+-            entry.isManualCorrection &&
+-                normalizedSource == normalizeForWholeMatch(entry.source)
+-        }?.let { return it.target }
++        findManualCorrection(normalizedSource, entries)?.let { return it }
+ 
+         entries.firstOrNull { entry ->
+             !entry.isManualCorrection &&
+@@ -142,6 +139,14 @@ object TranslationGlossary {
+         }
+     }
+ 
++    internal fun manualCorrection(source: String, entries: List<TranslationMemoryEntry>): String? =
++        findManualCorrection(normalizeForWholeMatch(source), entries)
++
++    private fun findManualCorrection(normalizedSource: String, entries: List<TranslationMemoryEntry>): String? =
++        entries.firstOrNull {
++            it.isManualCorrection && normalizedSource.isNotEmpty() && normalizedSource == normalizeForWholeMatch(it.source)
++        }?.target
++
+     private fun containsTerm(text: String, term: String): Boolean {
+         if (term.isBlank()) return false
+         return boundedRegex(term).containsMatchIn(text)
+@@ -155,12 +160,12 @@ object TranslationGlossary {
      private fun boundedRegex(term: String): Regex {
          val cleanTerm = term.trim()
          val escaped = Regex.escape(cleanTerm)
@@ -49385,7 +49823,7 @@ index 285c7e6..77720a8 100644
              "(?![\\p{L}\\p{N}])"
          } else {
              ""
-@@ -168,6 +168,17 @@ object TranslationGlossary {
+@@ -168,6 +173,17 @@ object TranslationGlossary {
          return Regex("$leftBoundary$escaped$rightBoundary", RegexOption.IGNORE_CASE)
      }
  
@@ -49585,6 +50023,72 @@ index 0000000..6254529
 +        return if (right > left && bottom > top) TranslationRegion(left, top, right - left, bottom - top) else b
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/translation/model/TranslationRecoveryPolicy.kt b/app/src/main/java/eu/kanade/translation/model/TranslationRecoveryPolicy.kt
+index cfa7cac..8d07e49 100644
+--- a/app/src/main/java/eu/kanade/translation/model/TranslationRecoveryPolicy.kt
++++ b/app/src/main/java/eu/kanade/translation/model/TranslationRecoveryPolicy.kt
+@@ -4,15 +4,29 @@ import kotlin.math.abs
+ 
+ /** Final automatic-translation gate; rejected blocks remain manual candidates. */
+ internal object TranslationRecoveryPolicy {
+-    fun isTranslatable(block: TranslationBlock): Boolean {
+-        val layout = block.layoutRegion ?: return false
++    enum class Decision(val accepted: Boolean) {
++        STANDARD(true), NARROW_DIALOGUE(true), NO_LAYOUT(false), NO_BALLOON_OR_BACKGROUND(false), UNSAFE_NARROW_BLOCK(false),
++    }
++
++    fun isTranslatable(block: TranslationBlock, allowShortEnglishDialogue: Boolean = false): Boolean =
++        decision(block, allowShortEnglishDialogue).accepted
++
++    fun decision(block: TranslationBlock, allowShortEnglishDialogue: Boolean = false): Decision {
++        val layout = block.layoutRegion ?: return Decision.NO_LAYOUT
+         val widthToHeight = layout.width / layout.height.coerceAtLeast(1f)
+-        // Keep the existing decision unchanged for previously accepted candidates.
+-        if (widthToHeight >= 0.38f) return block.balloonDetected || block.backgroundColor != null
+-        return hasStrongNarrowDialogueEvidence(block, layout)
++        if (widthToHeight >= 0.38f) {
++            return if (block.balloonDetected || block.backgroundColor != null) Decision.STANDARD
++            else Decision.NO_BALLOON_OR_BACKGROUND
++        }
++        return if (hasStrongNarrowDialogueEvidence(block, layout, allowShortEnglishDialogue)) Decision.NARROW_DIALOGUE
++        else Decision.UNSAFE_NARROW_BLOCK
+     }
+ 
+-    private fun hasStrongNarrowDialogueEvidence(block: TranslationBlock, layout: TranslationRegion): Boolean {
++    private fun hasStrongNarrowDialogueEvidence(
++        block: TranslationBlock,
++        layout: TranslationRegion,
++        allowShortEnglishDialogue: Boolean,
++    ): Boolean {
+         if (!block.balloonDetected || block.backgroundColor == null ||
+             block.geometryVersion < CURRENT_TRANSLATION_GEOMETRY_VERSION ||
+             !block.angle.isFinite() || abs(block.angle) > 12f ||
+@@ -35,9 +49,12 @@ internal object TranslationRecoveryPolicy {
+ 
+         val compact = block.text.filterNot(Char::isWhitespace)
+         val letters = compact.count(Char::isLetter)
+-        if (letters < 12 || letters.toFloat() / compact.length < 0.8f) return false
++        if (letters < 5 || letters.toFloat() / compact.length < 0.8f) return false
+         val words = block.text.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+-        if (words.size < 3 || words.distinct().size < 3) return false
++        val shortEnglish = allowShortEnglishDialogue && words.size == 2 && words.distinct().size == 2 &&
++            words.all { it.all { character -> character in 'a'..'z' } } &&
++            words.any(shortDialogueWords::contains) && words.none(soundEffects::contains)
++        if (!shortEnglish && (letters < 12 || words.distinct().size < 3)) return false
+         if (words.all { it in soundEffects } || words.any { word ->
+                 word.length >= 4 && word.toSet().size <= 2
+             }
+@@ -45,6 +62,10 @@ internal object TranslationRecoveryPolicy {
+         return true
+     }
+ 
++    private val shortDialogueWords = setOf(
++        "come", "get", "go", "help", "hold", "leave", "listen", "look", "move", "please", "run", "stay", "stop", "wait",
++    )
++
+     private val soundEffects = setOf(
+         "bam", "bang", "boom", "crash", "thud", "thump", "rumble", "whoosh", "swish", "crack",
+         "smash", "pow", "bzzz", "buzz", "clang", "clank", "splash", "tap", "ha", "ah",
 diff --git a/app/src/main/java/eu/kanade/translation/model/TranslationTextNormalizer.kt b/app/src/main/java/eu/kanade/translation/model/TranslationTextNormalizer.kt
 index 8b98ca7..d610215 100644
 --- a/app/src/main/java/eu/kanade/translation/model/TranslationTextNormalizer.kt
@@ -50882,6 +51386,125 @@ index 121eb4e..3685f42 100644
 +    fun rgb(red: Int, green: Int, blue: Int): Int =
 +        BLACK or (red shl 16) or (green shl 8) or blue
 +}
+diff --git a/app/src/main/java/eu/kanade/translation/translator/BrazilianPortugueseMachinePostEditor.kt b/app/src/main/java/eu/kanade/translation/translator/BrazilianPortugueseMachinePostEditor.kt
+index badd0f1..db8f72f 100644
+--- a/app/src/main/java/eu/kanade/translation/translator/BrazilianPortugueseMachinePostEditor.kt
++++ b/app/src/main/java/eu/kanade/translation/translator/BrazilianPortugueseMachinePostEditor.kt
+@@ -1,5 +1,100 @@
+ package eu.kanade.translation.translator
+ 
++import eu.kanade.translation.memory.TranslationGlossary
++import eu.kanade.translation.memory.TranslationMemory
++import eu.kanade.translation.memory.TranslationMemoryEntry
++import eu.kanade.translation.model.PageTranslation
++import eu.kanade.translation.recognizer.TextRecognizerLanguage
++
++internal fun reviewComicTerminology(
++    pages: Map<String, PageTranslation>,
++    context: ComicTranslationContext,
++    sourceLanguage: TextRecognizerLanguage,
++    targetLanguage: TextTranslatorLanguage,
++    loadMemory: () -> List<TranslationMemoryEntry> = { TranslationMemory.entries(context) },
++) {
++    if (sourceLanguage != TextRecognizerLanguage.ENGLISH || targetLanguage != TextTranslatorLanguage.PORTUGUESE) return
++    val memory by lazy(LazyThreadSafetyMode.NONE, loadMemory)
++    val driverMeaning by lazy(LazyThreadSafetyMode.NONE) {
++        memory.firstOrNull { !it.isManualCorrection && it.source.equals("driver", true) }?.target
++    }
++
++    for (page in pages.values) {
++        val blocks = page.blocks
++        blocks.forEachIndexed { index, block ->
++            if (block.translation.isBlank()) return@forEachIndexed
++            if (dieAllOfYou.matches(normalizeOcrText(block.text))) {
++                block.translation = TranslationGlossary.apply(block.text, "Morram todos!", memory)
++                return@forEachIndexed
++            }
++            if (!driverWord.containsMatchIn(block.text) || !motorista.containsMatchIn(block.translation)) return@forEachIndexed
++            TranslationGlossary.manualCorrection(block.text, memory)?.let {
++                block.translation = it
++                return@forEachIndexed
++            }
++            val preference = driverMeaning
++            if (preference != null && !preference.equals("operador", true)) return@forEachIndexed
++            val nearby = listOfNotNull(blocks.getOrNull(index - 1)?.text, blocks.getOrNull(index + 1)?.text)
++            block.translation = editTechnicalDriver(block.text, block.translation, nearby, preference != null)
++        }
++    }
++}
++
++internal fun editTechnicalDriver(
++    sourceText: String,
++    translation: String,
++    nearby: List<String> = emptyList(),
++    preferOperator: Boolean = false,
++): String {
++    val source = normalizeOcrText(sourceText)
++    // With several uses of the word, the source-to-target correspondence is ambiguous.
++    if (driverWord.findAll(source).singleOrNull() == null) return translation
++    val translatedDriver = motorista.findAll(translation).singleOrNull() ?: return translation
++    if (roadDriver.containsMatchIn(source) || softwareDriver.containsMatchIn(source)) return translation
++
++    val roleInSource = technicalDriver.containsMatchIn(source)
++    val nearbyText = nearby.map(::normalizeOcrText)
++    if (!roleInSource && nearbyText.any { roadDriver.containsMatchIn(it) || softwareDriver.containsMatchIn(it) }) return translation
++    val roleNearby = standaloneDriver.matches(source) && nearbyText.any(technicalDriver::containsMatchIn)
++    if (!roleInSource && !roleNearby && !preferOperator) return translation
++
++    val beforeNoun = translation.substring(0, translatedDriver.range.first)
++    val feminine = feminineArticle.containsMatchIn(beforeNoun) ||
++        !masculineArticle.containsMatchIn(beforeNoun) && femaleDriver.containsMatchIn(source)
++    val plural = translatedDriver.value.endsWith("s", true)
++    val role = when {
++        feminine && plural -> "operadoras"
++        feminine -> "operadora"
++        plural -> "operadores"
++        else -> "operador"
++    }
++    val cased = when {
++        translatedDriver.value.all(Char::isUpperCase) -> role.uppercase()
++        translatedDriver.value.first().isUpperCase() -> role.replaceFirstChar(Char::uppercaseChar)
++        else -> role
++    }
++    return translation.replaceRange(translatedDriver.range, cased)
++}
++
++private val driverWord = Regex("""(?i)\bdrivers?\b""")
++private val dieAllOfYou = Regex("""(?i)^die[\s,]+all of you[\s.!?…]*$""")
++private val motorista = Regex("""(?i)\bmotoristas?\b""")
++private val standaloneDriver = Regex("""(?i)^(?:the\s+)?drivers?[\s.!?…]*$""")
++private val feminineArticle = Regex("""(?i)\b(?:a|as|uma|umas|essa|essas|aquela|aquelas|nossa|nossas)\s+$""")
++private val masculineArticle = Regex("""(?i)\b(?:o|os|um|uns|esse|esses|aquele|aqueles|nosso|nossos)\s+$""")
++private val femaleDriver = Regex("""(?i)\b(?:she\s+(?:is|was)|her\s+role\s+is)\s+(?:the\s+|a\s+)?driver\b""")
++private const val TECHNICAL_EQUIPMENT = "(?:drone|mech|mecha|robot|suit|exoskeleton|crane|forklift|excavator|simulator)"
++private const val ROAD_VEHICLE = "(?:car|bus|truck|taxi|cab|ambulance|van|getaway car|race car)"
++private val technicalDriver = Regex(
++    """(?i)\b(?:$TECHNICAL_EQUIPMENT\s+drivers?|drivers?\s+(?:of|for)\s+(?:(?:the|a|an|this|that)\s+)?$TECHNICAL_EQUIPMENT)\b""",
++)
++private val roadDriver = Regex(
++    """(?i)\b(?:$ROAD_VEHICLE\s+drivers?|drivers?\s+(?:of|for)\s+(?:(?:the|a|an|this|that)\s+)?$ROAD_VEHICLE|drivers?\s+(?:behind the wheel|with a license)|(?:driver['’]?s?|driving)\s+licen[cs]e)\b""",
++)
++private val softwareDriver = Regex(
++    """(?i)\b(?:(?:device|display|graphics|printer|audio|USB|GPU|software)\s+drivers?|drivers?\s+(?:package|updates?)|(?:install|update|uninstall)\s+(?:(?:the|a)\s+)?drivers?)\b""",
++)
++
+ internal fun postEditMachineTranslation(
+     sourceText: String,
+     translatedText: String,
+diff --git a/app/src/main/java/eu/kanade/translation/translator/ComicTranslationPrompt.kt b/app/src/main/java/eu/kanade/translation/translator/ComicTranslationPrompt.kt
+index 39b395e..59de049 100644
+--- a/app/src/main/java/eu/kanade/translation/translator/ComicTranslationPrompt.kt
++++ b/app/src/main/java/eu/kanade/translation/translator/ComicTranslationPrompt.kt
+@@ -48,6 +48,9 @@ internal fun buildComicTranslationPrompt(
+         - Do not use European Portuguese vocabulary or grammar.
+         - Prefer natural Brazilian phrasing over word-for-word translation.
+         - Keep established proper names unchanged and translate kinship terms consistently.
++        - Resolve recurring jobs, roles, and skill names from the scene and the series glossary. For example,
++          use operador for a person at the controls of equipment, motorista for a road-vehicle driver,
++          and driver or controlador for software according to the surrounding technical language.
+         """.trimIndent()
+     } else {
+         ""
 diff --git a/app/src/main/java/eu/kanade/translation/translator/DeepLTranslator.kt b/app/src/main/java/eu/kanade/translation/translator/DeepLTranslator.kt
 index 10afa26..2aaf3e7 100644
 --- a/app/src/main/java/eu/kanade/translation/translator/DeepLTranslator.kt
@@ -51937,6 +52560,25 @@ index 4c611ee..69ca99b 100644
              }
          } catch (error: CancellationException) {
              throw error
+diff --git a/app/src/main/java/eu/kanade/translation/translator/ReliableTextTranslator.kt b/app/src/main/java/eu/kanade/translation/translator/ReliableTextTranslator.kt
+index 933b4ef..4a92864 100644
+--- a/app/src/main/java/eu/kanade/translation/translator/ReliableTextTranslator.kt
++++ b/app/src/main/java/eu/kanade/translation/translator/ReliableTextTranslator.kt
+@@ -41,6 +41,14 @@ class ReliableTextTranslator(
+     override suspend fun translate(
+         pages: MutableMap<String, PageTranslation>,
+         context: ComicTranslationContext,
++    ) {
++        translateWithRecovery(pages, context)
++        reviewComicTerminology(pages, context, fromLang, toLang)
++    }
++
++    private suspend fun translateWithRecovery(
++        pages: MutableMap<String, PageTranslation>,
++        context: ComicTranslationContext,
+     ) {
+         var primaryFailure: Throwable? = try {
+             delegate.translate(pages, context)
 diff --git a/app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt b/app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt
 index cf639e4..6d59dd0 100644
 --- a/app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt
@@ -73112,21 +73754,34 @@ index 0000000..381f5fd
 +    android:insetLeft="22%" android:insetTop="22%"
 +    android:insetRight="22%" android:insetBottom="22%"
 +    android:drawable="@drawable/ic_polaris_orbit" />
-diff --git a/app/src/main/res/drawable/ic_yomotsu_splash.xml b/app/src/main/res/drawable/ic_polaris_splash.xml
-similarity index 81%
-rename from app/src/main/res/drawable/ic_yomotsu_splash.xml
-rename to app/src/main/res/drawable/ic_polaris_splash.xml
-index 07dd593..103c7e2 100644
---- a/app/src/main/res/drawable/ic_yomotsu_splash.xml
+diff --git a/app/src/main/res/drawable/ic_polaris_splash.xml b/app/src/main/res/drawable/ic_polaris_splash.xml
+new file mode 100644
+index 0000000..103c7e2
+--- /dev/null
 +++ b/app/src/main/res/drawable/ic_polaris_splash.xml
-@@ -3,6 +3,6 @@
-     <item
-         android:width="96dp"
-         android:height="96dp"
--        android:drawable="@drawable/ic_yomotsu_logo"
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item
++        android:width="96dp"
++        android:height="96dp"
 +        android:drawable="@drawable/ic_polaris_logo"
-         android:gravity="center" />
- </layer-list>
++        android:gravity="center" />
++</layer-list>
+diff --git a/app/src/main/res/drawable/ic_yomotsu_splash.xml b/app/src/main/res/drawable/ic_yomotsu_splash.xml
+deleted file mode 100644
+index 07dd593..0000000
+--- a/app/src/main/res/drawable/ic_yomotsu_splash.xml
++++ /dev/null
+@@ -1,8 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+-    <item
+-        android:width="96dp"
+-        android:height="96dp"
+-        android:drawable="@drawable/ic_yomotsu_logo"
+-        android:gravity="center" />
+-</layer-list>
 diff --git a/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml b/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
 index 0db3d02..a4faeb3 100644
 --- a/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
@@ -77479,22 +78134,26 @@ index 0000000..872a4a2
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000..d765b92
+index 0000000..03def66
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,311 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
 +import java.security.MessageDigest
 +import kotlinx.serialization.json.Json
 +import kotlinx.coroutines.test.runTest
++import okhttp3.MultipartBody
 +import okhttp3.OkHttpClient
 +import okhttp3.Protocol
 +import okhttp3.Request
 +import okhttp3.Response
++import okhttp3.ResponseBody
 +import okhttp3.ResponseBody.Companion.toResponseBody
 +import okio.Buffer
++import okio.GzipSink
++import okio.buffer
 +import org.junit.jupiter.api.Assertions.assertEquals
 +import org.junit.jupiter.api.Assertions.assertNull
 +import org.junit.jupiter.api.Assertions.assertTrue
@@ -77504,6 +78163,9 @@ index 0000000..d765b92
 +    private val snapshot = LibrarySyncSnapshot(categories = listOf("Lendo"), works = emptyList())
 +
 +    private fun store(statusCode: Int = 200, reply: (Request) -> String) =
++        storeWithBody(statusCode) { reply(it).toResponseBody() }
++
++    private fun storeWithBody(statusCode: Int = 200, reply: (Request) -> ResponseBody) =
 +        DriveLibrarySyncStore(
 +            token = "test-token",
 +            client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -77511,7 +78173,7 @@ index 0000000..d765b92
 +                assertEquals("www.googleapis.com", request.url.host)
 +                assertEquals("Bearer test-token", request.header("Authorization"))
 +                Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
-+                    .code(statusCode).message("Drive response").body(reply(request).toResponseBody()).build()
++                    .code(statusCode).message("Drive response").body(reply(request)).build()
 +            }.build(),
 +        )
 +
@@ -77661,6 +78323,83 @@ index 0000000..d765b92
 +            """{"files":[{"id":"local-file","name":"polaris-device-v1-$local.json","md5Checksum":"$checksum"}]}"""
 +        }
 +        client.publishDevice(local, snapshot)
++    }
++
++    @Test
++    fun `a library above the legacy limit travels intact without replacing its earlier JSON copy`() = runTest {
++        val sender = "a".repeat(64)
++        val receiver = "b".repeat(64)
++        val large = snapshot.copy(
++            works = listOf(
++                LibrarySyncSnapshot.Work(
++                    sourceKeys = setOf("test-key"), catalogId = null, title = "Long reading history",
++                    favorite = true, favoriteChangedAt = null, categories = listOf("Lendo"),
++                    progress = List(30_000) { index ->
++                        LibrarySyncSnapshot.Progress(
++                            editionKey = index.toString().padStart(64, '0'),
++                            chapterKey = "chapter-$index",
++                            read = true,
++                            bookmarked = index % 8 == 0,
++                            page = 25,
++                            changedAt = 1_700_000_000_000L,
++                            lastReadAt = 1_700_000_000_000L,
++                            readDuration = 130_000L,
++                        )
++                    },
++                ),
++            ),
++        )
++        assertTrue(Json.encodeToString(LibrarySyncSnapshot.serializer(), large).length > 4 * 1024 * 1024)
++
++        var sent: ByteArray? = null
++        val drive = storeWithBody { request ->
++            when {
++                request.url.queryParameter("alt") == "media" -> {
++                    assertEquals("/drive/v3/files/compact-file", request.url.encodedPath)
++                    checkNotNull(sent).toResponseBody()
++                }
++                request.method == "POST" -> {
++                    val parts = (request.body as MultipartBody).parts
++                    val metadata = Buffer().also { parts[0].body.writeTo(it) }.readUtf8()
++                    assertTrue("polaris-device-v2-$sender.json.gz" in metadata)
++                    assertEquals("application/gzip", parts[1].body.contentType().toString())
++                    sent = Buffer().also { parts[1].body.writeTo(it) }.readByteArray()
++                    """{"id":"compact-file"}""".toResponseBody()
++                }
++                request.method == "GET" -> {
++                    val legacy = """{"id":"old-copy","name":"polaris-device-v1-$sender.json","modifiedTime":"2025-12-05T14:00:00Z"}"""
++                    val compact = if (sent == null) "" else {
++                        val checksum = MessageDigest.getInstance("MD5").digest(checkNotNull(sent)).toHexString()
++                        """,{"id":"compact-file","name":"polaris-device-v2-$sender.json.gz","modifiedTime":"2025-12-05T15:00:00Z","md5Checksum":"$checksum"}"""
++                    }
++                    """{"files":[$legacy$compact]}""".toResponseBody()
++                }
++                else -> error("Unexpected second upload")
++            }
++        }
++
++        drive.publishDevice(sender, large)
++        assertTrue(checkNotNull(sent).size < 4 * 1024 * 1024)
++        assertNull(drive.readOtherDevice(sender))
++        assertEquals(large, drive.readOtherDevice(receiver))
++        drive.publishDevice(sender, large)
++    }
++
++    @Test
++    fun `compressed data cannot exceed the expanded snapshot limit`() = runTest {
++        val sender = "a".repeat(64)
++        val receiver = "b".repeat(64)
++        val compressed = Buffer()
++        val chunk = ByteArray(64 * 1024)
++        GzipSink(compressed).buffer().use { gzip ->
++            repeat(385) { gzip.write(chunk) }
++        }
++        val drive = storeWithBody { request ->
++            if (request.url.queryParameter("alt") == "media") compressed.snapshot().toResponseBody()
++            else """{"files":[{"id":"too-big","name":"polaris-device-v2-$sender.json.gz"}]}""".toResponseBody()
++        }
++        val failure = runCatching { drive.readOtherDevice(receiver) }.exceptionOrNull() as DriveLibrarySyncStore.SyncFailure
++        assertEquals(DriveLibrarySyncStore.SyncFailure.Reason.RESPONSE_TOO_LARGE, failure.reason)
 +    }
 +
 +    @Test
@@ -89251,6 +89990,43 @@ index 0000000..b0969c8
 +        assertEquals(17, TranslationFileIdentity.suffix(a).length)
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/translation/memory/GlossaryChapterEvidenceTest.kt b/app/src/test/java/eu/kanade/translation/memory/GlossaryChapterEvidenceTest.kt
+new file mode 100644
+index 0000000..5366dbb
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/translation/memory/GlossaryChapterEvidenceTest.kt
+@@ -0,0 +1,31 @@
++package eu.kanade.translation.memory
++
++import eu.kanade.translation.model.PageTranslation
++import eu.kanade.translation.model.TranslationBlock
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++
++class GlossaryChapterEvidenceTest {
++    @Test
++    fun `suggests an unchanged name only after separate chapters and leaves existing terms alone`() {
++        val evidence = GlossaryChapterEvidence()
++        fun page() = PageTranslation(
++            mutableListOf(
++                block("CASSIAN LEE!", "Cassian Lee!"),
++                block("ASTRA ROSE IS HERE", "Astra Rose chegou"),
++                block("ART: ASTRA ROSE", "Arte: Astra Rose"),
++            ),
++        )
++        evidence.observe(mapOf("1" to page(), "2" to page()))
++        assertEquals(emptyList<String>(), evidence.suggestions(emptyList()))
++        evidence.observe(mapOf("1" to page()))
++        assertEquals(listOf("Astra Rose", "Cassian Lee"), evidence.suggestions(emptyList()))
++        assertEquals(
++            listOf("Cassian Lee"),
++            evidence.suggestions(listOf(TranslationMemoryEntry("Astra Rose", "Rosa Astra"))),
++        )
++    }
++
++    private fun block(text: String, translation: String) =
++        TranslationBlock(text, translation, 10f, 10f, 0f, 0f, 10f, 10f, 0f)
++}
 diff --git a/app/src/test/java/eu/kanade/translation/memory/TranslationGlossaryTest.kt b/app/src/test/java/eu/kanade/translation/memory/TranslationGlossaryTest.kt
 index bf211e6..5499cde 100644
 --- a/app/src/test/java/eu/kanade/translation/memory/TranslationGlossaryTest.kt
@@ -89530,6 +90306,25 @@ index 0000000..35ee144
 +        assertEquals(before, blocks)
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/translation/model/TranslationRecoveryPolicyTest.kt b/app/src/test/java/eu/kanade/translation/model/TranslationRecoveryPolicyTest.kt
+index fbc8fe8..f1a90e6 100644
+--- a/app/src/test/java/eu/kanade/translation/model/TranslationRecoveryPolicyTest.kt
++++ b/app/src/test/java/eu/kanade/translation/model/TranslationRecoveryPolicyTest.kt
+@@ -44,6 +44,14 @@ class TranslationRecoveryPolicyTest {
+         assertFalse(TranslationRecoveryPolicy.isTranslatable(block().copy(symHeight = 90f)))
+     }
+ 
++    @Test fun `short English dialogue in a safely identified narrow balloon is recovered`() {
++        val phrase = block().copy(text = "Get\nout!")
++        assertFalse(TranslationRecoveryPolicy.isTranslatable(phrase))
++        assertTrue(TranslationRecoveryPolicy.isTranslatable(phrase, allowShortEnglishDialogue = true))
++        assertFalse(TranslationRecoveryPolicy.isTranslatable(phrase.copy(balloonDetected = false), true))
++        assertFalse(TranslationRecoveryPolicy.isTranslatable(phrase.copy(text = "GO\nBOOM!"), true))
++    }
++
+     private fun block() = TranslationBlock(
+         text = "Where\nare you\ngoing?", x = 100f, y = 100f, width = 25f, height = 100f,
+         symWidth = 4f, symHeight = 25f, angle = 0f,
 diff --git a/app/src/test/java/eu/kanade/translation/presentation/TranslationTextFitTest.kt b/app/src/test/java/eu/kanade/translation/presentation/TranslationTextFitTest.kt
 index dc8cbdf..898ff97 100644
 --- a/app/src/test/java/eu/kanade/translation/presentation/TranslationTextFitTest.kt
@@ -90773,6 +91568,89 @@ index c652d06..0b90577 100644
          val analyzer = SpeechBubbleAnalyzer(bitmap, 240, 240)
          val first = block(y = 70f, text = "OBRIGADO POR ME TRAZER ATE AQUI.")
          val second = block(y = 145f, text = "TA TUDO BEM! VOCE VEIO DE TAO LONGE!")
+diff --git a/app/src/test/java/eu/kanade/translation/translator/BrazilianPortugueseMachinePostEditorTest.kt b/app/src/test/java/eu/kanade/translation/translator/BrazilianPortugueseMachinePostEditorTest.kt
+index a7ea209..5880941 100644
+--- a/app/src/test/java/eu/kanade/translation/translator/BrazilianPortugueseMachinePostEditorTest.kt
++++ b/app/src/test/java/eu/kanade/translation/translator/BrazilianPortugueseMachinePostEditorTest.kt
+@@ -1,5 +1,10 @@
+ package eu.kanade.translation.translator
+ 
++import eu.kanade.translation.memory.TranslationMemoryEntry
++import eu.kanade.translation.memory.TranslationMemoryEntryType
++import eu.kanade.translation.model.PageTranslation
++import eu.kanade.translation.model.TranslationBlock
++import eu.kanade.translation.recognizer.TextRecognizerLanguage
+ import org.junit.jupiter.api.Assertions.assertEquals
+ import org.junit.jupiter.api.Test
+ 
+@@ -61,6 +66,67 @@ class BrazilianPortugueseMachinePostEditorTest {
+         )
+     }
+ 
++    @Test
++    fun `technical driver uses operator and agrees with the Portuguese phrase`() {
++        assertEquals("O operador chegou.", editTechnicalDriver("The mech driver arrived.", "O motorista chegou."))
++        assertEquals(
++            "As operadoras dos drones chegaram.",
++            editTechnicalDriver("The drone drivers are here.", "As motoristas dos drones chegaram."),
++        )
++    }
++
++    @Test
++    fun `driver keeps the road or software meaning even with a work preference`() {
++        assertEquals(
++            "O motorista do ônibus saiu.",
++            editTechnicalDriver("The bus driver left.", "O motorista do ônibus saiu.", preferOperator = true),
++        )
++        assertEquals(
++            "Instale o driver de áudio.",
++            editTechnicalDriver("Install the audio driver.", "Instale o driver de áudio.", preferOperator = true),
++        )
++        assertEquals("Motorista!", editTechnicalDriver("Driver!", "Motorista!"))
++    }
++
++    @Test
++    fun `a short reference uses confirming nearby dialogue or the chosen glossary term`() {
++        assertEquals(
++            "Operador!",
++            editTechnicalDriver("Driver!", "Motorista!", nearby = listOf("The mech driver is waiting.")),
++        )
++        assertEquals("Operador!", editTechnicalDriver("Driver!", "Motorista!", preferOperator = true))
++        assertEquals(
++            "Motorista!",
++            editTechnicalDriver("Driver!", "Motorista!", nearby = listOf("The taxi driver is waiting."), preferOperator = true),
++        )
++    }
++
++    @Test
++    fun `a page already translated respects the work glossary and preserves approved lines`() {
++        fun block(source: String, translated: String) =
++            TranslationBlock(source, translated, 10f, 10f, 0f, 0f, 10f, 10f, 0f)
++
++        val role = block("Driver!", "Motorista!")
++        val approved = block("The mech driver is coming.", "O motorista do mecha está vindo.")
++        val shout = block("DIE, ALL OF YOU!", "DIE, ALL OF YOU!")
++        val page = PageTranslation(mutableListOf(role, approved, shout))
++        reviewComicTerminology(
++            mapOf("1" to page),
++            ComicTranslationContext("Example", "25"),
++            TextRecognizerLanguage.ENGLISH,
++            TextTranslatorLanguage.PORTUGUESE,
++        ) {
++            listOf(
++                TranslationMemoryEntry("driver", "operador"),
++                TranslationMemoryEntry(approved.text, approved.translation, TranslationMemoryEntryType.MANUAL_CORRECTION),
++            )
++        }
++
++        assertEquals("Operador!", role.translation)
++        assertEquals("O motorista do mecha está vindo.", approved.translation)
++        assertEquals("Morram todos!", shout.translation)
++    }
++
+     private fun edit(source: String, translation: String): String {
+         return postEditMachineTranslation(
+             sourceText = source,
 diff --git a/app/src/test/java/eu/kanade/translation/translator/GeminiComicProtocolTest.kt b/app/src/test/java/eu/kanade/translation/translator/GeminiComicProtocolTest.kt
 new file mode 100644
 index 0000000..3dd195c
@@ -97182,7 +98060,7 @@ index 9839272..0ac8bdd 100644
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index 7ed4795..43a6def 100644
+index 7ed4795..db067bb 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -97559,7 +98437,7 @@ index 7ed4795..43a6def 100644
 +    <string name="polaris_sync_restore_sources_result">Repositories added: %1$d. Repositories pending: %2$d. Extensions or sources still pending: %3$d.</string>
 +    <string name="polaris_crash_description">Save the report to Drive or another location, or reopen Polaris.</string>
 +    <string name="polaris_diagnostics_collect">Advanced diagnostics</string>
-+    <string name="polaris_diagnostics_warning">May slow down Polaris. Records app screens, task states, errors and performance signals in this device’s cache. Paused in incognito mode.</string>
++    <string name="polaris_diagnostics_warning">May slow down Polaris. Records app screens, task states, errors and performance signals in this device’s cache. Paused in incognito mode. The export can include short text samples from translated pages provided by online sources.</string>
 +    <string name="polaris_diagnostics_export">Export diagnostics</string>
 +    <string name="polaris_diagnostics_export_summary">Save the recorded events, library titles, repositories and device state in a single file.</string>
 +    <string name="polaris_diagnostics_saved">Polaris diagnostics saved</string>
@@ -97611,7 +98489,7 @@ index 7ed4795..43a6def 100644
 +    <string name="polaris_update_search_pending">Source search will resume in the background</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index d1748bc..a493558 100644
+index d1748bc..8d93597 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -97988,7 +98866,7 @@ index d1748bc..a493558 100644
 +    <string name="polaris_sync_restore_sources_result">Repositórios adicionados: %1$d. Repositórios pendentes: %2$d. Extensões ou fontes ainda pendentes: %3$d.</string>
 +    <string name="polaris_crash_description">Salve o relatório no Drive ou em outro local, ou reabra o Polaris.</string>
 +    <string name="polaris_diagnostics_collect">Coleta avançada de diagnóstico</string>
-+    <string name="polaris_diagnostics_warning">Pode deixar o Polaris mais lento. Registra telas, tarefas, falhas e indicadores de desempenho no cache deste aparelho. Pausa no modo anônimo.</string>
++    <string name="polaris_diagnostics_warning">Pode deixar o Polaris mais lento. Registra telas, tarefas, falhas e indicadores de desempenho no cache deste aparelho. Pausa no modo anônimo. A exportação pode incluir trechos curtos de páginas traduzidas de fontes online.</string>
 +    <string name="polaris_diagnostics_export">Exportar diagnóstico</string>
 +    <string name="polaris_diagnostics_export_summary">Salve a coleta, os títulos da biblioteca, os repositórios e o estado do aparelho em um único arquivo.</string>
 +    <string name="polaris_diagnostics_saved">Diagnóstico do Polaris salvo</string>
