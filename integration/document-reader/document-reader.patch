@@ -21,7 +21,7 @@ index 79aff85..c2e70c6 100644
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698..47f2a0a 100644
+index 63e2698..e642a85 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,6 +3,7 @@ import mihon.gradle.getBuildTime
@@ -63,8 +63,8 @@ index 63e2698..47f2a0a 100644
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 133
-+        versionName = "0.1.0-beta.31"
++        versionCode = 134
++        versionName = "0.1.0-beta.32"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -4352,10 +4352,15 @@ index d861014..65d124a 100644
 +        preferenceStore.getBoolean("migration_hide_without_updates", false)
  }
 diff --git a/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt b/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
-index 84e405d..228c416 100644
+index 84e405d..5d1adc9 100644
 --- a/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
 +++ b/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
-@@ -5,42 +5,65 @@ import eu.kanade.domain.ui.model.TabletUiMode
+@@ -1,46 +1,72 @@
+ package eu.kanade.domain.ui
+ 
+ import eu.kanade.domain.ui.model.AppTheme
++import eu.kanade.domain.ui.model.PolarisDepthMode
+ import eu.kanade.domain.ui.model.TabletUiMode
  import eu.kanade.domain.ui.model.ThemeMode
  import eu.kanade.tachiyomi.util.system.DeviceUtil
  import eu.kanade.tachiyomi.util.system.isDynamicColorAvailable
@@ -4383,28 +4388,20 @@ index 84e405d..228c416 100644
 +        )
 +
 +    val profileProgressForIcons = preferenceStore.getString("polaris_profile_progress_v1")
- 
--class UiPreferences(
--    preferenceStore: PreferenceStore,
--) {
++
 +    val launcherIcon =
 +        preferenceStore.getEnum(
 +            "polaris_launcher_icon",
 +            eu.kanade.domain.ui.model.LauncherIcon.DEFAULT,
 +        )
  
--    val themeMode: Preference<ThemeMode> = preferenceStore.getEnum("pref_theme_mode_key", ThemeMode.SYSTEM)
+-class UiPreferences(
+-    preferenceStore: PreferenceStore,
+-) {
 +    val themeMode: Preference<ThemeMode> =
 +        preferenceStore.getEnum("pref_theme_mode_key", ThemeMode.SYSTEM)
  
--    val appTheme: Preference<AppTheme> = preferenceStore.getEnum(
--        "pref_app_theme",
--        if (DeviceUtil.isDynamicColorAvailable) {
--            AppTheme.MONET
--        } else {
--            AppTheme.DEFAULT
--        },
--    )
+-    val themeMode: Preference<ThemeMode> = preferenceStore.getEnum("pref_theme_mode_key", ThemeMode.SYSTEM)
 +    val appTheme: Preference<AppTheme> =
 +        preferenceStore.getEnum(
 +            "pref_app_theme",
@@ -4415,9 +4412,19 @@ index 84e405d..228c416 100644
 +            },
 +        )
  
--    val themeDarkAmoled: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_dark_amoled_key", false)
+-    val appTheme: Preference<AppTheme> = preferenceStore.getEnum(
+-        "pref_app_theme",
+-        if (DeviceUtil.isDynamicColorAvailable) {
+-            AppTheme.MONET
+-        } else {
+-            AppTheme.DEFAULT
+-        },
+-    )
 +    val themeDarkAmoled: Preference<Boolean> =
 +        preferenceStore.getBoolean("pref_theme_dark_amoled_key", false)
+ 
+-    val themeDarkAmoled: Preference<Boolean> = preferenceStore.getBoolean("pref_theme_dark_amoled_key", false)
++    val polarisDepthMode = preferenceStore.getEnum("polaris_depth_mode", PolarisDepthMode.AUTOMATIC)
  
      val relativeTime: Preference<Boolean> = preferenceStore.getBoolean("relative_time_v2", true)
  
@@ -4559,6 +4566,27 @@ index 0000000..c29663a
 +            it == LauncherIcon.DEFAULT || it == selected || it.name in saved || it in earned
 +        }
 +    }
++}
+diff --git a/app/src/main/java/eu/kanade/domain/ui/model/PolarisDepthMode.kt b/app/src/main/java/eu/kanade/domain/ui/model/PolarisDepthMode.kt
+new file mode 100644
+index 0000000..55fad73
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/domain/ui/model/PolarisDepthMode.kt
+@@ -0,0 +1,15 @@
++package eu.kanade.domain.ui.model
++
++enum class PolarisDepthMode {
++    AUTOMATIC,
++    FULL,
++    REDUCED,
++    ;
++
++    fun allowsMotion(capableDevice: Boolean, systemAllowsMotion: Boolean): Boolean =
++        systemAllowsMotion && when (this) {
++            AUTOMATIC -> capableDevice
++            FULL -> true
++            REDUCED -> false
++        }
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/ExtensionDetailsScreen.kt b/app/src/main/java/eu/kanade/presentation/browse/ExtensionDetailsScreen.kt
 index 79352cd..2d8a1e2 100644
@@ -7223,6 +7251,67 @@ index 0000000..ac93202
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/presentation/library/components/CommonMangaItem.kt b/app/src/main/java/eu/kanade/presentation/library/components/CommonMangaItem.kt
+index 81da7fd..2875b4b 100644
+--- a/app/src/main/java/eu/kanade/presentation/library/components/CommonMangaItem.kt
++++ b/app/src/main/java/eu/kanade/presentation/library/components/CommonMangaItem.kt
+@@ -2,6 +2,7 @@ package eu.kanade.presentation.library.components
+ 
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.combinedClickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.BoxScope
+ import androidx.compose.foundation.layout.Column
+@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.contentColorFor
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+@@ -38,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
++import eu.kanade.presentation.theme.LocalPolarisDepthMotion
++import eu.kanade.presentation.theme.polarisPressDepth
+ import eu.kanade.presentation.manga.components.MangaCover
+ import tachiyomi.i18n.MR
+ import tachiyomi.presentation.core.components.BadgeGroup
+@@ -88,6 +92,7 @@ fun MangaCompactGridItem(
+         MangaGridCover(
+             cover = {
+                 MangaCover.Book(
++                    bookDepth = true,
+                     modifier = Modifier
+                         .fillMaxWidth()
+                         .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
+@@ -195,6 +200,7 @@ fun MangaComfortableGridItem(
+             MangaGridCover(
+                 cover = {
+                     MangaCover.Book(
++                        bookDepth = true,
+                         modifier = Modifier
+                             .fillMaxWidth()
+                             .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
+@@ -296,10 +302,14 @@ private fun GridItemSelectable(
+     modifier: Modifier = Modifier,
+     content: @Composable () -> Unit,
+ ) {
++    val interaction = if (LocalPolarisDepthMotion.current) remember { MutableInteractionSource() } else null
++    val depth = if (interaction != null) Modifier.polarisPressDepth(interaction) else Modifier
+     Box(
+-        modifier = modifier
++        modifier = modifier.then(depth)
+             .clip(RoundedCornerShape(12.dp))
+             .combinedClickable(
++                interactionSource = interaction,
++                indication = androidx.compose.foundation.LocalIndication.current,
+                 onClick = onClick,
+                 onLongClick = onLongClick,
+             )
 diff --git a/app/src/main/java/eu/kanade/presentation/library/components/LibraryBadges.kt b/app/src/main/java/eu/kanade/presentation/library/components/LibraryBadges.kt
 index c3a6d1f..6dee3a4 100644
 --- a/app/src/main/java/eu/kanade/presentation/library/components/LibraryBadges.kt
@@ -8258,6 +8347,116 @@ index 661b4ee..c0c75bf 100644
                      modifier = Modifier.padding(start = 4.dp),
                      translationStateProvider = translationStateProvider,
                      onClick = { onTranslationClick.invoke(it) },
+diff --git a/app/src/main/java/eu/kanade/presentation/manga/components/MangaCover.kt b/app/src/main/java/eu/kanade/presentation/manga/components/MangaCover.kt
+index 4fb1cf8..9aee666 100644
+--- a/app/src/main/java/eu/kanade/presentation/manga/components/MangaCover.kt
++++ b/app/src/main/java/eu/kanade/presentation/manga/components/MangaCover.kt
+@@ -1,18 +1,26 @@
+ package eu.kanade.presentation.manga.components
+ 
+ import androidx.compose.foundation.clickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.aspectRatio
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
++import androidx.compose.ui.draw.drawWithCache
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Size
++import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.Shape
+ import androidx.compose.ui.graphics.painter.ColorPainter
+ import androidx.compose.ui.layout.ContentScale
+ import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.unit.dp
+ import coil3.compose.AsyncImage
+ import eu.kanade.presentation.util.rememberResourceBitmapPainter
++import eu.kanade.presentation.theme.polarisPressDepth
+ import eu.kanade.tachiyomi.R
+ 
+ enum class MangaCover(val ratio: Float) {
+@@ -26,8 +34,13 @@ enum class MangaCover(val ratio: Float) {
+         modifier: Modifier = Modifier,
+         contentDescription: String = "",
+         shape: Shape = MaterialTheme.shapes.extraSmall,
++        bookDepth: Boolean = false,
+         onClick: (() -> Unit)? = null,
+     ) {
++        val interaction = if (bookDepth && onClick != null) remember { MutableInteractionSource() } else null
++        val depth = if (bookDepth) {
++            if (interaction != null) Modifier.polarisPressDepth(interaction).bookEdges() else Modifier.bookEdges()
++        } else Modifier
+         AsyncImage(
+             model = data,
+             placeholder = ColorPainter(CoverPlaceholderColor),
+@@ -36,9 +49,12 @@ enum class MangaCover(val ratio: Float) {
+             modifier = modifier
+                 .aspectRatio(ratio)
+                 .clip(shape)
++                .then(depth)
+                 .then(
+                     if (onClick != null) {
+                         Modifier.clickable(
++                            interactionSource = interaction,
++                            indication = androidx.compose.foundation.LocalIndication.current,
+                             role = Role.Button,
+                             onClick = onClick,
+                         )
+@@ -51,4 +67,31 @@ enum class MangaCover(val ratio: Float) {
+     }
+ }
+ 
++private fun Modifier.bookEdges() = drawWithCache {
++    val spineWidth = 8.dp.toPx().coerceAtMost(size.width * 0.12f)
++    val edge = 3.dp.toPx().coerceAtMost(size.width * 0.045f)
++    val spine = Brush.horizontalGradient(
++        0f to Color.Black.copy(alpha = 0.38f),
++        0.32f to Color.White.copy(alpha = 0.23f),
++        1f to Color.Transparent,
++        endX = spineWidth,
++    )
++    val pageEdge = Brush.horizontalGradient(
++        listOf(Color.Black.copy(alpha = 0.17f), Color.White.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.33f)),
++        startX = size.width - edge,
++        endX = size.width,
++    )
++    val bevel = Brush.verticalGradient(
++        listOf(Color.Black.copy(alpha = 0.32f), Color.White.copy(alpha = 0.22f)),
++        startY = size.height - edge,
++        endY = size.height,
++    )
++    onDrawWithContent {
++        drawContent()
++        drawRect(spine, size = Size(spineWidth, size.height))
++        drawRect(pageEdge, topLeft = Offset(size.width - edge, 0f), size = Size(edge, size.height))
++        drawRect(bevel, topLeft = Offset(0f, size.height - edge), size = Size(size.width, edge))
++    }
++}
++
+ private val CoverPlaceholderColor = Color(0x1F888888)
+diff --git a/app/src/main/java/eu/kanade/presentation/manga/components/MangaInfoHeader.kt b/app/src/main/java/eu/kanade/presentation/manga/components/MangaInfoHeader.kt
+index ff57af5..1c5be20 100644
+--- a/app/src/main/java/eu/kanade/presentation/manga/components/MangaInfoHeader.kt
++++ b/app/src/main/java/eu/kanade/presentation/manga/components/MangaInfoHeader.kt
+@@ -363,6 +363,7 @@ private fun MangaAndSourceTitlesLarge(
+         horizontalAlignment = Alignment.CenterHorizontally,
+     ) {
+         MangaCover.Book(
++            bookDepth = true,
+             modifier = Modifier.fillMaxWidth(0.65f),
+             data = ImageRequest.Builder(LocalContext.current)
+                 .data(manga)
+@@ -402,6 +403,7 @@ private fun MangaAndSourceTitlesSmall(
+         verticalAlignment = Alignment.CenterVertically,
+     ) {
+         MangaCover.Book(
++            bookDepth = true,
+             modifier = Modifier
+                 .sizeIn(maxWidth = 100.dp)
+                 .align(Alignment.Top),
 diff --git a/app/src/main/java/eu/kanade/presentation/manga/components/MangaToolbar.kt b/app/src/main/java/eu/kanade/presentation/manga/components/MangaToolbar.kt
 index 9a1bbe2..de1dcf9 100644
 --- a/app/src/main/java/eu/kanade/presentation/manga/components/MangaToolbar.kt
@@ -8280,23 +8479,35 @@ index 9a1bbe2..de1dcf9 100644
                          )
                          add(
 diff --git a/app/src/main/java/eu/kanade/presentation/more/LogoHeader.kt b/app/src/main/java/eu/kanade/presentation/more/LogoHeader.kt
-index 8bcfcbe..d575038 100644
+index 8bcfcbe..dc117c3 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/LogoHeader.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/LogoHeader.kt
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,10 @@
  package eu.kanade.presentation.more
  
  import androidx.compose.foundation.Image
++import androidx.compose.foundation.border
 +import androidx.compose.foundation.clickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.layout.Box
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.PaddingValues
  import androidx.compose.foundation.layout.fillMaxWidth
-@@ -13,27 +14,35 @@ import androidx.compose.ui.Modifier
+@@ -8,32 +12,53 @@ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
  import androidx.compose.ui.draw.clip
++import androidx.compose.ui.draw.paint
++import androidx.compose.ui.graphics.Color
  import androidx.compose.ui.layout.ContentScale
  import androidx.compose.ui.res.painterResource
 +import androidx.compose.ui.semantics.Role
  import androidx.compose.ui.unit.dp
++import eu.kanade.presentation.theme.polarisPressDepth
  import eu.kanade.tachiyomi.R
  
  @Composable
@@ -8304,32 +8515,47 @@ index 8bcfcbe..d575038 100644
      iconPadding: PaddingValues = PaddingValues(),
 +    onLogoClick: (() -> Unit)? = null,
  ) {
-+    val clickModifier = if (onLogoClick ==
-+        null
-+    ) {
-+        Modifier
-+    } else {
-+        Modifier.clickable(role = Role.Button, onClick = onLogoClick)
++    val shape = RoundedCornerShape(20.dp)
++    val clickModifier = if (onLogoClick == null) Modifier else {
++        val interaction = remember { MutableInteractionSource() }
++        Modifier.polarisPressDepth(interaction).clickable(
++            interactionSource = interaction,
++            indication = androidx.compose.foundation.LocalIndication.current,
++            role = Role.Button,
++            onClick = onLogoClick,
++        )
 +    }
      Column(
          modifier = Modifier.fillMaxWidth(),
          horizontalAlignment = Alignment.CenterHorizontally,
      ) {
-         Image(
+-        Image(
 -            painter = painterResource(R.drawable.ic_yomotsu_logo),
 -            contentDescription = null,
-+            painter = painterResource(R.drawable.ic_polaris_logo),
-+            contentDescription = if (onLogoClick == null) null else "Polaris",
-             contentScale = ContentScale.Crop,
-             modifier = Modifier
-                 .padding(iconPadding)
-                 .size(72.dp)
+-            contentScale = ContentScale.Crop,
+-            modifier = Modifier
+-                .padding(iconPadding)
+-                .size(72.dp)
 -                .clip(RoundedCornerShape(16.dp)),
-+                .clip(RoundedCornerShape(16.dp))
-+                .then(clickModifier),
-         )
+-        )
 -
 -
++        Box(
++            modifier = Modifier.padding(iconPadding)
++                .size(80.dp)
++                .clip(shape)
++                .then(clickModifier)
++                .paint(painterResource(R.drawable.ic_polaris_depth_background), contentScale = ContentScale.FillBounds)
++                .border(1.dp, Color(0x70D8B78A), shape),
++            contentAlignment = Alignment.Center,
++        ) {
++            Image(
++                painter = painterResource(R.drawable.ic_polaris_logo),
++                contentDescription = if (onLogoClick == null) null else "Polaris",
++                modifier = Modifier.size(66.dp),
++                contentScale = ContentScale.Fit,
++            )
++        }
      }
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt b/app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt
@@ -8565,17 +8791,28 @@ index 3c6a650..acf4a69 100644
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/profile/GrimoireAchievements.kt b/app/src/main/java/eu/kanade/presentation/more/profile/GrimoireAchievements.kt
 new file mode 100644
-index 0000000..30da71e
+index 0000000..3e92be8
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/profile/GrimoireAchievements.kt
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,119 @@
 +package eu.kanade.presentation.more.profile
 +
 +import androidx.compose.foundation.Image
-+import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
 +import androidx.compose.material.icons.Icons
 +import androidx.compose.material.icons.outlined.CheckCircle
-+import androidx.compose.material3.*
++import androidx.compose.material3.Card
++import androidx.compose.material3.CardDefaults
++import androidx.compose.material3.Icon
++import androidx.compose.material3.LinearProgressIndicator
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedCard
++import androidx.compose.material3.Text
 +import androidx.compose.runtime.Composable
 +import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
@@ -8583,6 +8820,7 @@ index 0000000..30da71e
 +import androidx.compose.ui.unit.dp
 +import eu.kanade.domain.ui.model.LauncherIcon
 +import eu.kanade.tachiyomi.data.profile.AchievementProgress
++import eu.kanade.tachiyomi.data.profile.GrimoireAchievement
 +import eu.kanade.tachiyomi.data.profile.ProfileAchievements
 +import tachiyomi.i18n.at.ATMR as MR
 +import tachiyomi.presentation.core.i18n.stringResource
@@ -8594,16 +8832,33 @@ index 0000000..30da71e
 +    unlocked: Set<LauncherIcon>,
 +    rewards: List<LauncherIcon> = LauncherIcon.entries.filter { it != LauncherIcon.DEFAULT },
 +) {
++    val availableGoals = ProfileAchievements.all.filter { it.reward in rewards }
++    val next = availableGoals.filter { it.reward !in unlocked }
++        .maxByOrNull { it.fraction(xp, progress) }
++    val unlockedCount = rewards.count { it in unlocked }
 +    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        Text(stringResource(MR.strings.polaris_achievements), style = MaterialTheme.typography.titleLarge)
 +        Text(
-+            stringResource(MR.strings.polaris_achievements),
-+            style = MaterialTheme.typography.titleLarge,
-+        )
-+        Text(
-+            stringResource(MR.strings.polaris_achievements_help),
++            stringResource(MR.strings.polaris_achievements_overview, unlockedCount, rewards.size),
 +            style = MaterialTheme.typography.bodyMedium,
++            color = MaterialTheme.colorScheme.onSurfaceVariant,
 +        )
-+        rewards.forEach { icon ->
++        if (next != null) {
++            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
++                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
++                        Image(painterResource(next.reward.preview), null, Modifier.size(52.dp))
++                        Column(Modifier.weight(1f)) {
++                            Text(stringResource(MR.strings.polaris_achievement_next), style = MaterialTheme.typography.labelLarge)
++                            Text(stringResource(next.reward.title), style = MaterialTheme.typography.titleMedium)
++                        }
++                    }
++                    AchievementGoal(next, xp, progress)
++                }
++            }
++        }
++        rewards.sortedBy { it in unlocked }.forEach { icon ->
++            val goals = availableGoals.filter { it.reward == icon }.sortedByDescending { it.fraction(xp, progress) }
 +            OutlinedCard(Modifier.fillMaxWidth()) {
 +                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 +                    Row(
@@ -8612,50 +8867,20 @@ index 0000000..30da71e
 +                    ) {
 +                        Image(painterResource(icon.preview), null, Modifier.size(48.dp))
 +                        Column(Modifier.weight(1f)) {
-+                            Text(
-+                                stringResource(icon.title),
-+                                style = MaterialTheme.typography.titleMedium,
-+                            )
++                            Text(stringResource(icon.title), style = MaterialTheme.typography.titleMedium)
 +                            Text(
 +                                stringResource(
 +                                    if (icon in unlocked) MR.strings.polaris_icon_unlocked
-+                                    else MR.strings.polaris_achievement_any
++                                    else MR.strings.polaris_achievement_any,
 +                                ),
 +                                style = MaterialTheme.typography.bodySmall,
 +                            )
 +                        }
-+                    }
-+                    ProfileAchievements.all
-+                        .filter { it.reward == icon }
-+                        .forEach { goal ->
-+                            val amount = goal.value(xp, progress)
-+                            val earned = amount >= goal.target
-+                            Row(
-+                                verticalAlignment = Alignment.CenterVertically,
-+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-+                            ) {
-+                                Column(Modifier.weight(1f)) {
-+                                    Text(
-+                                        stringResource(goal.metric.title),
-+                                        style = MaterialTheme.typography.labelLarge,
-+                                    )
-+                                    Text(
-+                                        stringResource(
-+                                            goal.metric.progress,
-+                                            minOf(amount, goal.target),
-+                                            goal.target,
-+                                        ),
-+                                        style = MaterialTheme.typography.bodySmall,
-+                                    )
-+                                }
-+                                if (earned)
-+                                    Icon(
-+                                        Icons.Outlined.CheckCircle,
-+                                        stringResource(MR.strings.polaris_achievement_earned),
-+                                        tint = MaterialTheme.colorScheme.primary,
-+                                    )
-+                            }
++                        if (icon in unlocked) {
++                            Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
 +                        }
++                    }
++                    goals.forEach { goal -> AchievementGoal(goal, xp, progress) }
 +                }
 +            }
 +        }
@@ -8666,6 +8891,29 @@ index 0000000..30da71e
 +        )
 +    }
 +}
++
++@Composable
++private fun AchievementGoal(goal: GrimoireAchievement, xp: Long, progress: AchievementProgress) {
++    val amount = goal.value(xp, progress).coerceAtMost(goal.target)
++    val fraction = goal.fraction(xp, progress)
++    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
++            Text(stringResource(goal.metric.title), style = MaterialTheme.typography.labelLarge)
++            Text(stringResource(goal.metric.progress, amount, goal.target), style = MaterialTheme.typography.bodySmall)
++            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
++        }
++        if (amount >= goal.target) {
++            Icon(
++                Icons.Outlined.CheckCircle,
++                stringResource(MR.strings.polaris_achievement_earned),
++                tint = MaterialTheme.colorScheme.primary,
++            )
++        }
++    }
++}
++
++private fun GrimoireAchievement.fraction(xp: Long, progress: AchievementProgress): Float =
++    value(xp, progress).coerceAtMost(target).toFloat() / target
 diff --git a/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt b/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt
 index 1ac6581..a07a6b3 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt
@@ -9623,10 +9871,10 @@ index 0000000..198213a
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAppearanceScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAppearanceScreen.kt
-index 7afd0ea..879096e 100644
+index 7afd0ea..4f28015 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAppearanceScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAppearanceScreen.kt
-@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
+@@ -6,34 +6,40 @@ import androidx.compose.runtime.Composable
  import androidx.compose.runtime.ReadOnlyComposable
  import androidx.compose.runtime.getValue
  import androidx.compose.runtime.remember
@@ -9634,7 +9882,11 @@ index 7afd0ea..879096e 100644
  import androidx.compose.ui.platform.LocalContext
  import androidx.core.app.ActivityCompat
  import cafe.adriel.voyager.navigator.LocalNavigator
-@@ -16,9 +17,15 @@ import eu.kanade.domain.ui.model.ThemeMode
+ import cafe.adriel.voyager.navigator.currentOrThrow
+ import eu.kanade.domain.ui.UiPreferences
++import eu.kanade.domain.ui.model.PolarisDepthMode
+ import eu.kanade.domain.ui.model.TabletUiMode
+ import eu.kanade.domain.ui.model.ThemeMode
  import eu.kanade.domain.ui.model.setAppCompatDelegateThemeMode
  import eu.kanade.presentation.more.settings.Preference
  import eu.kanade.presentation.more.settings.screen.appearance.AppLanguageScreen
@@ -9650,7 +9902,9 @@ index 7afd0ea..879096e 100644
  import kotlinx.datetime.TimeZone
  import kotlinx.datetime.toJavaLocalDateTime
  import kotlinx.datetime.toLocalDateTime
-@@ -27,13 +34,10 @@ import tachiyomi.presentation.core.i18n.stringResource
+ import tachiyomi.i18n.MR
++import tachiyomi.i18n.at.ATMR
+ import tachiyomi.presentation.core.i18n.stringResource
  import tachiyomi.presentation.core.util.collectAsState
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
@@ -9665,7 +9919,7 @@ index 7afd0ea..879096e 100644
  
      @Composable
      override fun getPreferences(): List<Preference> {
-@@ -46,10 +50,41 @@ object SettingsAppearanceScreen : SearchableSettings {
+@@ -46,10 +52,41 @@ object SettingsAppearanceScreen : SearchableSettings {
      }
  
      @Composable
@@ -9710,7 +9964,7 @@ index 7afd0ea..879096e 100644
  
          val themeModePref = uiPreferences.themeMode
          val themeMode by themeModePref.collectAsState()
-@@ -62,102 +97,127 @@ object SettingsAppearanceScreen : SearchableSettings {
+@@ -62,102 +99,136 @@ object SettingsAppearanceScreen : SearchableSettings {
  
          return Preference.PreferenceGroup(
              title = stringResource(MR.strings.pref_category_theme),
@@ -9846,6 +10100,15 @@ index 7afd0ea..879096e 100644
 +                    Preference.PreferenceItem.TextPreference(
 +                        title = stringResource(MR.strings.pref_app_language),
 +                        onClick = { navigator.push(AppLanguageScreen()) },
++                    ),
++                    Preference.PreferenceItem.ListPreference(
++                        preference = uiPreferences.polarisDepthMode,
++                        title = stringResource(ATMR.strings.polaris_depth_mode),
++                        entries = mapOf(
++                            PolarisDepthMode.AUTOMATIC to stringResource(ATMR.strings.polaris_depth_automatic),
++                            PolarisDepthMode.FULL to stringResource(ATMR.strings.polaris_depth_full),
++                            PolarisDepthMode.REDUCED to stringResource(ATMR.strings.polaris_depth_reduced),
++                        ),
 +                    ),
 +                    Preference.PreferenceItem.ListPreference(
 +                        preference = uiPreferences.tabletUiMode,
@@ -11147,7 +11410,7 @@ index a198c3f..9a3e84f 100644
                      preference = translationPreferences.translationEngineTemperature(),
                      title = stringResource(ATMR.strings.pref_engine_temperature),
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index 7f411fd..c9c9905 100644
+index 7f411fd..585eb72 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -11212,7 +11475,7 @@ index 7f411fd..c9c9905 100644
  
      // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
 -    private const val POLARIS_READER_REVISION = "P20261031.2"
-+    private const val POLARIS_READER_REVISION = "P20261205.6"
++    private const val POLARIS_READER_REVISION = "P20261206.1"
  
      @Composable
      override fun Content() {
@@ -13882,11 +14145,62 @@ index 8ea31cd..531adeb 100644
 +        data class Genre(val name: String, val works: Int, val chapters: Long, val duration: Long)
 +    }
  }
+diff --git a/app/src/main/java/eu/kanade/presentation/theme/PolarisDepth.kt b/app/src/main/java/eu/kanade/presentation/theme/PolarisDepth.kt
+new file mode 100644
+index 0000000..e631353
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/presentation/theme/PolarisDepth.kt
+@@ -0,0 +1,34 @@
++package eu.kanade.presentation.theme
++
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.tween
++import androidx.compose.foundation.interaction.InteractionSource
++import androidx.compose.foundation.interaction.collectIsPressedAsState
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.staticCompositionLocalOf
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.TransformOrigin
++import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.unit.dp
++
++internal val LocalPolarisDepthMotion = staticCompositionLocalOf { false }
++
++@Composable
++internal fun Modifier.polarisPressDepth(interaction: InteractionSource): Modifier {
++    if (!LocalPolarisDepthMotion.current) return this
++    val pressed = interaction.collectIsPressedAsState()
++    val depth = animateFloatAsState(
++        targetValue = if (pressed.value) 1f else 0f,
++        animationSpec = tween(if (pressed.value) 110 else 170),
++        label = "polarisPressDepth",
++    )
++    return graphicsLayer {
++        val amount = depth.value
++        transformOrigin = TransformOrigin(0.25f, 0.5f)
++        cameraDistance = 24.dp.toPx()
++        rotationY = -5f * amount
++        rotationX = 2f * amount
++        scaleX = 1f - 0.018f * amount
++        scaleY = scaleX
++    }
++}
 diff --git a/app/src/main/java/eu/kanade/presentation/theme/TachiyomiTheme.kt b/app/src/main/java/eu/kanade/presentation/theme/TachiyomiTheme.kt
-index d0e607f..a81bf4f 100644
+index d0e607f..4a68dd9 100644
 --- a/app/src/main/java/eu/kanade/presentation/theme/TachiyomiTheme.kt
 +++ b/app/src/main/java/eu/kanade/presentation/theme/TachiyomiTheme.kt
-@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
+@@ -1,14 +1,18 @@
+ package eu.kanade.presentation.theme
+ 
++import android.animation.ValueAnimator
+ import android.content.Context
+ import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.material3.ColorScheme
+ import androidx.compose.material3.MaterialExpressiveTheme
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.remember
  import androidx.compose.ui.platform.LocalContext
  import eu.kanade.domain.ui.UiPreferences
  import eu.kanade.domain.ui.model.AppTheme
@@ -13894,7 +14208,7 @@ index d0e607f..a81bf4f 100644
  import eu.kanade.presentation.theme.colorscheme.BaseColorScheme
  import eu.kanade.presentation.theme.colorscheme.CatppuccinColorScheme
  import eu.kanade.presentation.theme.colorscheme.GreenAppleColorScheme
-@@ -16,20 +17,22 @@ import eu.kanade.presentation.theme.colorscheme.LavenderColorScheme
+@@ -16,20 +20,24 @@ import eu.kanade.presentation.theme.colorscheme.LavenderColorScheme
  import eu.kanade.presentation.theme.colorscheme.MidnightDuskColorScheme
  import eu.kanade.presentation.theme.colorscheme.MonetColorScheme
  import eu.kanade.presentation.theme.colorscheme.MonochromeColorScheme
@@ -13919,10 +14233,37 @@ index d0e607f..a81bf4f 100644
 -import eu.kanade.presentation.theme.colorscheme.TwilightColorScheme
 -import eu.kanade.presentation.theme.colorscheme.OrchidColorScheme
 -import eu.kanade.presentation.theme.colorscheme.AutumnColorScheme
++import eu.kanade.tachiyomi.util.system.DeviceWorkloadPolicy
++import tachiyomi.presentation.core.util.collectAsState
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
  
-@@ -63,14 +66,15 @@ private fun BaseTachiyomiTheme(
+@@ -39,12 +47,18 @@ fun TachiyomiTheme(
+     amoled: Boolean? = null,
+     content: @Composable () -> Unit,
+ ) {
+-    val uiPreferences = Injekt.get<UiPreferences>()
+-    BaseTachiyomiTheme(
+-        appTheme = appTheme ?: uiPreferences.appTheme.get(),
+-        isAmoled = amoled ?: uiPreferences.themeDarkAmoled.get(),
+-        content = content,
+-    )
++    val uiPreferences = remember { Injekt.get<UiPreferences>() }
++    val context = LocalContext.current
++    val depthMode by uiPreferences.polarisDepthMode.collectAsState()
++    val capableDevice = remember(context) { DeviceWorkloadPolicy.current(context).imageDecoders > 1 }
++    val depthMotion = depthMode.allowsMotion(capableDevice, ValueAnimator.areAnimatorsEnabled())
++    CompositionLocalProvider(LocalPolarisDepthMotion provides depthMotion) {
++        BaseTachiyomiTheme(
++            appTheme = appTheme ?: uiPreferences.appTheme.get(),
++            isAmoled = amoled ?: uiPreferences.themeDarkAmoled.get(),
++            content = content,
++        )
++    }
+ }
+ 
+ @Composable
+@@ -63,14 +77,15 @@ private fun BaseTachiyomiTheme(
      val context = LocalContext.current
      val isDark = isSystemInDarkTheme()
      MaterialExpressiveTheme(
@@ -13946,7 +14287,7 @@ index d0e607f..a81bf4f 100644
          content = content,
      )
  }
-@@ -81,11 +85,12 @@ private fun getThemeColorScheme(
+@@ -81,11 +96,12 @@ private fun getThemeColorScheme(
      isDark: Boolean,
      isAmoled: Boolean,
  ): ColorScheme {
@@ -13964,7 +14305,7 @@ index d0e607f..a81bf4f 100644
      return colorScheme.getColorScheme(
          isDark = isDark,
          isAmoled = isAmoled,
-@@ -93,24 +98,28 @@ private fun getThemeColorScheme(
+@@ -93,24 +109,28 @@ private fun getThemeColorScheme(
      )
  }
  
@@ -14173,10 +14514,18 @@ index 0000000..59585d9
 +        )
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
-index 0086c13..a5987e6 100644
+index 0086c13..fa6a526 100644
 --- a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
-@@ -25,23 +25,37 @@ import androidx.compose.material3.TextButton
+@@ -17,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
+ import androidx.compose.material3.FilterChip
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.IconButton
++import androidx.compose.material3.LinearProgressIndicator
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Scaffold
+@@ -25,23 +26,37 @@ import androidx.compose.material3.TextButton
  import androidx.compose.material3.TopAppBar
  import androidx.compose.material3.TopAppBarDefaults
  import androidx.compose.runtime.Composable
@@ -14214,7 +14563,7 @@ index 0086c13..a5987e6 100644
      private val mangaTitle: String,
  ) : Screen() {
  
-@@ -49,6 +63,18 @@ class TranslationGlossaryScreen(
+@@ -49,6 +64,21 @@ class TranslationGlossaryScreen(
      @Composable
      override fun Content() {
          val navigator = LocalNavigator.currentOrThrow
@@ -14225,6 +14574,9 @@ index 0086c13..a5987e6 100644
 +        val selectedPreference = remember { GlossaryStandbyJob.selectedWorks() }
 +        val selectedWorks by selectedPreference.collectAsState()
 +        val standbySelected = mangaId.toString() in selectedWorks
++        val focusPreference = remember { GlossaryStandbyJob.focusedWork() }
++        val focus by focusPreference.collectAsState()
++        val focused = focus.substringBefore(':') == mangaId.toString()
 +        val progressPreference = remember(mangaId) { GlossaryStandbyJob.progress(mangaId) }
 +        val progress by progressPreference.collectAsState()
 +        val standbyEvidence = remember(progress) { GlossaryStandbyJob.decode(progress) }
@@ -14233,7 +14585,7 @@ index 0086c13..a5987e6 100644
          val translationContext = remember(mangaTitle) {
              ComicTranslationContext(mangaTitle = mangaTitle, chapterName = "")
          }
-@@ -69,6 +95,10 @@ class TranslationGlossaryScreen(
+@@ -69,6 +99,10 @@ class TranslationGlossaryScreen(
              learnedCorrectionCount = TranslationGlossaryManager.learnedCorrectionCount(translationContext)
          }
  
@@ -14244,39 +14596,60 @@ index 0086c13..a5987e6 100644
          Scaffold(
              topBar = {
                  TopAppBar(
-@@ -112,6 +142,70 @@ class TranslationGlossaryScreen(
+@@ -112,6 +146,91 @@ class TranslationGlossaryScreen(
                              color = MaterialTheme.colorScheme.onSurfaceVariant,
                              modifier = Modifier.padding(bottom = 12.dp),
                          )
-+                        Button(
-+                            enabled = standbyAllowed || standbySelected,
-+                            onClick = {
-+                                val workId = mangaId.toString()
-+                                val current = selectedPreference.get()
-+                                if (workId in current) {
-+                                    selectedPreference.set(current - workId)
-+                                } else if (standbyPermission.get()) {
-+                                    selectedPreference.set(current + workId)
-+                                    GlossaryStandbyJob.runSoon(appContext)
-+                                }
-+                            },
-+                        ) {
++                        if (focused) {
 +                            Text(
-+                                stringResource(
-+                                    if (standbySelected) ATMR.strings.polaris_glossary_standby_stop
-+                                    else ATMR.strings.polaris_glossary_standby_start,
-+                                ),
++                                text = stringResource(ATMR.strings.polaris_glossary_focus_running),
++                                style = MaterialTheme.typography.bodyMedium,
++                            )
++                            standbyEvidence.pending.values.lastOrNull { it.pageCount > 0 && it.retryAfter == 0L }?.let { page ->
++                                LinearProgressIndicator(
++                                    progress = { (page.nextPage.toFloat() / page.pageCount).coerceIn(0f, 1f) },
++                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
++                                )
++                                Text(
++                                    text = stringResource(
++                                        ATMR.strings.polaris_glossary_focus_progress, page.nextPage, page.pageCount,
++                                    ),
++                                    style = MaterialTheme.typography.bodySmall,
++                                )
++                            }
++                            TextButton(onClick = { GlossaryStandbyJob.finishFocused(appContext, mangaId, true) }) {
++                                Text(stringResource(ATMR.strings.polaris_glossary_focus_background))
++                            }
++                            TextButton(onClick = { GlossaryStandbyJob.finishFocused(appContext, mangaId, false) }) {
++                                Text(stringResource(ATMR.strings.polaris_glossary_focus_cancel))
++                            }
++                        } else {
++                            Button(onClick = { GlossaryStandbyJob.startFocused(appContext, mangaId, mangaTitle) }) {
++                                Text(stringResource(ATMR.strings.polaris_glossary_focus))
++                            }
++                            TextButton(
++                                enabled = standbyAllowed || standbySelected,
++                                onClick = {
++                                    GlossaryStandbyJob.finishFocused(appContext, mangaId, background = !standbySelected)
++                                },
++                            ) {
++                                Text(
++                                    stringResource(
++                                        if (standbySelected) ATMR.strings.polaris_glossary_standby_stop
++                                        else ATMR.strings.polaris_glossary_standby_start,
++                                    ),
++                                )
++                            }
++                            Text(
++                                text = when {
++                                    !standbyAllowed -> stringResource(ATMR.strings.polaris_glossary_standby_permission)
++                                    standbySelected -> stringResource(ATMR.strings.polaris_glossary_standby_queued)
++                                    else -> stringResource(ATMR.strings.polaris_glossary_standby_work_summary)
++                                },
++                                style = MaterialTheme.typography.bodySmall,
++                                color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                            )
 +                        }
-+                        Text(
-+                            text = when {
-+                                !standbyAllowed -> stringResource(ATMR.strings.polaris_glossary_standby_permission)
-+                                standbySelected -> stringResource(ATMR.strings.polaris_glossary_standby_queued)
-+                                else -> stringResource(ATMR.strings.polaris_glossary_standby_work_summary)
-+                            },
-+                            style = MaterialTheme.typography.bodySmall,
-+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-+                        )
 +                        if (standbyEvidence.referenceMode && standbyEvidence.completed.isNotEmpty()) {
 +                            Text(
 +                                text = stringResource(
@@ -14315,7 +14688,7 @@ index 0086c13..a5987e6 100644
                          if (learnedCorrectionCount > 0) {
                              Text(
                                  text = "$learnedCorrectionCount correções manuais aprendidas nesta obra.",
-@@ -204,6 +298,26 @@ class TranslationGlossaryScreen(
+@@ -204,6 +323,26 @@ class TranslationGlossaryScreen(
                      }
                  }
  
@@ -14342,7 +14715,7 @@ index 0086c13..a5987e6 100644
                  if (entries.isEmpty()) {
                      item {
                          Text(
-@@ -394,6 +508,7 @@ private fun TranslationMemoryEntryType.displayLabel(isProtected: Boolean): Strin
+@@ -394,6 +533,7 @@ private fun TranslationMemoryEntryType.displayLabel(isProtected: Boolean): Strin
          TranslationMemoryEntryType.TITLE -> "Título"
          TranslationMemoryEntryType.TECHNIQUE -> "Técnica"
          TranslationMemoryEntryType.MANUAL_CORRECTION -> "Correção aprendida"
@@ -14351,27 +14724,64 @@ index 0086c13..a5987e6 100644
      return if (isProtected) "$label protegido" else label
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/util/Navigator.kt b/app/src/main/java/eu/kanade/presentation/util/Navigator.kt
-index 1b49fa7..0e810d6 100644
+index 1b49fa7..b3c73a4 100644
 --- a/app/src/main/java/eu/kanade/presentation/util/Navigator.kt
 +++ b/app/src/main/java/eu/kanade/presentation/util/Navigator.kt
-@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
+@@ -4,16 +4,27 @@ import androidx.activity.compose.BackHandler
+ import androidx.compose.animation.AnimatedContent
  import androidx.compose.animation.AnimatedContentTransitionScope
  import androidx.compose.animation.ContentTransform
++import androidx.compose.animation.EnterExitState
++import androidx.compose.animation.core.animateFloat
++import androidx.compose.animation.core.tween
++import androidx.compose.animation.fadeIn
++import androidx.compose.animation.fadeOut
++import androidx.compose.animation.togetherWith
++import androidx.compose.foundation.layout.Box
  import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.runtime.ProvidableCompositionLocal
  import androidx.compose.runtime.staticCompositionLocalOf
  import androidx.compose.ui.Modifier
-@@ -14,6 +15,7 @@ import cafe.adriel.voyager.core.screen.uniqueScreenKey
++import androidx.compose.ui.graphics.graphicsLayer
+ import cafe.adriel.voyager.core.screen.Screen
+ import cafe.adriel.voyager.core.screen.ScreenKey
+ import cafe.adriel.voyager.core.screen.uniqueScreenKey
  import cafe.adriel.voyager.core.stack.StackEvent
  import cafe.adriel.voyager.navigator.Navigator
  import cafe.adriel.voyager.transitions.ScreenTransitionContent
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
++import eu.kanade.presentation.theme.LocalPolarisDepthMotion
  import soup.compose.material.motion.animation.materialSharedAxisX
  import soup.compose.material.motion.animation.rememberSlideDistance
  
-@@ -60,6 +62,11 @@ fun ScreenTransition(
+@@ -41,15 +52,18 @@ fun DefaultNavigatorScreenTransition(
      modifier: Modifier = Modifier,
+ ) {
+     val slideDistance = rememberSlideDistance()
++    val depth = LocalPolarisDepthMotion.current
++    val forward = navigator.lastEvent != StackEvent.Pop
+     ScreenTransition(
+         navigator = navigator,
+         transition = {
+-            materialSharedAxisX(
+-                forward = navigator.lastEvent != StackEvent.Pop,
++            if (depth) materialSharedAxisX(
++                forward = forward,
+                 slideDistance = slideDistance,
+-            )
++            ) else fadeIn(tween(130)) togetherWith fadeOut(tween(110))
+         },
+         modifier = modifier,
++        perspective = if (depth) (if (forward) 5f else -5f) else 0f,
+     )
+ }
+ 
+@@ -58,8 +72,14 @@ fun ScreenTransition(
+     navigator: Navigator,
+     transition: AnimatedContentTransitionScope<Screen>.() -> ContentTransform,
+     modifier: Modifier = Modifier,
++    perspective: Float = 0f,
      content: ScreenTransitionContent = { it.Content() },
  ) {
 +    LaunchedEffect(navigator.lastItem) {
@@ -14382,6 +14792,32 @@ index 1b49fa7..0e810d6 100644
      AnimatedContent(
          targetState = navigator.lastItem,
          transitionSpec = transition,
+@@ -67,7 +87,24 @@ fun ScreenTransition(
+         label = "transition",
+     ) { screen ->
+         navigator.saveableState("transition", screen) {
+-            content(screen)
++            if (perspective == 0f) {
++                content(screen)
++            } else {
++                val rotation = this.transition.animateFloat(
++                    transitionSpec = { tween(220) },
++                    label = "polarisNavigationDepth",
++                ) { state ->
++                    when (state) {
++                        EnterExitState.PreEnter -> perspective
++                        EnterExitState.Visible -> 0f
++                        EnterExitState.PostExit -> -perspective
++                    }
++                }
++                Box(Modifier.graphicsLayer {
++                    rotationY = rotation.value
++                    cameraDistance = size.width.coerceAtLeast(1f) * 2.5f
++                }) { content(screen) }
++            }
+         }
+     }
+ 
 diff --git a/app/src/main/java/eu/kanade/presentation/webview/WebViewScreenContent.kt b/app/src/main/java/eu/kanade/presentation/webview/WebViewScreenContent.kt
 index d8c786f..9d1812e 100644
 --- a/app/src/main/java/eu/kanade/presentation/webview/WebViewScreenContent.kt
@@ -14719,7 +15155,7 @@ index d8c786f..9d1812e 100644
                  },
              )
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/App.kt b/app/src/main/java/eu/kanade/tachiyomi/App.kt
-index 6707d1a..f871b6a 100644
+index 6707d1a..0c72595 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/App.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/App.kt
 @@ -20,7 +20,6 @@ import coil3.memory.MemoryCache
@@ -14810,7 +15246,7 @@ index 6707d1a..f871b6a 100644
  
          // TLS 1.3 support for Android < 10
          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-@@ -101,32 +128,78 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -101,32 +128,81 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
          Injekt.importModule(AppModule(this))
          Injekt.importModule(DomainModule())
  
@@ -14830,6 +15266,9 @@ index 6707d1a..f871b6a 100644
 +            val runtimeDiagnostics = RuntimeDiagnostics(this)
 +            registerActivityLifecycleCallbacks(runtimeDiagnostics)
 +            scope.launch { runtimeDiagnostics.observe(basePreferences) }
++            scope.launch(Dispatchers.IO) {
++                eu.kanade.translation.GlossaryStandbyJob.restoreSchedule(this@App, basePreferences.glossaryStandby.get())
++            }
 +            scope.launch(Dispatchers.IO) {
 +                initialScreenDrawn.await()
 +                Injekt.get<SourceManager>().isInitialized.first { it }
@@ -14900,7 +15339,7 @@ index 6707d1a..f871b6a 100644
                          setContentIntent(pendingIntent)
                      }
                  } else {
-@@ -150,7 +223,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -150,7 +226,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
              if (!preference.isSet()) preference.set(GLUtil.DEVICE_TEXTURE_LIMIT)
          }
  
@@ -14910,7 +15349,7 @@ index 6707d1a..f871b6a 100644
              .onEach { ImageUtil.hardwareBitmapThreshold = it }
              .launchIn(scope)
  
-@@ -160,16 +234,24 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -160,16 +237,24 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
          WidgetManager(Injekt.get(), Injekt.get()).apply { init(scope) }
  
          if (!LogcatLogger.isInstalled) {
@@ -14940,7 +15379,7 @@ index 6707d1a..f871b6a 100644
      }
  
      private fun initializeMigrator() {
-@@ -188,59 +270,67 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
+@@ -188,59 +273,67 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
      }
  
      override fun newImageLoader(context: Context): ImageLoader {
@@ -23045,10 +23484,18 @@ index 7689f47..91456ef 100644
      }
  
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/notification/Notifications.kt b/app/src/main/java/eu/kanade/tachiyomi/data/notification/Notifications.kt
-index 729fd63..82c2131 100644
+index 729fd63..12972b1 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/notification/Notifications.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/notification/Notifications.kt
-@@ -80,6 +80,7 @@ object Notifications {
+@@ -49,6 +49,7 @@ object Notifications {
+     const val ID_TRANSLATION_PROGRESS = -801
+     const val CHANNEL_TRANSLATION_ERROR = "translation_error_channel"
+     const val ID_TRANSLATION_ERROR = -802
++    const val ID_GLOSSARY_PROGRESS = -803
+ 
+     /**
+      * Notification channel and ids used by the library updater.
+@@ -80,6 +81,7 @@ object Notifications {
      private const val GROUP_APK_UPDATES = "group_apk_updates"
      const val CHANNEL_APP_UPDATE = "app_apk_update_channel"
      const val ID_APP_UPDATER = 1
@@ -32162,10 +32609,10 @@ index 0000000..7c3c569
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
 new file mode 100644
-index 0000000..8a0824a
+index 0000000..1d657df
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
-@@ -0,0 +1,1385 @@
+@@ -0,0 +1,1427 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -32250,11 +32697,25 @@ index 0000000..8a0824a
 +    private data class CoverChoice(val url: String, val sourceId: Long?, val strategy: String)
 +
 +    private val invalidated = ConcurrentHashMap.newKeySet<Long>()
++    private val portugueseChecks = ConcurrentHashMap<Long, Long>()
 +    private val searchBackoff = LibrarySourceBackoff()
 +    private val sourceHealth = SourceSearchHealth(preferences.sourceSearchHealth)
 +
 +    fun invalidate(workId: Long) {
 +        invalidated += workId
++    }
++
++    internal fun allowPortugueseChapterSearch(workId: Long): Boolean {
++        val now = android.os.SystemClock.elapsedRealtime()
++        if (portugueseChecks.size > 256) portugueseChecks.entries.removeIf { now - it.value >= 180_000 }
++        var allowed = false
++        portugueseChecks.compute(workId) { _, previous ->
++            if (previous == null || now - previous >= 180_000) {
++                allowed = true
++                now
++            } else previous
++        }
++        return allowed
 +    }
 +
 +    internal fun saveSearchHealth() = sourceHealth.flush(System.currentTimeMillis())
@@ -32350,6 +32811,7 @@ index 0000000..8a0824a
 +        recoverOnly: Boolean = false,
 +        foreground: Boolean = false,
 +        requestedChapter: ChapterVersions.Key? = null,
++        preferPortugueseChapter: Boolean = false,
 +        completeDiscovery: Boolean = false,
 +        libraryBackground: Boolean = false,
 +        preferCoverRecovery: Boolean = false,
@@ -32466,8 +32928,9 @@ index 0000000..8a0824a
 +        }
 +        val enabled by lazy(LazyThreadSafetyMode.NONE) { enabledSources() }
 +        val fingerprint by lazy(LazyThreadSafetyMode.NONE) { fingerprint(enabled) }
++        val targetedPortuguese = preferPortugueseChapter && requestedChapter != null
 +        var discover = !quickLibraryPass && pinned == null && (allowDiscovery || source is StubSource) &&
-+            (needsDiscovery(manga, enabled, fingerprint) || canRecoverCover)
++            (targetedPortuguese || needsDiscovery(manga, enabled, fingerprint) || canRecoverCover)
 +        val catalogs = mutableListOf<Catalog>()
 +        val coverCandidates = mutableListOf<Catalog>()
 +        val bindings = mutableListOf<WorkSource>()
@@ -32587,7 +33050,12 @@ index 0000000..8a0824a
 +                    cached.readability
 +                } else {
 +                    val provider = sourceManager.get(catalog.binding.sourceId) as? HttpSource
-+                    val sample = if (recoveringFavorite) catalog.chapters.take(1) else catalog.chapters
++                    val sample = when {
++                        targetedPortuguese -> catalog.chapters.filter { ChapterVersions.key(asChapter(it)) == requestedChapter }.take(1)
++                        recoveringFavorite -> catalog.chapters.take(1)
++                        else -> catalog.chapters
++                    }
++                    if (sample.isEmpty()) return catalog
 +                    try {
 +                        val readable = if (provider == null) false
 +                            else if (libraryBackground) {
@@ -32717,17 +33185,28 @@ index 0000000..8a0824a
 +            // fallback editions are bounded, but a larger overlapping catalogue must not erase
 +            // an origin containing the only available later chapters.
 +            val covered = mutableSetOf<ChapterVersions.Key>()
++            val readingLanguageCoverage = mutableMapOf<Int, MutableSet<ChapterVersions.Key>>()
 +            var redundantSlots = 0
 +            val reserveRoot = catalogs.any { it.binding.key == root.key }
 +            val keep =
 +                catalogs.filter { entry ->
 +                    val contributes = entry.chapterKeys.any { it !in covered }
++                    val readingLanguage = languageRank(entry.binding.language).coerceAtLeast(1)
++                    val languageCoverage = if (readingLanguage <= 2 && entry.binding.readability != "sample_failed") {
++                        readingLanguageCoverage.getOrPut(readingLanguage) { mutableSetOf() }
++                    } else null
++                    val contributesInLanguage = languageCoverage?.let { coverage ->
++                        entry.chapterKeys.any { it !in coverage }
++                    } == true
 +                    val isRoot = entry.binding.key == root.key
 +                    val fallback =
 +                        !isRoot && redundantSlots < MAX_ACTIVE_CATALOGS - if (reserveRoot) 1 else 0
-+                    val selected = fallback || isRoot || contributes
++                    val selected = fallback || isRoot || contributes || contributesInLanguage
 +                    if (!isRoot && selected) redundantSlots++
-+                    if (selected) covered += entry.chapterKeys
++                    if (selected) {
++                        covered += entry.chapterKeys
++                        languageCoverage?.addAll(entry.chapterKeys)
++                    }
 +                    selected
 +                }
 +            catalogs.retainAll(keep.toSet())
@@ -32945,7 +33424,11 @@ index 0000000..8a0824a
 +            } else {
 +                null
 +            }
-+            val remembered = active + listOfNotNull(knownPortugueseFallback)
++            val knownPortuguese = if (targetedPortuguese) {
++                settings.candidates.filter { !it.active && it.key != root.key && languageRank(it.language) < 2 }
++                    .sortedBy { languageRank(it.language) }.take(3)
++            } else emptyList()
++            val remembered = active + knownPortuguese + listOfNotNull(knownPortugueseFallback)
 +            val enabledRemembered = if (quickLibraryPass) {
 +                val isEnabled = enabledSourceFilter()
 +                remembered.filter { (sourceManager.get(it.sourceId) as? HttpSource)?.let(isEnabled) == true }
@@ -33018,7 +33501,8 @@ index 0000000..8a0824a
 +                        catalog.binding.key != root.key &&
 +                            catalog.binding.readability == "sample_passed" &&
 +                            (languagePriority == null || languageRank(catalog.binding.language) <= languagePriority) &&
-+                            (languagePriority == null || languagePriority >= 2 || highestWholeChapter(catalog) >= knownEnglishEnd) &&
++                            (requestedChapter != null || languagePriority == null || languagePriority >= 2 ||
++                                highestWholeChapter(catalog) >= knownEnglishEnd) &&
 +                            if (requestedChapter != null) {
 +                                requestedChapter in catalog.chapterKeys
 +                            } else {
@@ -33173,6 +33657,11 @@ index 0000000..8a0824a
 +                    } else {
 +                        candidates(providers).collect { (_, prepared) -> collect(prepared) }
 +                    }
++                } else if (targetedPortuguese) {
++                    val stopped = searchProviders(providers.filter { languageRank(it.lang) < 2 }, DISCOVERY_TIMEOUT) {
++                        hasUsableAlternative(1)
++                    }
++                    incomplete = incomplete || stopped == null
 +                } else if (recoveringFavorite) {
 +                    for ((priority, group) in providers.groupBy { languageRank(it.lang) }) {
 +                        val stopped = searchProviders(group, RECOVERY_LANGUAGE_TIMEOUT) { hasUsableAlternative(priority) }
@@ -33502,7 +33991,7 @@ index 0000000..8a0824a
 +        private fun languageRank(language: String): Int =
 +            when (language.lowercase().replace('_', '-')) {
 +                "pt-br" -> 0
-+                "pt" -> 1
++                "pt", "pt-pt" -> 1
 +                "en" -> 2
 +                else -> 3
 +            }
@@ -33525,7 +34014,7 @@ index 0000000..8a0824a
 +            }
 +        }
 +
-+        private val DEFAULT_SEARCH_LANGUAGES = setOf("en", "pt", "pt-br")
++        private val DEFAULT_SEARCH_LANGUAGES = setOf("en", "pt", "pt-br", "pt-pt")
 +        private const val HEALTH_TTL = 10 * 60 * 1000L
 +        private val workGate = WorkRefreshGate()
 +        private val sourceBackoff = LibrarySourceBackoff()
@@ -33553,10 +34042,10 @@ index 0000000..8a0824a
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt
 new file mode 100644
-index 0000000..90dc7e5
+index 0000000..c6faf56
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,83 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import kotlinx.coroutines.CancellationException
@@ -33574,18 +34063,21 @@ index 0000000..90dc7e5
 +        onlineSourceIds: Set<Long>,
 +        downloadedIds: Set<Long>,
 +        downloadedOnly: Boolean,
++        rootLanguage: String? = null,
 +    ): List<Chapter> {
 +        val requestedKey = ChapterVersions.key(requested)
 +        return versions
 +            .filter {
 +                val sourceId = ChapterOrigin.from(it.memo)?.sourceId ?: rootSource
 +                it.id != requested.id &&
++                    ChapterOrigin.from(it.memo)?.quarantined != true &&
 +                    ChapterVersions.key(it) == requestedKey &&
 +                    (pinnedSource == null || sourceId == pinnedSource) &&
 +                    (it.id in downloadedIds || (!downloadedOnly && sourceId in onlineSourceIds))
 +            }
 +            .sortedWith(
-+                compareByDescending<Chapter> { it.id in downloadedIds }
++                compareBy<Chapter> { ChapterVersions.portuguesePriority(it, rootLanguage) }
++                    .thenByDescending { it.id in downloadedIds }
 +                    .thenByDescending { ChapterOrigin.from(it.memo)?.available != false }
 +                    .thenBy { ChapterOrigin.from(it.memo)?.rank ?: 0 }
 +            )
@@ -33599,17 +34091,11 @@ index 0000000..90dc7e5
 +        fetch: suspend (T) -> Unit,
 +        discard: (T) -> Unit,
 +        discoverAlternatives: (suspend () -> List<T>)? = null,
++        preferBeforeRequested: (suspend () -> List<T>)? = null,
++        discoverBeforeRequested: (suspend () -> List<T>)? = null,
++        preferAfterFailure: (suspend () -> List<T>)? = null,
++        discoverAfterFailure: (suspend () -> List<T>)? = null,
 +    ): T {
-+        val firstError =
-+            try {
-+                fetch(requested)
-+                return requested
-+            } catch (cancelled: CancellationException) {
-+                throw cancelled
-+            } catch (error: Exception) {
-+                discard(requested)
-+                error
-+            }
 +        suspend fun tryCandidates(candidates: List<T>): T? {
 +            for (candidate in candidates.take(3)) {
 +                try {
@@ -33624,7 +34110,21 @@ index 0000000..90dc7e5
 +            }
 +            return null
 +        }
-+        return tryCandidates(alternatives())
++        preferBeforeRequested?.let { tryCandidates(it()) }?.let { return it }
++        discoverBeforeRequested?.let { tryCandidates(it()) }?.let { return it }
++        val firstError =
++            try {
++                fetch(requested)
++                return requested
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (error: Exception) {
++                discard(requested)
++                error
++            }
++        return preferAfterFailure?.let { tryCandidates(it()) }
++            ?: discoverAfterFailure?.let { tryCandidates(it()) }
++            ?: tryCandidates(alternatives())
 +            ?: discoverAlternatives?.let { tryCandidates(it()) }
 +            ?: throw firstError
 +    }
@@ -39248,18 +39748,44 @@ index 0000000..408d0eb
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/home/HomeScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/home/HomeScreen.kt
-index a2fd5f6..46f867e 100644
+index a2fd5f6..b8b6853 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/home/HomeScreen.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/home/HomeScreen.kt
-@@ -36,6 +36,7 @@ import cafe.adriel.voyager.navigator.tab.TabNavigator
+@@ -3,6 +3,8 @@ package eu.kanade.tachiyomi.ui.home
+ import androidx.activity.compose.BackHandler
+ import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.AnimatedVisibility
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.tween
+ import androidx.compose.animation.expandVertically
+ import androidx.compose.animation.shrinkVertically
+ import androidx.compose.animation.togetherWith
+@@ -25,6 +27,8 @@ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.style.TextOverflow
+@@ -34,8 +38,10 @@ import cafe.adriel.voyager.navigator.currentOrThrow
+ import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
+ import cafe.adriel.voyager.navigator.tab.TabNavigator
  import eu.kanade.domain.source.service.SourcePreferences
++import eu.kanade.presentation.theme.LocalPolarisDepthMotion
  import eu.kanade.presentation.util.Screen
  import eu.kanade.presentation.util.isTabletUi
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
  import eu.kanade.tachiyomi.ui.browse.BrowseTab
  import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
  import eu.kanade.tachiyomi.ui.history.HistoryTab
-@@ -86,6 +87,9 @@ object HomeScreen : Screen() {
+@@ -82,10 +88,14 @@ object HomeScreen : Screen() {
+     @Composable
+     override fun Content() {
+         val navigator = LocalNavigator.currentOrThrow
++        val depthMotion = LocalPolarisDepthMotion.current
+         TabNavigator(
              tab = LibraryTab,
              key = TabNavigatorKey,
          ) { tabNavigator ->
@@ -39269,6 +39795,63 @@ index a2fd5f6..46f867e 100644
              // Provide usable navigator to content screen
              CompositionLocalProvider(LocalNavigator provides navigator) {
                  Scaffold(
+@@ -126,7 +136,7 @@ object HomeScreen : Screen() {
+                         AnimatedContent(
+                             targetState = tabNavigator.current,
+                             transitionSpec = {
+-                                materialFadeThroughIn(initialScale = 1f, durationMillis = TabFadeDuration) togetherWith
++                                materialFadeThroughIn(initialScale = if (depthMotion) 0.97f else 1f, durationMillis = TabFadeDuration) togetherWith
+                                     materialFadeThroughOut(durationMillis = TabFadeDuration)
+                             },
+                             label = "tabContent",
+@@ -192,7 +202,7 @@ object HomeScreen : Screen() {
+                     scope.launch { tab.onReselect(navigator) }
+                 }
+             },
+-            icon = { NavigationIconItem(tab) },
++            icon = { NavigationIconItem(tab, selected) },
+             label = {
+                 Text(
+                     text = tab.options.title,
+@@ -220,7 +230,7 @@ object HomeScreen : Screen() {
+                     scope.launch { tab.onReselect(navigator) }
+                 }
+             },
+-            icon = { NavigationIconItem(tab) },
++            icon = { NavigationIconItem(tab, selected) },
+             label = {
+                 Text(
+                     text = tab.options.title,
+@@ -234,7 +244,7 @@ object HomeScreen : Screen() {
+     }
+ 
+     @Composable
+-    private fun NavigationIconItem(tab: eu.kanade.presentation.util.Tab) {
++    private fun NavigationIconItem(tab: eu.kanade.presentation.util.Tab, selected: Boolean) {
+         BadgedBox(
+             badge = {
+                 when {
+@@ -283,9 +293,20 @@ object HomeScreen : Screen() {
+                 }
+             },
+         ) {
++            val depth = if (LocalPolarisDepthMotion.current) {
++                val lift = animateFloatAsState(if (selected) 1f else 0f, tween(190), label = "polarisTabLift")
++                Modifier.graphicsLayer {
++                    translationY = -2.dp.toPx() * lift.value
++                    rotationX = -15f * lift.value
++                    scaleX = 1f + 0.10f * lift.value
++                    scaleY = scaleX
++                    cameraDistance = 48.dp.toPx()
++                }
++            } else Modifier
+             Icon(
+                 painter = tab.options.icon!!,
+                 contentDescription = tab.options.title,
++                modifier = depth,
+             )
+         }
+     }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt
 index 50f5ee9..7631182 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt
@@ -41129,10 +41712,18 @@ index a7c9284..6b96b8a 100644
          val manga = manga_ ?: return
          val source = source_ as? HttpSource ?: return
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
-index 54a5838..beb6602 100644
+index 54a5838..005456a 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
-@@ -31,28 +31,32 @@ import eu.kanade.presentation.manga.DownloadAction
+@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
+ import eu.kanade.core.preference.asState
+ import eu.kanade.core.util.addOrRemove
+ import eu.kanade.core.util.insertSeparators
++import eu.kanade.domain.base.BasePreferences
+ import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
+ import eu.kanade.domain.chapter.interactor.SetReadStatus
+ import eu.kanade.domain.manga.interactor.GetExcludedScanlators
+@@ -31,28 +32,32 @@ import eu.kanade.presentation.manga.DownloadAction
  import eu.kanade.presentation.manga.components.ChapterDownloadAction
  import eu.kanade.presentation.manga.components.ChapterTranslationAction
  import eu.kanade.presentation.util.formattedMessage
@@ -41166,7 +41757,7 @@ index 54a5838..beb6602 100644
  import kotlinx.coroutines.flow.update
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
-@@ -75,6 +79,7 @@ import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
+@@ -75,6 +80,7 @@ import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
  import tachiyomi.domain.chapter.interactor.UpdateChapter
  import tachiyomi.domain.chapter.model.Chapter
  import tachiyomi.domain.chapter.model.ChapterUpdate
@@ -41174,7 +41765,7 @@ index 54a5838..beb6602 100644
  import tachiyomi.domain.chapter.model.NoChaptersException
  import tachiyomi.domain.chapter.service.calculateChapterGap
  import tachiyomi.domain.chapter.service.getChapterSort
-@@ -85,6 +90,7 @@ import tachiyomi.domain.manga.interactor.GetMergedReferencesById
+@@ -85,6 +91,7 @@ import tachiyomi.domain.manga.interactor.GetMergedReferencesById
  import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
  import tachiyomi.domain.manga.model.Manga
  import tachiyomi.domain.manga.model.MangaWithChapterCount
@@ -41182,7 +41773,7 @@ index 54a5838..beb6602 100644
  import tachiyomi.domain.manga.model.applyFilter
  import tachiyomi.domain.manga.refresh.MergedRefreshCoordinator
  import tachiyomi.domain.manga.repository.MangaRepository
-@@ -96,9 +102,8 @@ import tachiyomi.i18n.MR
+@@ -96,9 +103,8 @@ import tachiyomi.i18n.MR
  import tachiyomi.source.local.isLocal
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
@@ -41193,7 +41784,7 @@ index 54a5838..beb6602 100644
      private val context: Context,
      private val mangaId: Long,
      private val isFromSource: Boolean,
-@@ -129,6 +134,7 @@ class MangaViewModel(
+@@ -129,6 +135,7 @@ class MangaViewModel(
      private val filterChaptersForDownload: FilterChaptersForDownload = Injekt.get(),
      private val updateMangaFromRemote: UpdateMangaFromRemote = Injekt.get(),
      val snackbarHostState: SnackbarHostState = SnackbarHostState(),
@@ -41201,7 +41792,7 @@ index 54a5838..beb6602 100644
  ) : StateViewModel<MangaViewModel.State>(State.Loading) {
  
      companion object {
-@@ -136,12 +142,15 @@ class MangaViewModel(
+@@ -136,12 +143,15 @@ class MangaViewModel(
  
          val IS_FROM_SOURCE_KEY = CreationExtras.Key<Boolean>()
  
@@ -41217,7 +41808,7 @@ index 54a5838..beb6602 100644
                  )
              }
          }
-@@ -160,7 +169,7 @@ class MangaViewModel(
+@@ -160,7 +170,7 @@ class MangaViewModel(
          get() = manga?.favorite ?: false
  
      private val allChapters: List<ChapterList.Item>?
@@ -41226,7 +41817,7 @@ index 54a5838..beb6602 100644
  
      private val filteredChapters: List<ChapterList.Item>?
          get() = successState?.processedChapters
-@@ -172,15 +181,15 @@ class MangaViewModel(
+@@ -172,15 +182,15 @@ class MangaViewModel(
      private val skipFiltered by readerPreferences.skipFiltered.asState(viewModelScope)
  
      val isUpdateIntervalEnabled =
@@ -41247,7 +41838,7 @@ index 54a5838..beb6602 100644
      private inline fun updateSuccessState(func: (State.Success) -> State.Success) {
          mutableState.update {
              when (it) {
-@@ -192,64 +201,98 @@ class MangaViewModel(
+@@ -192,64 +202,103 @@ class MangaViewModel(
  
      init {
          viewModelScope.launchIO {
@@ -41353,6 +41944,11 @@ index 54a5838..beb6602 100644
 +            )
          }
  
++        viewModelScope.launchIO {
++            Injekt.get<BasePreferences>().downloadedOnly.changes().collectLatest { offline ->
++                updateSuccessState { it.copy(downloadedOnly = offline) }
++            }
++        }
          observeDownloads()
          observeTranslations()
  
@@ -41379,7 +41975,7 @@ index 54a5838..beb6602 100644
              }
  
              val needRefreshInfo = !manga.initialized
-@@ -262,8 +305,12 @@ class MangaViewModel(
+@@ -262,40 +311,51 @@ class MangaViewModel(
                      source = Injekt.get<SourceManager>().getOrStub(manga.source),
                      isFromSource = isFromSource,
                      chapters = chapters,
@@ -41394,7 +41990,8 @@ index 54a5838..beb6602 100644
                      isRefreshingData = needRefreshInfo || needRefreshChapter,
                      dialog = null,
                      hideMissingChapters = libraryPreferences.hideMissingChapters.get(),
-@@ -271,31 +318,37 @@ class MangaViewModel(
++                    downloadedOnly = Injekt.get<BasePreferences>().downloadedOnly.get(),
+                     autoTranslateEnabled = translationManager.isAutomaticTranslationEnabled(manga),
                  )
              }
  
@@ -41443,7 +42040,7 @@ index 54a5838..beb6602 100644
              updateSuccessState { it.copy(isRefreshingData = false) }
          }
      }
-@@ -306,6 +359,9 @@ class MangaViewModel(
+@@ -306,6 +366,9 @@ class MangaViewModel(
          fetchChapters: Boolean,
      ) {
          val state = successState ?: return
@@ -41453,7 +42050,7 @@ index 54a5838..beb6602 100644
          try {
              withUIContext {
                  if (state.source is MergedSource) {
-@@ -317,88 +373,138 @@ class MangaViewModel(
+@@ -317,88 +380,138 @@ class MangaViewModel(
                          references = references,
                          refreshChild = { childId ->
                              val child = mangaRepository.getMangaById(childId)
@@ -41634,7 +42231,7 @@ index 54a5838..beb6602 100644
                      }
                      withUIContext { onRemoved() }
                  }
-@@ -409,7 +515,9 @@ class MangaViewModel(
+@@ -409,7 +522,9 @@ class MangaViewModel(
                      val duplicates = getDuplicateLibraryManga(manga)
  
                      if (duplicates.isNotEmpty()) {
@@ -41645,7 +42242,7 @@ index 54a5838..beb6602 100644
                          return@launchIO
                      }
                  }
-@@ -450,10 +558,11 @@ class MangaViewModel(
+@@ -450,10 +565,11 @@ class MangaViewModel(
              val selection = getMangaCategoryIds(manga)
              updateSuccessState { successState ->
                  successState.copy(
@@ -41661,7 +42258,7 @@ index 54a5838..beb6602 100644
                  )
              }
          }
-@@ -461,9 +570,7 @@ class MangaViewModel(
+@@ -461,9 +577,7 @@ class MangaViewModel(
  
      fun showSetFetchIntervalDialog() {
          val manga = successState?.manga ?: return
@@ -41672,7 +42269,7 @@ index 54a5838..beb6602 100644
      }
  
      fun setFetchInterval(manga: Manga, interval: Int) {
-@@ -471,7 +578,7 @@ class MangaViewModel(
+@@ -471,7 +585,7 @@ class MangaViewModel(
              if (
                  updateManga.awaitUpdateFetchInterval(
                      // Custom intervals are negative
@@ -41681,7 +42278,7 @@ index 54a5838..beb6602 100644
                  )
              ) {
                  val updatedManga = mangaRepository.getMangaById(manga.id)
-@@ -480,20 +587,25 @@ class MangaViewModel(
+@@ -480,20 +594,25 @@ class MangaViewModel(
          }
      }
  
@@ -41715,7 +42312,7 @@ index 54a5838..beb6602 100644
      }
  
      /**
-@@ -506,23 +618,24 @@ class MangaViewModel(
+@@ -506,23 +625,24 @@ class MangaViewModel(
      }
  
      /**
@@ -41746,7 +42343,7 @@ index 54a5838..beb6602 100644
      }
  
      /**
-@@ -537,7 +650,9 @@ class MangaViewModel(
+@@ -537,7 +657,9 @@ class MangaViewModel(
  
      private fun moveMangaToCategory(categoryIds: List<Long>) {
          viewModelScope.launchIO {
@@ -41757,7 +42354,7 @@ index 54a5838..beb6602 100644
          }
      }
  
-@@ -556,48 +671,56 @@ class MangaViewModel(
+@@ -556,48 +678,56 @@ class MangaViewModel(
  
      private fun observeDownloads() {
          viewModelScope.launchIO {
@@ -41841,7 +42438,7 @@ index 54a5838..beb6602 100644
                          state.copy(chapters = newChapters)
                      }
                  }
-@@ -609,37 +732,43 @@ class MangaViewModel(
+@@ -609,37 +739,43 @@ class MangaViewModel(
              val modifiedIndex = successState.chapters.indexOfFirst { it.id == download.chapter.id }
              if (modifiedIndex < 0) return@updateSuccessState successState
  
@@ -41902,7 +42499,7 @@ index 54a5838..beb6602 100644
              successState.copy(chapters = newChapters)
          }
      }
-@@ -647,41 +776,42 @@ class MangaViewModel(
+@@ -647,41 +783,42 @@ class MangaViewModel(
      private fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
          val isLocal = manga.isLocal()
          return map { chapter ->
@@ -41978,7 +42575,7 @@ index 54a5838..beb6602 100644
  
              ChapterList.Item(
                  chapter = chapter,
-@@ -694,16 +824,19 @@ class MangaViewModel(
+@@ -694,16 +831,19 @@ class MangaViewModel(
      }
  
      /**
@@ -42004,7 +42601,7 @@ index 54a5838..beb6602 100644
       */
      private fun executeChapterSwipeAction(
          chapterItem: ChapterList.Item,
-@@ -718,36 +851,32 @@ class MangaViewModel(
+@@ -718,36 +858,32 @@ class MangaViewModel(
                  bookmarkChapters(listOf(chapter), !chapter.bookmark)
              }
              LibraryPreferences.ChapterSwipeAction.Download -> {
@@ -42055,7 +42652,7 @@ index 54a5838..beb6602 100644
              .map { it.chapter }
      }
  
-@@ -760,14 +889,13 @@ class MangaViewModel(
+@@ -760,14 +896,13 @@ class MangaViewModel(
      private fun getBookmarkedChapters(): List<Chapter> {
          val chapterItems = if (skipFiltered) filteredChapters.orEmpty() else allChapters.orEmpty()
          return chapterItems
@@ -42074,7 +42671,7 @@ index 54a5838..beb6602 100644
          val successState = successState ?: return
  
          viewModelScope.launchNonCancellable {
-@@ -783,14 +911,13 @@ class MangaViewModel(
+@@ -783,14 +918,13 @@ class MangaViewModel(
              }
  
              if (!isFavorited && !successState.hasPromptedToAddBefore) {
@@ -42096,7 +42693,7 @@ index 54a5838..beb6602 100644
                  if (result == SnackbarResult.ActionPerformed && !isFavorited) {
                      toggleFavorite()
                  }
-@@ -798,10 +925,7 @@ class MangaViewModel(
+@@ -798,10 +932,7 @@ class MangaViewModel(
          }
      }
  
@@ -42108,7 +42705,7 @@ index 54a5838..beb6602 100644
          when (action) {
              ChapterDownloadAction.START -> {
                  startDownload(items.map { it.chapter }, false)
-@@ -814,8 +938,7 @@ class MangaViewModel(
+@@ -814,8 +945,7 @@ class MangaViewModel(
                  startDownload(listOf(chapter), true)
              }
              ChapterDownloadAction.CANCEL -> {
@@ -42118,7 +42715,7 @@ index 54a5838..beb6602 100644
              }
              ChapterDownloadAction.DELETE -> {
                  deleteChapters(items.map { it.chapter })
-@@ -823,23 +946,17 @@ class MangaViewModel(
+@@ -823,23 +953,17 @@ class MangaViewModel(
          }
      }
  
@@ -42149,7 +42746,7 @@ index 54a5838..beb6602 100644
                      if (downloaded) {
                          translationManager.completeRequestedDownload(manga, item.chapter)
                      } else {
-@@ -856,24 +973,39 @@ class MangaViewModel(
+@@ -856,24 +980,39 @@ class MangaViewModel(
                  }
              }
              ChapterTranslationAction.CANCEL -> {
@@ -42199,7 +42796,7 @@ index 54a5838..beb6602 100644
                                  currentState.copy(chapters = newChapters)
                              }
                          }
-@@ -886,37 +1018,54 @@ class MangaViewModel(
+@@ -886,37 +1025,54 @@ class MangaViewModel(
      }
  
      fun toggleAutomaticTranslation() {
@@ -42273,7 +42870,7 @@ index 54a5838..beb6602 100644
          if (chaptersToDownload.isNotEmpty()) {
              startDownload(chaptersToDownload, false)
          }
-@@ -938,19 +1087,31 @@ class MangaViewModel(
+@@ -938,19 +1094,31 @@ class MangaViewModel(
  
      /**
       * Mark the selected chapter list as read/unread.
@@ -42310,7 +42907,7 @@ index 54a5838..beb6602 100644
                  return@launchIO
              }
  
-@@ -958,23 +1119,34 @@ class MangaViewModel(
+@@ -958,23 +1126,34 @@ class MangaViewModel(
  
              val tracks = getTracks.await(mangaId)
              val maxChapterNumber = chapters.maxOf { it.chapterNumber }
@@ -42353,7 +42950,7 @@ index 54a5838..beb6602 100644
  
              if (result == SnackbarResult.ActionPerformed) {
                  trackChapter.await(context, mangaId, maxChapterNumber)
-@@ -982,10 +1154,9 @@ class MangaViewModel(
+@@ -982,10 +1161,9 @@ class MangaViewModel(
          }
      }
  
@@ -42367,7 +42964,7 @@ index 54a5838..beb6602 100644
              .filter { it.first != null }
              .forEach { (track, e) ->
                  logcat(LogPriority.ERROR, e) {
-@@ -997,7 +1168,7 @@ class MangaViewModel(
+@@ -997,7 +1175,7 @@ class MangaViewModel(
                              MR.strings.track_error,
                              track!!.name,
                              e.message ?: "",
@@ -42376,7 +42973,7 @@ index 54a5838..beb6602 100644
                      )
                  }
              }
-@@ -1005,6 +1176,7 @@ class MangaViewModel(
+@@ -1005,6 +1183,7 @@ class MangaViewModel(
  
      /**
       * Downloads the given list of chapters with the manager.
@@ -42384,7 +42981,7 @@ index 54a5838..beb6602 100644
       * @param chapters the list of chapters to download.
       */
      private fun downloadChapters(chapters: List<Chapter>) {
-@@ -1015,9 +1187,11 @@ class MangaViewModel(
+@@ -1015,9 +1194,11 @@ class MangaViewModel(
  
      /**
       * Bookmarks the given list of chapters.
@@ -42396,7 +42993,7 @@ index 54a5838..beb6602 100644
          viewModelScope.launchIO {
              chapters
                  .filterNot { it.bookmark == bookmarked }
-@@ -1033,17 +1207,16 @@ class MangaViewModel(
+@@ -1033,17 +1214,16 @@ class MangaViewModel(
       * @param chapters the list of chapters to delete.
       */
      fun deleteChapters(chapters: List<Chapter>) {
@@ -42419,7 +43016,7 @@ index 54a5838..beb6602 100644
                      }
                  }
              } catch (e: Throwable) {
-@@ -1065,16 +1238,18 @@ class MangaViewModel(
+@@ -1065,16 +1245,18 @@ class MangaViewModel(
  
      /**
       * Sets the read filter and requests an UI update.
@@ -42443,7 +43040,7 @@ index 54a5838..beb6602 100644
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetUnreadFilter(manga, flag)
          }
-@@ -1082,16 +1257,18 @@ class MangaViewModel(
+@@ -1082,16 +1264,18 @@ class MangaViewModel(
  
      /**
       * Sets the download filter and requests an UI update.
@@ -42467,7 +43064,7 @@ index 54a5838..beb6602 100644
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetDownloadedFilter(manga, flag)
-@@ -1100,16 +1277,18 @@ class MangaViewModel(
+@@ -1100,16 +1284,18 @@ class MangaViewModel(
  
      /**
       * Sets the bookmark filter and requests an UI update.
@@ -42491,7 +43088,7 @@ index 54a5838..beb6602 100644
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetBookmarkFilter(manga, flag)
-@@ -1118,6 +1297,7 @@ class MangaViewModel(
+@@ -1118,6 +1304,7 @@ class MangaViewModel(
  
      /**
       * Sets the active display mode.
@@ -42499,7 +43096,7 @@ index 54a5838..beb6602 100644
       * @param mode the mode to set.
       */
      fun setDisplayMode(mode: Long) {
-@@ -1130,6 +1310,7 @@ class MangaViewModel(
+@@ -1130,6 +1317,7 @@ class MangaViewModel(
  
      /**
       * Sets the sorting method and requests an UI update.
@@ -42507,7 +43104,7 @@ index 54a5838..beb6602 100644
       * @param sort the sorting mode.
       */
      fun setSorting(sort: Long) {
-@@ -1147,86 +1328,96 @@ class MangaViewModel(
+@@ -1147,86 +1335,96 @@ class MangaViewModel(
              if (applyToExisting) {
                  setMangaDefaultChapterFlags.awaitAll()
              }
@@ -42660,7 +43257,7 @@ index 54a5838..beb6602 100644
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1235,10 +1426,13 @@ class MangaViewModel(
+@@ -1235,10 +1433,13 @@ class MangaViewModel(
  
      fun invertSelection() {
          updateSuccessState { successState ->
@@ -42678,7 +43275,7 @@ index 54a5838..beb6602 100644
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1254,15 +1448,19 @@ class MangaViewModel(
+@@ -1254,15 +1455,19 @@ class MangaViewModel(
  
          viewModelScope.launchIO {
              combine(
@@ -42707,7 +43304,7 @@ index 54a5838..beb6602 100644
                  .distinctUntilChanged()
                  .collectLatest { (trackingCount, hasLoggedInTrackers) ->
                      updateSuccessState {
-@@ -1282,12 +1480,22 @@ class MangaViewModel(
+@@ -1282,12 +1487,22 @@ class MangaViewModel(
              val manga: Manga,
              val initialSelection: List<CheckboxState<Category>>,
          ) : Dialog
@@ -42731,7 +43328,7 @@ index 54a5838..beb6602 100644
          data object FullCover : Dialog
      }
  
-@@ -1299,6 +1507,43 @@ class MangaViewModel(
+@@ -1299,6 +1514,43 @@ class MangaViewModel(
          updateSuccessState { it.copy(dialog = Dialog.DeleteChapters(chapters)) }
      }
  
@@ -42775,7 +43372,7 @@ index 54a5838..beb6602 100644
      fun showSettingsDialog() {
          updateSuccessState { it.copy(dialog = Dialog.SettingsSheet) }
      }
-@@ -1317,14 +1562,11 @@ class MangaViewModel(
+@@ -1317,14 +1569,11 @@ class MangaViewModel(
      }
  
      fun setExcludedScanlators(excludedScanlators: Set<String>) {
@@ -42792,9 +43389,11 @@ index 54a5838..beb6602 100644
  
          @Immutable
          data class Success(
-@@ -1342,35 +1584,61 @@ class MangaViewModel(
+@@ -1341,36 +1590,65 @@ class MangaViewModel(
+             val hasPromptedToAddBefore: Boolean = false,
              val hideMissingChapters: Boolean = false,
              val autoTranslateEnabled: Boolean = false,
++            val downloadedOnly: Boolean = false,
          ) : State {
 -            val processedChapters by lazy {
 -                chapters.applyFilters(manga).toList()
@@ -42806,6 +43405,8 @@ index 54a5838..beb6602 100644
 +                            chapters.map { it.chapter },
 +                            rootSourceId = manga.source,
 +                            pinnedSourceId = WorkSources.from(manga.memo).pinned?.sourceId,
++                            rootLanguage = source.lang,
++                            preferPortuguese = !downloadedOnly,
 +                            downloadedIds =
 +                                chapters.filter { it.isDownloaded }.map { it.chapter.id }.toSet(),
 +                        )
@@ -42870,7 +43471,7 @@ index 54a5838..beb6602 100644
                          .takeIf { it > 0 }
                          ?.let { missingCount ->
                              ChapterList.MissingCount(
-@@ -1388,15 +1656,23 @@ class MangaViewModel(
+@@ -1388,15 +1666,23 @@ class MangaViewModel(
                  get() = scanlatorFilterActive || manga.chaptersFiltered()
  
              val hasDownloadedChaptersToTranslate: Boolean
@@ -42898,7 +43499,7 @@ index 54a5838..beb6602 100644
                  val isLocalManga = manga.isLocal()
                  val unreadFilter = manga.unreadFilter
                  val downloadedFilter = manga.downloadedFilter
-@@ -1405,7 +1681,9 @@ class MangaViewModel(
+@@ -1405,7 +1691,9 @@ class MangaViewModel(
                      .filter { (chapter) -> applyFilter(unreadFilter) { !chapter.read } }
                      .filter { (chapter) -> applyFilter(bookmarkedFilter) { chapter.bookmark } }
                      .filter { applyFilter(downloadedFilter) { it.isDownloaded || isLocalManga } }
@@ -42909,7 +43510,7 @@ index 54a5838..beb6602 100644
              }
          }
      }
-@@ -1413,11 +1691,7 @@ class MangaViewModel(
+@@ -1413,11 +1701,7 @@ class MangaViewModel(
  
  @Immutable
  sealed class ChapterList {
@@ -43681,7 +44282,7 @@ index 0000000..f2fafb2
 +internal fun Flow<Manga?>.readerModeChanges(): Flow<Long> =
 +    mapNotNull { it?.readingMode }.distinctUntilChanged()
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
-index 291c3b5..1f625e5 100644
+index 291c3b5..f8189a0 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
 @@ -9,12 +9,15 @@ import androidx.lifecycle.ViewModel
@@ -43700,15 +44301,16 @@ index 291c3b5..1f625e5 100644
  import eu.kanade.tachiyomi.data.database.models.toDomainChapter
  import eu.kanade.tachiyomi.data.download.DownloadManager
  import eu.kanade.tachiyomi.data.download.DownloadProvider
-@@ -24,6 +27,7 @@ import eu.kanade.tachiyomi.data.saver.ImageSaver
+@@ -24,6 +27,8 @@ import eu.kanade.tachiyomi.data.saver.ImageSaver
  import eu.kanade.tachiyomi.data.saver.Location
  import eu.kanade.tachiyomi.source.model.Page
  import eu.kanade.tachiyomi.source.online.HttpSource
++import eu.kanade.tachiyomi.source.selection.AutomaticSourceCatalog
 +import eu.kanade.tachiyomi.source.selection.ChapterLoadFallback
  import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
  import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
  import eu.kanade.tachiyomi.ui.reader.model.InsertPage
-@@ -34,7 +38,6 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
+@@ -34,7 +39,6 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
  import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
  import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
  import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
@@ -43716,7 +44318,7 @@ index 291c3b5..1f625e5 100644
  import eu.kanade.tachiyomi.util.chapter.removeDuplicates
  import eu.kanade.tachiyomi.util.editCover
  import eu.kanade.tachiyomi.util.lang.byteSize
-@@ -42,6 +45,9 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
+@@ -42,6 +46,9 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
  import eu.kanade.tachiyomi.util.storage.cacheImageDir
  import eu.kanade.translation.model.ManualTranslationPosition
  import eu.kanade.translation.model.PageTranslation
@@ -43726,7 +44328,7 @@ index 291c3b5..1f625e5 100644
  import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.channels.Channel
-@@ -49,7 +55,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -49,7 +56,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.asStateFlow
  import kotlinx.coroutines.flow.distinctUntilChanged
  import kotlinx.coroutines.flow.filterNotNull
@@ -43734,7 +44336,7 @@ index 291c3b5..1f625e5 100644
  import kotlinx.coroutines.flow.launchIn
  import kotlinx.coroutines.flow.map
  import kotlinx.coroutines.flow.onEach
-@@ -57,6 +62,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
+@@ -57,6 +63,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
  import kotlinx.coroutines.flow.update
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.runBlocking
@@ -43743,7 +44345,7 @@ index 291c3b5..1f625e5 100644
  import logcat.LogPriority
  import tachiyomi.core.common.preference.toggle
  import tachiyomi.core.common.util.lang.launchIO
-@@ -66,7 +73,9 @@ import tachiyomi.core.common.util.lang.withUIContext
+@@ -66,7 +74,9 @@ import tachiyomi.core.common.util.lang.withUIContext
  import tachiyomi.core.common.util.system.logcat
  import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
  import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -43753,7 +44355,7 @@ index 291c3b5..1f625e5 100644
  import tachiyomi.domain.chapter.service.getChapterSort
  import tachiyomi.domain.download.service.DownloadPreferences
  import tachiyomi.domain.history.interactor.GetNextChapters
-@@ -75,19 +84,16 @@ import tachiyomi.domain.history.model.HistoryUpdate
+@@ -75,19 +85,16 @@ import tachiyomi.domain.history.model.HistoryUpdate
  import tachiyomi.domain.library.service.LibraryPreferences
  import tachiyomi.domain.manga.interactor.GetManga
  import tachiyomi.domain.manga.model.Manga
@@ -43778,7 +44380,7 @@ index 291c3b5..1f625e5 100644
      private val savedState: SavedStateHandle,
      private val sourceManager: SourceManager = Injekt.get(),
      private val downloadManager: DownloadManager = Injekt.get(),
-@@ -114,7 +120,9 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -114,7 +121,9 @@ class ReaderViewModel @JvmOverloads constructor(
      /**
       * Ids of the manga and chapter the reader was launched with, taken from the activity intent.
       */
@@ -43789,7 +44391,7 @@ index 291c3b5..1f625e5 100644
      private val initialChapterId = savedState.get<Long>("chapter") ?: -1L
  
      val hasValidArgs = mangaId != -1L && initialChapterId != -1L
-@@ -122,15 +130,11 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -122,15 +131,11 @@ class ReaderViewModel @JvmOverloads constructor(
      private val eventChannel = Channel<Event>()
      val eventFlow = eventChannel.receiveAsFlow()
  
@@ -43807,7 +44409,7 @@ index 291c3b5..1f625e5 100644
      private var chapterId = savedState.get<Long>("chapter_id") ?: -1L
          set(value) {
              savedState["chapter_id"] = value
-@@ -146,79 +150,91 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -146,79 +151,94 @@ class ReaderViewModel @JvmOverloads constructor(
              field = value
          }
  
@@ -43897,6 +44499,9 @@ index 291c3b5..1f625e5 100644
 +                pinnedSourceId = WorkSources.from(manga.memo).pinned?.sourceId,
 +                currentId = selectedChapter.id,
 +                downloadedIds = downloadedIds,
++                rootLanguage = sourceManager.get(manga.source)?.lang,
++                preferPortuguese = true,
++                downloadedOnly = basePreferences.downloadedOnly.get() && !manga.isLocal(),
 +            )
 +        val canonicalReadIds = selections.filter { it.group.read }.map { it.chapter.id }.toSet()
 +        val canonicalBookmarkedIds =
@@ -43955,7 +44560,7 @@ index 291c3b5..1f625e5 100644
              .sortedWith(getChapterSort(manga, sortDescending = false))
              .run {
                  if (readerPreferences.skipDupe.get()) {
-@@ -228,14 +244,14 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -228,14 +248,14 @@ class ReaderViewModel @JvmOverloads constructor(
                  }
              }
              .run {
@@ -43974,7 +44579,7 @@ index 291c3b5..1f625e5 100644
      }
  
      private val incognitoMode: Boolean by lazy { getIncognitoState.await(manga?.source) }
-@@ -243,7 +259,8 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -243,7 +263,8 @@ class ReaderViewModel @JvmOverloads constructor(
  
      init {
          // To save state
@@ -43984,7 +44589,7 @@ index 291c3b5..1f625e5 100644
              .distinctUntilChanged()
              .filterNotNull()
              .onEach { currentChapter ->
-@@ -266,9 +283,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -266,9 +287,7 @@ class ReaderViewModel @JvmOverloads constructor(
          val currentChapters = state.value.viewerChapters
          if (currentChapters != null) {
              currentChapters.unref()
@@ -43995,7 +44600,7 @@ index 291c3b5..1f625e5 100644
          }
      }
  
-@@ -276,6 +291,116 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -276,6 +295,116 @@ class ReaderViewModel @JvmOverloads constructor(
       * Called when the user pressed the back button and is going to leave the reader. Used to
       * trigger deletion of the downloaded chapters.
       */
@@ -44112,7 +44717,7 @@ index 291c3b5..1f625e5 100644
      fun onActivityFinish() {
          deletePendingChapters()
      }
-@@ -288,16 +413,35 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -288,16 +417,35 @@ class ReaderViewModel @JvmOverloads constructor(
      private suspend fun init() {
          withIOContext {
              try {
@@ -44153,7 +44758,7 @@ index 291c3b5..1f625e5 100644
              } catch (e: Throwable) {
                  if (e is CancellationException) {
                      throw e
-@@ -314,17 +458,114 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -314,17 +462,136 @@ class ReaderViewModel @JvmOverloads constructor(
      private suspend fun loadChapter(
          loader: ChapterLoader,
          chapter: ReaderChapter,
@@ -44172,9 +44777,13 @@ index 291c3b5..1f625e5 100644
 +        val work = manga ?: error("No work loaded")
 +        val requested = chapter.chapter.toDomainChapter()!!
 +        val chapterKey = ChapterVersions.key(requested)
-+        suspend fun knownAlternatives(): List<ReaderChapter> {
++        val rootLanguage = sourceManager.get(work.source)?.lang
++        val canPreferPortuguese = !work.isLocal() && WorkSources.from(work.memo).pinned == null
++        val requestedInPortuguese = ChapterVersions.portuguesePriority(requested, rootLanguage) < 2
++        suspend fun knownAlternatives(preferredOnly: Boolean = false): List<ReaderChapter> {
 +            val settings = WorkSources.from(getManga.await(work.id)?.memo ?: work.memo)
-+            val versions = getChaptersByMangaId.await(work.id, applyScanlatorFilter = false)
++            val versions = getChaptersByMangaId.await(work.id, applyScanlatorFilter = preferredOnly)
++                .filter { !preferredOnly || ChapterVersions.portuguesePriority(it, rootLanguage) < 2 }
 +            val downloads = versions
 +                .filter { ChapterVersions.key(it) == chapterKey && downloadManager.isChapterDownloaded(it, work) }
 +                .map { it.id }
@@ -44194,7 +44803,21 @@ index 291c3b5..1f625e5 100644
 +                onlineSources,
 +                downloads,
 +                downloadedOnly,
++                rootLanguage,
 +            ).map(::ReaderChapter)
++        }
++        suspend fun discoverPortuguese(): List<ReaderChapter> {
++            val settings = WorkSources.from(getManga.await(work.id)?.memo ?: work.memo)
++            if (basePreferences.downloadedOnly.get() || incognitoMode || settings.pinned != null || chapterKey.number == null ||
++                !Injekt.get<AutomaticSourceCatalog>().allowPortugueseChapterSearch(work.id)
++            ) return emptyList()
++            withTimeoutOrNull(12_000L) {
++                Injekt.get<mihon.domain.source.interactor.UpdateMangaFromRemote>()(
++                    manga = work, fetchChapters = true, allowSourceDiscovery = true, foreground = true,
++                    requestedChapter = chapterKey, preferPortugueseChapter = true,
++                )
++            }
++            return knownAlternatives(preferredOnly = true)
 +        }
 +        val timing = WorkTiming.start("runtime_reader_chapter", work.id)
 +        timing?.mark("started") {
@@ -44207,6 +44830,10 @@ index 291c3b5..1f625e5 100644
 +            ChapterLoadFallback.load(
 +                requested = chapter,
 +                alternatives = { knownAlternatives() },
++                preferBeforeRequested = if (canPreferPortuguese && !requestedInPortuguese) ({ knownAlternatives(preferredOnly = true) }) else null,
++                discoverBeforeRequested = if (canPreferPortuguese && !requestedInPortuguese) ({ discoverPortuguese() }) else null,
++                preferAfterFailure = if (canPreferPortuguese && requestedInPortuguese) ({ knownAlternatives(preferredOnly = true) }) else null,
++                discoverAfterFailure = if (canPreferPortuguese && requestedInPortuguese) ({ discoverPortuguese() }) else null,
 +                discoverAlternatives = {
 +                    val settings = WorkSources.from(getManga.await(work.id)?.memo ?: work.memo)
 +                    if (basePreferences.downloadedOnly.get() || settings.pinned != null) {
@@ -44278,7 +44905,7 @@ index 291c3b5..1f625e5 100644
              mutableState.update {
                  // Add new references first to avoid unnecessary recycling
                  newChapters.ref()
-@@ -336,13 +577,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -336,13 +603,13 @@ class ReaderViewModel @JvmOverloads constructor(
                      bookmarked = newChapters.currChapter.chapter.bookmark,
                  )
              }
@@ -44295,7 +44922,7 @@ index 291c3b5..1f625e5 100644
       */
      private fun loadNewChapter(chapter: ReaderChapter) {
          val loader = loader ?: return
-@@ -364,9 +605,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -364,9 +631,7 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -44306,7 +44933,7 @@ index 291c3b5..1f625e5 100644
      private suspend fun loadAdjacent(chapter: ReaderChapter) {
          val loader = loader ?: return
  
-@@ -374,9 +613,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -374,9 +639,7 @@ class ReaderViewModel @JvmOverloads constructor(
  
          mutableState.update { it.copy(isLoadingAdjacentChapter = true) }
          try {
@@ -44317,7 +44944,7 @@ index 291c3b5..1f625e5 100644
          } catch (e: Throwable) {
              if (e is CancellationException) {
                  throw e
-@@ -392,27 +629,30 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -392,27 +655,30 @@ class ReaderViewModel @JvmOverloads constructor(
       * that the user doesn't have to wait too long to continue reading.
       */
      suspend fun preload(chapter: ReaderChapter) {
@@ -44358,7 +44985,7 @@ index 291c3b5..1f625e5 100644
              return
          }
  
-@@ -430,15 +670,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -430,15 +696,13 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      fun onViewerLoaded(viewer: Viewer?) {
@@ -44378,7 +45005,7 @@ index 291c3b5..1f625e5 100644
       */
      fun onPageSelected(page: ReaderPage) {
          // InsertPage doesn't change page progress
-@@ -448,11 +686,15 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -448,11 +712,15 @@ class ReaderViewModel @JvmOverloads constructor(
  
          val selectedChapter = page.chapter
          val pages = selectedChapter.pages ?: return
@@ -44397,7 +45024,7 @@ index 291c3b5..1f625e5 100644
  
          if (selectedChapter != getCurrentChapter()) {
              logcat { "Setting ${selectedChapter.chapter.url} as active" }
-@@ -468,41 +710,29 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -468,41 +736,29 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      private fun downloadNextChapters() {
@@ -44452,7 +45079,7 @@ index 291c3b5..1f625e5 100644
       */
      private fun cancelQueuedDownloads(currentChapter: ReaderChapter): Download? {
          return downloadManager.getQueuedDownloadOrNull(currentChapter.chapter.id!!)?.also {
-@@ -511,72 +741,61 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -511,72 +767,61 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      /**
@@ -44550,7 +45177,7 @@ index 291c3b5..1f625e5 100644
                      ChapterUpdate(id = chapter.id, read = true)
                  } else {
                      null
-@@ -589,9 +808,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -589,9 +834,7 @@ class ReaderViewModel @JvmOverloads constructor(
          chapterReadStartTime = Clock.System.now().toEpochMilliseconds()
      }
  
@@ -44561,7 +45188,7 @@ index 291c3b5..1f625e5 100644
      suspend fun updateHistory() {
          getCurrentChapter()?.let { readerChapter ->
              if (incognitoMode) return@let
-@@ -601,75 +818,71 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -601,75 +844,71 @@ class ReaderViewModel @JvmOverloads constructor(
              val sessionReadDuration = chapterReadStartTime?.let { endTime.time - it } ?: 0
  
              upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
@@ -44661,7 +45288,7 @@ index 291c3b5..1f625e5 100644
      fun getMangaReadingMode(resolveDefault: Boolean = true): Int {
          val default = readerPreferences.defaultReadingMode.get()
          val readingMode = ReadingMode.fromPreference(manga?.readingMode?.toInt())
-@@ -679,9 +892,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -679,9 +918,7 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -44672,7 +45299,7 @@ index 291c3b5..1f625e5 100644
      fun setMangaReadingMode(readingMode: ReadingMode) {
          val manga = manga ?: return
          runBlocking(Dispatchers.IO) {
-@@ -693,19 +904,14 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -693,19 +930,14 @@ class ReaderViewModel @JvmOverloads constructor(
                  currChapter.requestedPage = currChapter.chapter.last_page_read
  
                  mutableState.update {
@@ -44694,7 +45321,7 @@ index 291c3b5..1f625e5 100644
      fun getMangaOrientation(resolveDefault: Boolean = true): Int {
          val default = readerPreferences.defaultOrientationType.get()
          val orientation = ReaderOrientation.fromPreference(manga?.readerOrientation?.toInt())
-@@ -715,9 +921,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -715,9 +947,7 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -44705,7 +45332,7 @@ index 291c3b5..1f625e5 100644
      fun setMangaOrientationType(orientation: ReaderOrientation) {
          val manga = manga ?: return
          viewModelScope.launchIO {
-@@ -729,10 +933,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -729,10 +959,7 @@ class ReaderViewModel @JvmOverloads constructor(
                  currChapter.requestedPage = currChapter.chapter.last_page_read
  
                  mutableState.update {
@@ -44717,7 +45344,7 @@ index 291c3b5..1f625e5 100644
                  }
                  eventChannel.send(Event.SetOrientation(getMangaOrientation()))
                  eventChannel.send(Event.ReloadViewerChapters)
-@@ -749,13 +950,8 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -749,13 +976,8 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -44733,7 +45360,7 @@ index 291c3b5..1f625e5 100644
          val chapter = page.chapter.chapter
          val filenameSuffix = " - ${page.number}"
          return DiskUtil.buildValidFilename(
-@@ -794,30 +990,37 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -794,30 +1016,37 @@ class ReaderViewModel @JvmOverloads constructor(
          val position = dialog?.translationPosition
          val editor = page?.translationEditor
          if (page == null || position == null || editor == null) {
@@ -44791,7 +45418,7 @@ index 291c3b5..1f625e5 100644
          }
      }
  
-@@ -834,8 +1037,8 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -834,8 +1063,8 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      /**
@@ -44802,7 +45429,7 @@ index 291c3b5..1f625e5 100644
       */
      fun saveImage() {
          val page = (state.value.dialog as? Dialog.PageActions)?.page
-@@ -849,24 +1052,25 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -849,24 +1078,25 @@ class ReaderViewModel @JvmOverloads constructor(
          val filename = generateFilename(manga, page)
  
          // Pictures directory.
@@ -44842,7 +45469,7 @@ index 291c3b5..1f625e5 100644
                  withUIContext {
                      notifier.onComplete(uri)
                      eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
-@@ -898,23 +1102,25 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -898,23 +1128,25 @@ class ReaderViewModel @JvmOverloads constructor(
          try {
              viewModelScope.launchNonCancellable {
                  destDir.deleteRecursively()
@@ -44878,7 +45505,7 @@ index 291c3b5..1f625e5 100644
      fun setAsCover() {
          val page = (state.value.dialog as? Dialog.PageActions)?.page
          if (page?.status != Page.State.Ready) return
-@@ -922,16 +1128,17 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -922,16 +1154,17 @@ class ReaderViewModel @JvmOverloads constructor(
          val stream = page.stream ?: return
  
          viewModelScope.launchNonCancellable {
@@ -44905,7 +45532,7 @@ index 291c3b5..1f625e5 100644
              eventChannel.send(Event.SetCoverResult(result))
          }
      }
-@@ -944,12 +1151,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -944,12 +1177,13 @@ class ReaderViewModel @JvmOverloads constructor(
  
      sealed interface SaveImageResult {
          class Success(val uri: Uri) : SaveImageResult
@@ -44921,7 +45548,7 @@ index 291c3b5..1f625e5 100644
       */
      private fun updateTrackChapterRead(readerChapter: ReaderChapter) {
          if (incognitoMode) return
-@@ -967,13 +1175,12 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -967,13 +1201,12 @@ class ReaderViewModel @JvmOverloads constructor(
       * Enqueues this [chapter] to be deleted when [deletePendingChapters] is called. The download
       * manager handles persisting it across process deaths.
       */
@@ -44939,7 +45566,7 @@ index 291c3b5..1f625e5 100644
      }
  
      /**
-@@ -981,9 +1188,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -981,9 +1214,7 @@ class ReaderViewModel @JvmOverloads constructor(
       * are ignored.
       */
      private fun deletePendingChapters() {
@@ -44950,7 +45577,7 @@ index 291c3b5..1f625e5 100644
      }
  
      @Immutable
-@@ -995,9 +1200,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -995,9 +1226,7 @@ class ReaderViewModel @JvmOverloads constructor(
          val isLoadingAdjacentChapter: Boolean = false,
          val currentPage: Int = -1,
  
@@ -44961,7 +45588,7 @@ index 291c3b5..1f625e5 100644
          val viewer: Viewer? = null,
          val dialog: Dialog? = null,
          val menuVisible: Boolean = false,
-@@ -1012,9 +1215,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -1012,9 +1241,13 @@ class ReaderViewModel @JvmOverloads constructor(
  
      sealed interface Dialog {
          data object Loading : Dialog
@@ -44975,7 +45602,7 @@ index 291c3b5..1f625e5 100644
          data class PageActions(
              val page: ReaderPage,
              val translationPosition: ManualTranslationPosition?,
-@@ -1023,13 +1230,19 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -1023,13 +1256,19 @@ class ReaderViewModel @JvmOverloads constructor(
  
      sealed interface Event {
          data object ReloadViewerChapters : Event
@@ -47528,13 +48155,14 @@ index 0000000..99de352
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt b/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt
 new file mode 100644
-index 0000000..b282131
+index 0000000..fb7514d
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt
-@@ -0,0 +1,464 @@
+@@ -0,0 +1,603 @@
 +package eu.kanade.translation
 +
 +import android.content.Context
++import android.content.pm.ServiceInfo
 +import android.graphics.Bitmap
 +import android.graphics.BitmapFactory
 +import android.graphics.Color
@@ -47542,6 +48170,8 @@ index 0000000..b282131
 +import android.net.NetworkCapabilities
 +import android.net.Uri
 +import android.os.SystemClock
++import android.os.Build
++import androidx.work.ForegroundInfo
 +import androidx.work.Constraints
 +import androidx.work.CoroutineWorker
 +import androidx.work.ExistingPeriodicWorkPolicy
@@ -47550,16 +48180,22 @@ index 0000000..b282131
 +import androidx.work.PeriodicWorkRequestBuilder
 +import androidx.work.WorkManager
 +import androidx.work.WorkerParameters
++import androidx.work.workDataOf
 +import eu.kanade.domain.base.BasePreferences
 +import eu.kanade.domain.source.interactor.GetIncognitoState
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
 +import eu.kanade.tachiyomi.data.download.DownloadManager
 +import eu.kanade.tachiyomi.data.download.DownloadProvider
++import eu.kanade.tachiyomi.R
++import eu.kanade.tachiyomi.data.notification.Notifications
++import eu.kanade.tachiyomi.source.selection.AutomaticSourceCatalog
 +import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
 +import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 +import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 +import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
++import eu.kanade.tachiyomi.util.system.notificationBuilder
++import eu.kanade.tachiyomi.util.system.notify
 +import eu.kanade.translation.memory.GlossaryReferenceTerm
 +import eu.kanade.translation.memory.PortugueseGlossaryReference
 +import eu.kanade.translation.memory.StandbyGlossaryChapter
@@ -47570,6 +48206,7 @@ index 0000000..b282131
 +import eu.kanade.translation.translator.ComicTranslationContext
 +import java.io.File
 +import java.util.Locale
++import java.util.UUID
 +import java.util.concurrent.TimeUnit
 +import java.util.concurrent.TimeoutException
 +import kotlinx.coroutines.CancellationException
@@ -47583,15 +48220,20 @@ index 0000000..b282131
 +import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.withTimeoutOrNull
 +import kotlinx.serialization.json.Json
++import mihon.domain.source.interactor.UpdateMangaFromRemote
++import tachiyomi.core.common.i18n.stringResource
 +import tachiyomi.core.common.preference.PreferenceStore
 +import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 +import tachiyomi.domain.chapter.interactor.GetLibraryWorkChapters
 +import tachiyomi.domain.chapter.model.Chapter
 +import tachiyomi.domain.chapter.model.ChapterOrigin
++import tachiyomi.domain.chapter.model.ChapterVersions
 +import tachiyomi.domain.manga.interactor.GetManga
 +import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.manga.model.WorkSources
 +import tachiyomi.domain.source.service.SourceManager
 +import tachiyomi.source.local.LocalSource
++import tachiyomi.i18n.at.ATMR
 +import uy.kohesive.injekt.Injekt
 +import uy.kohesive.injekt.api.get
 +
@@ -47602,22 +48244,58 @@ index 0000000..b282131
 +    private val downloads: DownloadManager = Injekt.get()
 +    private val incognito: GetIncognitoState = Injekt.get()
 +    private val getManga: GetManga = Injekt.get()
++    private val focusedId = inputData.getLong(FOCUS_MANGA, 0L)
++    private val focused = focusedId > 0L
++    private var foregroundStarted = false
++
++    override suspend fun getForegroundInfo(): ForegroundInfo = focusNotification(0, 0)
++
++    private fun focusNotification(page: Int, total: Int): ForegroundInfo {
++        val context = applicationContext
++        val notification = context.notificationBuilder(Notifications.CHANNEL_TRANSLATION_PROGRESS) {
++            setSmallIcon(R.drawable.ic_translate_24dp)
++            setContentTitle(inputData.getString(FOCUS_TITLE) ?: context.stringResource(ATMR.strings.polaris_glossary_focus))
++            setContentText(
++                if (total > 0) context.stringResource(ATMR.strings.polaris_glossary_focus_progress, page, total)
++                else context.stringResource(ATMR.strings.polaris_glossary_focus_running),
++            )
++            setOnlyAlertOnce(true)
++            setOngoing(true)
++            setProgress(total, page, total == 0)
++        }.build()
++        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
++        } else 0
++        return ForegroundInfo(Notifications.ID_GLOSSARY_PROGRESS, notification, serviceType)
++    }
 +
 +    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
 +        val started = SystemClock.elapsedRealtime()
 +        var outcome = "finished"
 +        try {
-+            outcome = withTimeoutOrNull(6 * 60_000L) {
++            if (focused && isCurrentFocus()) {
++                try {
++                    setForeground(getForegroundInfo())
++                    foregroundStarted = true
++                } catch (_: IllegalStateException) {
++                    // Android can defer foreground work when the app leaves the screen immediately.
++                }
++            }
++            val timeBudget = if (focused && foregroundStarted) TimeUnit.HOURS.toMillis(1) else 6 * 60_000L
++            outcome = withTimeoutOrNull(timeBudget) {
 +                session.withLock {
-+                    if (!base.glossaryStandby.get()) return@withLock "disabled"
-+                    if (selectedWorks().get().isEmpty()) return@withLock "no_selected_works"
++                    if (focused && !isCurrentFocus()) return@withLock "superseded"
++                    if (!focused && !base.glossaryStandby.get()) return@withLock "disabled"
++                    if (!focused && selectedWorks().get().isEmpty()) return@withLock "no_selected_works"
 +                    if (base.incognitoMode.get()) return@withLock "incognito"
 +                    if (manager.isRunning) return@withLock "foreground_translation"
 +                    if (withTimeoutOrNull(20_000L) { sourceManager.isInitialized.first { it } } != true) {
 +                        return@withLock "sources_not_ready"
 +                    }
 +                    try {
-+                        analyzeWorks()
++                        do {
++                            val foundReferences = analyzeWorks()
++                        } while (focused && isCurrentFocus() && foundReferences)
 +                        "finished"
 +                    } finally {
 +                        withContext(NonCancellable) { manager.releaseGlossaryOcr() }
@@ -47634,17 +48312,19 @@ index 0000000..b282131
 +            }
 +            return@withContext Result.failure()
 +        } finally {
++            if (focused) clearFocus(id.toString())
 +            AdvancedDiagnostics.record("glossary_standby_run") {
-+                listOf("outcome" to outcome, "elapsed_ms" to SystemClock.elapsedRealtime() - started)
++                listOf("outcome" to outcome, "focused" to focused, "elapsed_ms" to SystemClock.elapsedRealtime() - started)
 +            }
 +        }
 +        Result.success()
 +    }
 +
-+    private suspend fun analyzeWorks() {
++    private suspend fun analyzeWorks(): Boolean {
 +        val preference = Injekt.get<PreferenceStore>().getLong("polaris_glossary_standby_last_work", 0L)
 +        val lastWork = preference.get()
-+        val ids = selectedWorks().get().mapNotNull(String::toLongOrNull).sorted()
++        val ids = if (focused) listOf(focusedId) else selectedWorks().get().mapNotNull(String::toLongOrNull).sorted()
++        var foundReferences = false
 +        for (mangaId in ids.filter { it > lastWork } + ids.filter { it <= lastWork }) {
 +            if (!enabled(mangaId)) continue
 +            preference.set(mangaId)
@@ -47669,7 +48349,7 @@ index 0000000..b282131
 +                ReferenceEdition(chapter, owner, sourceId, tag)
 +            }
 +            val references = editions.filter { it.language.substringBefore('-') == "pt" }
-+                .sortedBy { if (it.language == "pt-br") 0 else 1 }.groupBy { it.chapter.chapterNumber }
++                .sortedBy { if (it.language == "pt-br") 0 else 1 }.groupBy { ChapterVersions.key(it.chapter) }
 +            val english = editions.filter { it.language.substringBefore('-') == "en" }
 +                .sortedBy { it.chapter.chapterNumber }
 +            val stored = snapshot(mangaId)
@@ -47679,13 +48359,16 @@ index 0000000..b282131
 +            var missingPeer = 0
 +            var waitingForNetwork = 0
 +            for (original in english) {
-+                if (attempted >= 2 || !enabled(mangaId)) break
++                if ((!focused && attempted >= 2) || !enabled(mangaId)) break
 +                val chapter = original.chapter
-+                val logicalChapter = chapter.chapterNumber.toString()
-+                if (chapter.id in evidence.completed || logicalChapter in evidence.countedChapters) continue
++                val chapterKey = ChapterVersions.key(chapter)
++                val logicalChapter = chapterKey.portable()
++                if (chapter.id in evidence.completed || logicalChapter in evidence.countedChapters ||
++                    chapter.chapterNumber.toString() in evidence.countedChapters
++                ) continue
 +                val previous = evidence.pending[chapter.id]
 +                if (previous != null && previous.retryAfter > System.currentTimeMillis()) continue
-+                val alternatives = references[chapter.chapterNumber].orEmpty()
++                val alternatives = references[chapterKey].orEmpty()
 +                if (alternatives.isEmpty()) {
 +                    missingPeer++
 +                    continue
@@ -47705,6 +48388,12 @@ index 0000000..b282131
 +                val terms = analyzeReferences(work.id, original, reference, progress) { checkpoint ->
 +                    evidence = evidence.copy(pending = evidence.pending + (chapter.id to checkpoint))
 +                    save(mangaId, evidence)
++                    if (foregroundStarted && checkpoint.nextPage % 4 == 0) {
++                        applicationContext.notify(
++                            Notifications.ID_GLOSSARY_PROGRESS,
++                            focusNotification(checkpoint.nextPage, checkpoint.pageCount).notification,
++                        )
++                    }
 +                } ?: continue
 +                if (!canAnalyze(work.id, original, reference)) break
 +                evidence = evidence.finish(chapter.id, logicalChapter, terms)
@@ -47747,6 +48436,10 @@ index 0000000..b282131
 +                    }
 +                }
 +            }
++            if (missingPeer > 0 && enabled(mangaId) && canReadOnline()) {
++                val missing = english.firstOrNull { ChapterVersions.key(it.chapter) !in references }
++                if (missing != null) foundReferences = lookForReference(work, rootId, ChapterVersions.key(missing.chapter)) || foundReferences
++            }
 +            AdvancedDiagnostics.record("glossary_standby_work") {
 +                listOf(
 +                    "manga_id" to mangaId, "english_chapters" to english.size,
@@ -47757,6 +48450,27 @@ index 0000000..b282131
 +                )
 +            }
 +        }
++        return foundReferences
++    }
++
++    private suspend fun lookForReference(work: Manga, rootId: Long, chapter: ChapterVersions.Key): Boolean {
++        val root = getManga.await(rootId) ?: return false
++        if (WorkSources.from(root.memo).pinned != null || incognito.await(root.source)) return false
++        val checked = Injekt.get<PreferenceStore>().getLong("polaris_glossary_reference_checked_$rootId", 0L)
++        val now = System.currentTimeMillis()
++        if (!focused && now - checked.get() in 0 until TimeUnit.MINUTES.toMillis(30)) return false
++        if (!Injekt.get<AutomaticSourceCatalog>().allowPortugueseChapterSearch(rootId)) return false
++        checked.set(now)
++        val result = withTimeoutOrNull(25_000L) {
++            Injekt.get<UpdateMangaFromRemote>()(
++                manga = root, fetchChapters = true, allowSourceDiscovery = true,
++                foreground = focused, requestedChapter = chapter, preferPortugueseChapter = true,
++            )
++        }
++        AdvancedDiagnostics.record("glossary_standby_reference_search") {
++            listOf("manga_id" to work.id, "chapter_number" to chapter.number, "updated" to (result?.isSuccess == true))
++        }
++        return result?.isSuccess == true
 +    }
 +
 +    private suspend fun analyzeReferences(
@@ -47776,7 +48490,7 @@ index 0000000..b282131
 +        var outcome = "time_budget"
 +        var failed: String? = null
 +        try {
-+            return withTimeoutOrNull(3 * 60_000L) {
++            return withTimeoutOrNull(if (focused) 5 * 60_000L else 3 * 60_000L) {
 +                val reference = openLoader(portuguese)
 +                try {
 +                    stage = "open_english_chapter"
@@ -47791,7 +48505,8 @@ index 0000000..b282131
 +                        if (progress.pageCount != originalPages.size) {
 +                            progress = progress.copy(pageCount = originalPages.size, nextPage = 0, terms = emptySet())
 +                        }
-+                        for (i in progress.nextPage until minOf(originalPages.size, progress.nextPage + 16)) {
++                        val pageLimit = if (focused) originalPages.size else minOf(originalPages.size, progress.nextPage + 16)
++                        for (i in progress.nextPage until pageLimit) {
 +                            ensureActive()
 +                            if (!canAnalyze(workId, english, portuguese)) {
 +                                outcome = "paused"
@@ -47936,8 +48651,11 @@ index 0000000..b282131
 +
 +    private data class ReferenceEdition(val chapter: Chapter, val owner: Manga, val sourceId: Long, val language: String)
 +
-+    private fun enabled(mangaId: Long): Boolean = base.glossaryStandby.get() &&
-+        !base.incognitoMode.get() && mangaId.toString() in selectedWorks().get() && !manager.isRunning
++    private fun isCurrentFocus(): Boolean = focusedWork().get() == "$focusedId:$id"
++
++    private fun enabled(mangaId: Long): Boolean = !base.incognitoMode.get() && !manager.isRunning &&
++        if (focused) mangaId == focusedId && isCurrentFocus()
++        else focusedWork().get().isEmpty() && base.glossaryStandby.get() && mangaId.toString() in selectedWorks().get()
 +
 +    private fun canReadOnline(): Boolean {
 +        if (base.downloadedOnly.get()) return false
@@ -47949,15 +48667,63 @@ index 0000000..b282131
 +
 +    companion object {
 +        private const val PERIODIC = "polaris-glossary-standby"
-+        private const val IMMEDIATE = "polaris-glossary-standby-now"
++        private const val IMMEDIATE = "polaris-glossary-standby-now-v2"
++        private const val LEGACY_IMMEDIATE = "polaris-glossary-standby-now"
++        private const val FOCUS = "polaris-glossary-focused"
++        private const val FOCUS_MANGA = "manga_id"
++        private const val FOCUS_TITLE = "manga_title"
 +        private const val PROGRESS_PREFIX = "polaris_glossary_standby_state_"
 +        private val session = Mutex()
++        private val focusLock = Any()
 +        private val constraints = Constraints.Builder()
-+            .setRequiresCharging(true)
 +            .setRequiresStorageNotLow(true)
 +            .build()
 +
 +        internal fun selectedWorks() = Injekt.get<PreferenceStore>().getStringSet("polaris_glossary_standby_works")
++
++        internal fun focusedWork() = Injekt.get<PreferenceStore>().getString("polaris_glossary_focused_work")
++
++        private fun clearFocus(requestId: String) = synchronized(focusLock) {
++            val active = focusedWork()
++            if (active.get().substringAfter(':') == requestId) active.set("")
++        }
++
++        internal fun startFocused(context: Context, mangaId: Long, title: String) = synchronized(focusLock) {
++            val request = OneTimeWorkRequestBuilder<GlossaryStandbyJob>()
++                .setInputData(workDataOf(FOCUS_MANGA to mangaId, FOCUS_TITLE to title))
++                .setConstraints(constraints)
++                .build()
++            focusedWork().set("$mangaId:${request.id}")
++            WorkManager.getInstance(context).enqueueUniqueWork(FOCUS, ExistingWorkPolicy.REPLACE, request)
++        }
++
++        internal fun finishFocused(context: Context, mangaId: Long, background: Boolean) = synchronized(focusLock) {
++            val selected = selectedWorks()
++            val key = mangaId.toString()
++            selected.set(if (background) selected.get() + key else selected.get() - key)
++            val active = focusedWork()
++            if (active.get().substringBefore(':') == key) {
++                active.set("")
++                WorkManager.getInstance(context).cancelUniqueWork(FOCUS)
++            }
++            if (background) {
++                Injekt.get<BasePreferences>().glossaryStandby.set(true)
++                schedule(context, true)
++                runSoon(context)
++            }
++        }
++
++        internal suspend fun restoreSchedule(context: Context, enabled: Boolean) {
++            val manager = WorkManager.getInstance(context)
++            manager.cancelUniqueWork(LEGACY_IMMEDIATE)
++            val active = focusedWork().get()
++            val request = runCatching { UUID.fromString(active.substringAfter(':')) }.getOrNull()
++            if (request != null) {
++                val info = manager.getWorkInfoByIdFlow(request).first()
++                if (info == null || info.state.isFinished) clearFocus(request.toString())
++            }
++            if (enabled) schedule(context, true)
++        }
 +
 +        internal fun progress(mangaId: Long) = Injekt.get<PreferenceStore>().getString("$PROGRESS_PREFIX$mangaId")
 +
@@ -47978,7 +48744,7 @@ index 0000000..b282131
 +            val manager = WorkManager.getInstance(context)
 +            if (enabled) {
 +                manager.enqueueUniquePeriodicWork(
-+                    PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
++                    PERIODIC, ExistingPeriodicWorkPolicy.UPDATE,
 +                    PeriodicWorkRequestBuilder<GlossaryStandbyJob>(15, TimeUnit.MINUTES)
 +                        .setConstraints(constraints).build(),
 +                )
@@ -53741,7 +54507,7 @@ index cf639e4..6d59dd0 100644
              updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
          } catch (e: Throwable) {
 diff --git a/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt b/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
-index d016eaa..ccb8099 100644
+index d016eaa..f19c9fd 100644
 --- a/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
 +++ b/app/src/main/java/mihon/domain/source/interactor/UpdateMangaFromRemote.kt
 @@ -1,26 +1,41 @@
@@ -53797,7 +54563,7 @@ index d016eaa..ccb8099 100644
  ) {
      suspend operator fun invoke(
          manga: Manga,
-@@ -37,6 +54,13 @@ class UpdateMangaFromRemote(
+@@ -37,6 +54,14 @@ class UpdateMangaFromRemote(
          fetchChapters: Boolean = false,
          manualFetch: Boolean = false,
          fetchWindow: Pair<Long, Long> = Pair(0, 0),
@@ -53808,10 +54574,11 @@ index d016eaa..ccb8099 100644
 +        completeDiscovery: Boolean = false,
 +        libraryBackground: Boolean = false,
 +        preferCoverRecovery: Boolean = false,
++        preferPortugueseChapter: Boolean = false,
      ): Result<RemoteMangaUpdate> {
          val source = sourceManager.getOrStub(manga.source)
          return invoke(
-@@ -45,6 +69,14 @@ class UpdateMangaFromRemote(
+@@ -45,6 +70,15 @@ class UpdateMangaFromRemote(
              fetchDetails = fetchDetails,
              fetchChapters = fetchChapters,
              manualFetch = manualFetch,
@@ -53823,10 +54590,11 @@ index d016eaa..ccb8099 100644
 +            completeDiscovery = completeDiscovery,
 +            libraryBackground = libraryBackground,
 +            preferCoverRecovery = preferCoverRecovery,
++            preferPortugueseChapter = preferPortugueseChapter,
          )
      }
  
-@@ -55,87 +87,327 @@ class UpdateMangaFromRemote(
+@@ -55,87 +89,329 @@ class UpdateMangaFromRemote(
          fetchChapters: Boolean = false,
          manualFetch: Boolean = false,
          fetchWindow: Pair<Long, Long> = Pair(0, 0),
@@ -53837,6 +54605,7 @@ index d016eaa..ccb8099 100644
 +        completeDiscovery: Boolean = false,
 +        libraryBackground: Boolean = false,
 +        preferCoverRecovery: Boolean = false,
++        preferPortugueseChapter: Boolean = false,
      ): Result<RemoteMangaUpdate> {
 -        return try {
 -            val chapters = chapterRepository.getChapterByMangaId(manga.id)
@@ -53911,6 +54680,7 @@ index d016eaa..ccb8099 100644
 +                            recoverOnly = recoverOnly,
 +                            foreground = foreground,
 +                            requestedChapter = requestedChapter,
++                            preferPortugueseChapter = preferPortugueseChapter,
 +                            completeDiscovery = completeDiscovery,
 +                            libraryBackground = libraryBackground,
 +                            preferCoverRecovery = preferCoverRecovery,
@@ -74704,6 +75474,35 @@ index 0000000..2eee993
 +    android:insetLeft="22%" android:insetTop="22%"
 +    android:insetRight="22%" android:insetBottom="22%"
 +    android:drawable="@drawable/ic_polaris_constellation" />
+diff --git a/app/src/main/res/drawable/ic_polaris_depth_background.xml b/app/src/main/res/drawable/ic_polaris_depth_background.xml
+new file mode 100644
+index 0000000..a2c1b7a
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_polaris_depth_background.xml
+@@ -0,0 +1,23 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:aapt="http://schemas.android.com/aapt"
++    android:width="108dp"
++    android:height="108dp"
++    android:viewportWidth="108"
++    android:viewportHeight="108">
++    <path android:pathData="M0,0H108V108H0Z">
++        <aapt:attr name="android:fillColor">
++            <gradient android:type="radial" android:centerX="39" android:centerY="31" android:gradientRadius="83">
++                <item android:offset="0" android:color="#3A4E7C" />
++                <item android:offset="0.53" android:color="#18243F" />
++                <item android:offset="1" android:color="#080D1D" />
++            </gradient>
++        </aapt:attr>
++    </path>
++    <path android:fillColor="#58060A14" android:pathData="M22,69C28,55 71,52 87,65C97,75 72,91 46,91C31,91 17,81 22,69Z" />
++    <path android:strokeWidth="0.8" android:strokeColor="#78D9B280"
++        android:pathData="M20,59C23,46 42,35 59,34C79,32 92,40 89,50C86,63 68,74 49,77C29,80 15,72 20,59Z" />
++    <path android:strokeWidth="0.6" android:strokeColor="#4D9CC8FE"
++        android:pathData="M24,43C35,35 58,33 76,40C91,47 96,59 85,66C74,76 51,77 33,70C18,64 13,51 24,43Z" />
++    <path android:fillColor="#E9D0A5" android:pathData="M83,29L84.2,31.8L87,33L84.2,34L83,37L81.9,34L79,33L81.9,31.8Z" />
++</vector>
 diff --git a/app/src/main/res/drawable/ic_polaris_foreground.xml b/app/src/main/res/drawable/ic_polaris_foreground.xml
 new file mode 100644
 index 0000000..f3a76ac
@@ -74810,13 +75609,13 @@ index 0000000..d6f361a
 +</adaptive-icon>
 diff --git a/app/src/main/res/mipmap-anydpi-v26/ic_polaris_launcher.xml b/app/src/main/res/mipmap-anydpi-v26/ic_polaris_launcher.xml
 new file mode 100644
-index 0000000..a4faeb3
+index 0000000..a766aff
 --- /dev/null
 +++ b/app/src/main/res/mipmap-anydpi-v26/ic_polaris_launcher.xml
 @@ -0,0 +1,5 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-+    <background android:drawable="@color/polaris_icon_background" />
++    <background android:drawable="@drawable/ic_polaris_depth_background" />
 +    <foreground android:drawable="@drawable/ic_polaris_foreground" />
 +</adaptive-icon>
 diff --git a/app/src/main/res/mipmap-anydpi-v26/ic_polaris_orbit.xml b/app/src/main/res/mipmap-anydpi-v26/ic_polaris_orbit.xml
@@ -74833,13 +75632,13 @@ index 0000000..ac0c671
 +</adaptive-icon>
 diff --git a/app/src/main/res/mipmap-anydpi-v33/ic_polaris_launcher.xml b/app/src/main/res/mipmap-anydpi-v33/ic_polaris_launcher.xml
 new file mode 100644
-index 0000000..726657c
+index 0000000..6267200
 --- /dev/null
 +++ b/app/src/main/res/mipmap-anydpi-v33/ic_polaris_launcher.xml
 @@ -0,0 +1,6 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-+    <background android:drawable="@color/polaris_icon_background" />
++    <background android:drawable="@drawable/ic_polaris_depth_background" />
 +    <foreground android:drawable="@drawable/ic_polaris_foreground" />
 +    <monochrome android:drawable="@drawable/ic_polaris_monochrome" />
 +</adaptive-icon>
@@ -74889,13 +75688,13 @@ index 80faec8..48de613 100644
 +</vector>
 diff --git a/app/src/main/res/mipmap/ic_polaris_launcher.xml b/app/src/main/res/mipmap/ic_polaris_launcher.xml
 new file mode 100644
-index 0000000..8426150
+index 0000000..60a6480
 --- /dev/null
 +++ b/app/src/main/res/mipmap/ic_polaris_launcher.xml
 @@ -0,0 +1,5 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-+    <item android:drawable="@color/polaris_icon_background" />
++    <item android:drawable="@drawable/ic_polaris_depth_background" />
 +    <item android:drawable="@drawable/ic_polaris_logo" android:left="12dp" android:top="12dp" android:right="12dp" android:bottom="12dp" />
 +</layer-list>
 diff --git a/app/src/main/res/values/colors_icon.xml b/app/src/main/res/values/colors_icon.xml
@@ -75188,6 +75987,33 @@ index 0000000..ec864a6
 +            }
 +        assertTrue(result.isFailure)
 +        assertEquals(setOf(LauncherIcon.DEFAULT), active)
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/domain/ui/model/PolarisDepthModeTest.kt b/app/src/test/java/eu/kanade/domain/ui/model/PolarisDepthModeTest.kt
+new file mode 100644
+index 0000000..5ceb12a
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/domain/ui/model/PolarisDepthModeTest.kt
+@@ -0,0 +1,21 @@
++package eu.kanade.domain.ui.model
++
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class PolarisDepthModeTest {
++    @Test
++    fun `automatic motion follows available resources while respecting the system setting`() {
++        assertFalse(PolarisDepthMode.AUTOMATIC.allowsMotion(capableDevice = false, systemAllowsMotion = true))
++        assertTrue(PolarisDepthMode.AUTOMATIC.allowsMotion(capableDevice = true, systemAllowsMotion = true))
++        assertFalse(PolarisDepthMode.AUTOMATIC.allowsMotion(capableDevice = true, systemAllowsMotion = false))
++    }
++
++    @Test
++    fun `explicit modes can override device class but cannot override disabled system motion`() {
++        assertTrue(PolarisDepthMode.FULL.allowsMotion(capableDevice = false, systemAllowsMotion = true))
++        assertFalse(PolarisDepthMode.FULL.allowsMotion(capableDevice = true, systemAllowsMotion = false))
++        assertFalse(PolarisDepthMode.REDUCED.allowsMotion(capableDevice = true, systemAllowsMotion = true))
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/presentation/more/settings/screen/about/PolarisDedicationTriggerTest.kt b/app/src/test/java/eu/kanade/presentation/more/settings/screen/about/PolarisDedicationTriggerTest.kt
@@ -82674,10 +83500,10 @@ index 0000000..a64600f
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt
 new file mode 100644
-index 0000000..2d7d48a
+index 0000000..a746d4f
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalogTest.kt
-@@ -0,0 +1,2374 @@
+@@ -0,0 +1,2392 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.source.service.SourcePreferences
@@ -84093,6 +84919,24 @@ index 0000000..2d7d48a
 +    }
 +
 +    @Test
++    fun `a working English catalogue does not stop targeted Portuguese discovery for an old chapter`() = runTest {
++        val primary = Provider(1, 8)
++        val english = Provider(2, 8)
++        val portuguese = Provider(3, 3, lang = "pt-BR")
++        val settings = WorkSources(
++            candidates = listOf(WorkSource(2, english.name, "en", "/work", "The Star", "Jane Doe")),
++        )
++        val saved = work().copy(favorite = true, memo = settings.attach(work().memo))
++        val result = catalog(Manager(listOf(primary, english, portuguese)), preferences()).fetch(
++            primary, saved, listOf(oldChapter()), false, true, true,
++            foreground = true, requestedChapter = ChapterVersions.key(oldChapter()), preferPortugueseChapter = true,
++        )!!
++        assertTrue(portuguese.searches > 0)
++        assertTrue(result.chapters.any { ChapterOrigin.from(it.memo)?.sourceId == portuguese.id })
++        assertTrue(result.chapters.any { ChapterOrigin.from(it.memo)?.sourceId == primary.id })
++    }
++
++    @Test
 +    fun `hidden providers are not queried during discovery`() = runTest {
 +        val primary = Provider(1, 2)
 +        val hidden = Provider(2, 3)
@@ -85054,10 +85898,10 @@ index 0000000..2d7d48a
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt
 new file mode 100644
-index 0000000..4e7e2f9
+index 0000000..e12f7db
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,166 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import kotlinx.coroutines.CancellationException
@@ -85079,6 +85923,42 @@ index 0000000..4e7e2f9
 +                    ChapterOrigin(provider, "Provider", "en", "/work", "/chapter/$id")
 +                        .attach(Chapter.create().memo),
 +            )
++
++    @Test
++    fun `known and discovered Portuguese editions precede a working English edition`() = runTest {
++        val attempts = mutableListOf<String>()
++        val result = ChapterLoadFallback.load(
++            requested = "English",
++            alternatives = { emptyList() },
++            fetch = { candidate ->
++                attempts += candidate
++                if (candidate == "Known Portuguese") error("Unavailable")
++            },
++            discard = {},
++            preferBeforeRequested = { listOf("Known Portuguese") },
++            discoverBeforeRequested = { listOf("Discovered Portuguese") },
++        )
++        assertEquals("Discovered Portuguese", result)
++        assertEquals(listOf("Known Portuguese", "Discovered Portuguese"), attempts)
++    }
++
++    @Test
++    fun `working English opens after Portuguese options are exhausted`() = runTest {
++        val attempts = mutableListOf<String>()
++        val result = ChapterLoadFallback.load(
++            requested = "English",
++            alternatives = { emptyList() },
++            fetch = {
++                attempts += it
++                if (it != "English") error("Unavailable")
++            },
++            discard = {},
++            preferBeforeRequested = { listOf("Portuguese") },
++            discoverBeforeRequested = { emptyList() },
++        )
++        assertEquals("English", result)
++        assertEquals(listOf("Portuguese", "English"), attempts)
++    }
 +
 +    @Test
 +    fun `fallback cannot switch chapter numbering or violate a fixed provider`() {
@@ -97443,10 +98323,10 @@ index 0000000..1a4b64b
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
 new file mode 100644
-index 0000000..922e4b8
+index 0000000..a3af384
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,209 @@
 +package tachiyomi.domain.chapter.model
 +
 +import java.math.BigDecimal
@@ -97505,6 +98385,8 @@ index 0000000..922e4b8
 +            currentId: Long? = null,
 +            downloadedIds: Set<Long> = emptySet(),
 +            preferredGroup: String? = null,
++            rootLanguage: String? = null,
++            preferPortuguese: Boolean = false,
 +        ): Chapter {
 +            if (versions.size == 1) return versions.single()
 +            return versions.minWith(
@@ -97512,6 +98394,7 @@ index 0000000..922e4b8
 +                    .thenByDescending {
 +                        !preferredGroup.isNullOrBlank() && it.scanlator == preferredGroup
 +                    }
++                    .thenBy { if (preferPortuguese) portuguesePriority(it, rootLanguage) else 0 }
 +                    .thenByDescending { it.lastPageRead > 0 && !it.read }
 +                    .thenByDescending { it.id in downloadedIds }
 +                    .thenByDescending { ChapterOrigin.from(it.memo)?.available != false }
@@ -97575,19 +98458,28 @@ index 0000000..922e4b8
 +        pinnedSourceId: Long? = null,
 +        currentId: Long? = null,
 +        downloadedIds: Set<Long> = emptySet(),
++        rootLanguage: String? = null,
++        preferPortuguese: Boolean = false,
++        downloadedOnly: Boolean = false,
 +    ): List<Selection> =
 +        groups(chapters).mapNotNull { group ->
 +            val eligible =
 +                group.versions.filter { chapter ->
-+                    chapter.id == currentId ||
++                    (!downloadedOnly || chapter.id == currentId || chapter.id in downloadedIds) &&
++                        (chapter.id == currentId ||
 +                        pinnedSourceId == null ||
 +                        (ChapterOrigin.from(chapter.memo)?.sourceId ?: rootSourceId) ==
-+                            pinnedSourceId
++                            pinnedSourceId)
 +                }
 +            if (eligible.isEmpty()) {
 +                null
 +            } else {
-+                Selection(group, group.copy(versions = eligible).choose(currentId, downloadedIds))
++                Selection(
++                    group,
++                    group.copy(versions = eligible).choose(
++                        currentId, downloadedIds, rootLanguage = rootLanguage, preferPortuguese = preferPortuguese,
++                    ),
++                )
 +            }
 +        }
 +
@@ -97596,6 +98488,15 @@ index 0000000..922e4b8
 +        currentId: Long? = null,
 +        downloadedIds: Set<Long> = emptySet(),
 +    ): List<Chapter> = groups(chapters).map { it.choose(currentId, downloadedIds) }
++
++    fun portuguesePriority(chapter: Chapter, rootLanguage: String? = null): Int {
++        val language = ChapterOrigin.from(chapter.memo)?.language?.takeIf(String::isNotBlank) ?: rootLanguage
++        return when (language?.lowercase(Locale.ROOT)?.replace('_', '-')) {
++            "pt-br" -> 0
++            "pt", "pt-pt" -> 1
++            else -> 2
++        }
++    }
 +
 +    fun displayName(chapter: Chapter): String {
 +        val bracketless = editionTag.replace(chapter.name, "").trim()
@@ -98708,10 +99609,10 @@ index 0000000..d738c7f
 +}
 diff --git a/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt b/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt
 new file mode 100644
-index 0000000..7a8c5df
+index 0000000..ee54f3e
 --- /dev/null
 +++ b/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,147 @@
 +package tachiyomi.domain.chapter.model
 +
 +import org.junit.jupiter.api.Assertions.assertEquals
@@ -98728,6 +99629,28 @@ index 0000000..7a8c5df
 +            chapterNumber = number,
 +            scanlator = group,
 +        )
++
++    @Test
++    fun `Portuguese wins per chapter online while offline preserves installed chapters`() {
++        val english = chapter(1, "Chapter 1", 1.0).copy(lastPageRead = 10)
++        val portuguese = chapter(2, "Capítulo 1", 1.0).let {
++            it.copy(memo = ChapterOrigin(2, "PT", "pt-BR", "/work", it.url).attach(it.memo))
++        }
++        val englishContinuation = chapter(3, "Chapter 2", 2.0)
++        val editions = listOf(english, portuguese, englishContinuation)
++        assertEquals(
++            listOf(2L, 3L),
++            ChapterVersions.sequence(editions, 1, downloadedIds = setOf(1), rootLanguage = "en", preferPortuguese = true)
++                .map { it.chapter.id },
++        )
++        assertEquals(
++            listOf(1L),
++            ChapterVersions.sequence(
++                editions, 1, downloadedIds = setOf(1), rootLanguage = "en",
++                preferPortuguese = true, downloadedOnly = true,
++            ).map { it.chapter.id },
++        )
++    }
 +
 +    @Test fun `official and unofficial chapter zero are one logical chapter`() {
 +        val chapters = listOf(chapter(1, "Chapter 0 (Unofficial)"), chapter(2, "Chapter 0 (Official)"))
@@ -99241,7 +100164,7 @@ index 9839272..0ac8bdd 100644
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index 7ed4795..abfa2ab 100644
+index 7ed4795..24da113 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -99253,7 +100176,7 @@ index 7ed4795..abfa2ab 100644
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -73,12 +73,421 @@
+@@ -73,12 +73,432 @@
      <string name="repository_add_error">Could not add this repository. Check your connection and try again.</string>
      <string name="repository_refresh_error">Repository added, but extension listings could not be refreshed. Refresh the Extensions screen.</string>
      <string name="chapter_group_version">Group/version: %1$s</string>
@@ -99669,16 +100592,27 @@ index 7ed4795..abfa2ab 100644
 +    <string name="polaris_update_chapter_gaps">Chapter numbers missing in known ranges (%1$d)</string>
 +    <string name="polaris_update_search_pending">Source search will resume in the background</string>
 +    <string name="polaris_glossary_standby">Background glossary learning</string>
-+    <string name="polaris_glossary_standby_summary">Choose titles from their glossaries. While charging, Polaris compares Portuguese and English editions to learn the Portuguese terminology.</string>
-+    <string name="polaris_glossary_standby_start">Analyze while charging</string>
-+    <string name="polaris_glossary_standby_stop">Pause analysis for this title</string>
++    <string name="polaris_glossary_standby_summary">Select titles from their glossaries. Polaris compares Portuguese and English editions in the background.</string>
++    <string name="polaris_glossary_standby_start">Analyze in background</string>
++    <string name="polaris_glossary_standby_stop">Pause background analysis</string>
 +    <string name="polaris_glossary_standby_permission">Allow background glossary learning in Settings → Advanced to use this option.</string>
-+    <string name="polaris_glossary_standby_queued">Scheduled while charging. Polaris saves progress as it reads each page.</string>
++    <string name="polaris_glossary_standby_queued">Queued for background analysis. Progress is saved as each page is processed.</string>
 +    <string name="polaris_glossary_standby_work_summary">When both editions are available, Polaris uses the Portuguese edition as a reference for English-to-Portuguese translation.</string>
 +    <string name="polaris_glossary_standby_progress">Chapters compared: %1$d</string>
++    <string name="polaris_glossary_focus">Analyze this title now</string>
++    <string name="polaris_glossary_focus_running">Priority glossary analysis</string>
++    <string name="polaris_glossary_focus_cancel">Cancel analysis</string>
++    <string name="polaris_glossary_focus_background">Continue in background</string>
++    <string name="polaris_glossary_focus_progress">Comparing page %1$d of %2$d</string>
++    <string name="polaris_depth_mode">Depth effects</string>
++    <string name="polaris_depth_automatic">Automatic by device</string>
++    <string name="polaris_depth_full">3D motion</string>
++    <string name="polaris_depth_reduced">Reduced motion</string>
++    <string name="polaris_achievements_overview">%1$d of %2$d grimoires unlocked</string>
++    <string name="polaris_achievement_next">Closest unlock</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index d1748bc..f1b2fdd 100644
+index d1748bc..1dfcb82 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -99690,7 +100624,7 @@ index d1748bc..f1b2fdd 100644
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -73,12 +73,421 @@
+@@ -73,12 +73,432 @@
      <string name="repository_add_error">Não foi possível adicionar o repositório. Confira a conexão e tente novamente.</string>
      <string name="repository_refresh_error">Repositório adicionado, mas não foi possível atualizar as extensões. Atualize a tela Extensões.</string>
      <string name="chapter_group_version">Grupo/versão: %1$s</string>
@@ -100106,13 +101040,24 @@ index d1748bc..f1b2fdd 100644
 +    <string name="polaris_update_chapter_gaps">Números de capítulo ausentes nos intervalos conhecidos (%1$d)</string>
 +    <string name="polaris_update_search_pending">Busca de fontes pendente</string>
 +    <string name="polaris_glossary_standby">Aprender glossário em segundo plano</string>
-+    <string name="polaris_glossary_standby_summary">Escolha as obras no glossário de cada uma. Enquanto o aparelho carrega, o Polaris compara edições em português e inglês para reaproveitar a terminologia em português.</string>
-+    <string name="polaris_glossary_standby_start">Analisar enquanto carrega</string>
-+    <string name="polaris_glossary_standby_stop">Pausar análise desta obra</string>
++    <string name="polaris_glossary_standby_summary">Escolha as obras no glossário de cada uma. O Polaris compara edições em português e inglês em segundo plano.</string>
++    <string name="polaris_glossary_standby_start">Analisar em segundo plano</string>
++    <string name="polaris_glossary_standby_stop">Pausar análise em segundo plano</string>
 +    <string name="polaris_glossary_standby_permission">Ative o aprendizado do glossário em Configurações → Avançado para usar esta opção.</string>
-+    <string name="polaris_glossary_standby_queued">Agendado para quando o celular estiver carregando. O progresso é salvo a cada página.</string>
++    <string name="polaris_glossary_standby_queued">Na fila de análise em segundo plano. O progresso é salvo a cada página.</string>
 +    <string name="polaris_glossary_standby_work_summary">Quando há edições nos dois idiomas, o Polaris usa a edição em português como referência para traduzir do inglês.</string>
 +    <string name="polaris_glossary_standby_progress">Capítulos comparados: %1$d</string>
++    <string name="polaris_glossary_focus">Analisar esta obra agora</string>
++    <string name="polaris_glossary_focus_running">Análise prioritária do glossário</string>
++    <string name="polaris_glossary_focus_cancel">Cancelar análise</string>
++    <string name="polaris_glossary_focus_background">Continuar em segundo plano</string>
++    <string name="polaris_glossary_focus_progress">Comparando página %1$d de %2$d</string>
++    <string name="polaris_depth_mode">Efeitos de profundidade</string>
++    <string name="polaris_depth_automatic">Automático por aparelho</string>
++    <string name="polaris_depth_full">Movimento em 3D</string>
++    <string name="polaris_depth_reduced">Movimento reduzido</string>
++    <string name="polaris_achievements_overview">%1$d de %2$d grimórios desbloqueados</string>
++    <string name="polaris_achievement_next">Desbloqueio mais próximo</string>
  </resources>
 diff --git a/i18n/src/commonMain/moko-resources/base/strings.xml b/i18n/src/commonMain/moko-resources/base/strings.xml
 index c0832ba..6606d72 100644
