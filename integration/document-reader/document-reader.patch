@@ -21,7 +21,7 @@ index 79aff85..c2e70c6 100644
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698..153a674 100644
+index 63e2698..47f2a0a 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,6 +3,7 @@ import mihon.gradle.getBuildTime
@@ -63,8 +63,8 @@ index 63e2698..153a674 100644
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 132
-+        versionName = "0.1.0-beta.30"
++        versionCode = 133
++        versionName = "0.1.0-beta.31"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -11147,7 +11147,7 @@ index a198c3f..9a3e84f 100644
                      preference = translationPreferences.translationEngineTemperature(),
                      title = stringResource(ATMR.strings.pref_engine_temperature),
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index 7f411fd..5aea785 100644
+index 7f411fd..c9c9905 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -11212,7 +11212,7 @@ index 7f411fd..5aea785 100644
  
      // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
 -    private const val POLARIS_READER_REVISION = "P20261031.2"
-+    private const val POLARIS_READER_REVISION = "P20261205.5"
++    private const val POLARIS_READER_REVISION = "P20261205.6"
  
      @Composable
      override fun Content() {
@@ -14173,7 +14173,7 @@ index 0000000..59585d9
 +        )
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
-index 0086c13..cd8a1e8 100644
+index 0086c13..a5987e6 100644
 --- a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
 @@ -25,23 +25,37 @@ import androidx.compose.material3.TextButton
@@ -14277,7 +14277,7 @@ index 0086c13..cd8a1e8 100644
 +                            style = MaterialTheme.typography.bodySmall,
 +                            color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                        )
-+                        if (standbyEvidence.completed.isNotEmpty()) {
++                        if (standbyEvidence.referenceMode && standbyEvidence.completed.isNotEmpty()) {
 +                            Text(
 +                                text = stringResource(
 +                                    ATMR.strings.polaris_glossary_standby_progress,
@@ -14342,6 +14342,14 @@ index 0086c13..cd8a1e8 100644
                  if (entries.isEmpty()) {
                      item {
                          Text(
+@@ -394,6 +508,7 @@ private fun TranslationMemoryEntryType.displayLabel(isProtected: Boolean): Strin
+         TranslationMemoryEntryType.TITLE -> "Título"
+         TranslationMemoryEntryType.TECHNIQUE -> "Técnica"
+         TranslationMemoryEntryType.MANUAL_CORRECTION -> "Correção aprendida"
++        TranslationMemoryEntryType.PORTUGUESE_REFERENCE -> "Referência em português"
+     }
+     return if (isProtected) "$label protegido" else label
+ }
 diff --git a/app/src/main/java/eu/kanade/presentation/util/Navigator.kt b/app/src/main/java/eu/kanade/presentation/util/Navigator.kt
 index 1b49fa7..0e810d6 100644
 --- a/app/src/main/java/eu/kanade/presentation/util/Navigator.kt
@@ -46411,7 +46419,7 @@ index 0000000..71d727a
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt b/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
-index ce9709e..026d32f 100644
+index ce9709e..70d375e 100644
 --- a/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
 +++ b/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
 @@ -4,7 +4,9 @@ import android.content.Context
@@ -46486,7 +46494,7 @@ index ce9709e..026d32f 100644
  
 +    internal suspend fun recognizeGlossaryPage(image: OcrImage) =
 +        ocrEngineManager.withEngine(
-+            OcrEngineType.fromPref(translationPreferences.ocrEngine()),
++            OcrEngineType.ML_KIT,
 +            TextRecognizerLanguage.ENGLISH,
 +        ) { it.recognize(image) }
 +
@@ -47520,13 +47528,16 @@ index 0000000..99de352
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt b/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt
 new file mode 100644
-index 0000000..0c44372
+index 0000000..b282131
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/translation/GlossaryStandbyJob.kt
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,464 @@
 +package eu.kanade.translation
 +
 +import android.content.Context
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
++import android.graphics.Color
 +import android.net.ConnectivityManager
 +import android.net.NetworkCapabilities
 +import android.net.Uri
@@ -47546,7 +47557,11 @@ index 0000000..0c44372
 +import eu.kanade.tachiyomi.data.download.DownloadProvider
 +import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
++import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 +import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
++import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
++import eu.kanade.translation.memory.GlossaryReferenceTerm
++import eu.kanade.translation.memory.PortugueseGlossaryReference
 +import eu.kanade.translation.memory.StandbyGlossaryChapter
 +import eu.kanade.translation.memory.StandbyGlossaryEvidence
 +import eu.kanade.translation.memory.StandbyGlossaryLearning
@@ -47560,6 +47575,7 @@ index 0000000..0c44372
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.sync.Mutex
@@ -47569,6 +47585,7 @@ index 0000000..0c44372
 +import kotlinx.serialization.json.Json
 +import tachiyomi.core.common.preference.PreferenceStore
 +import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
++import tachiyomi.domain.chapter.interactor.GetLibraryWorkChapters
 +import tachiyomi.domain.chapter.model.Chapter
 +import tachiyomi.domain.chapter.model.ChapterOrigin
 +import tachiyomi.domain.manga.interactor.GetManga
@@ -47633,185 +47650,196 @@ index 0000000..0c44372
 +            preference.set(mangaId)
 +            val work = getManga.await(mangaId) ?: continue
 +            if (incognito.await(work.source)) continue
-+            var evidence = snapshot(mangaId)
-+            val chapters = Injekt.get<GetChaptersByMangaId>().await(mangaId)
++            val rootId = Injekt.get<GetLibraryWorkChapters>().rootId(mangaId)
++            val chapters = Injekt.get<GetChaptersByMangaId>().await(rootId)
 +            val owners = mutableMapOf(mangaId to work)
-+            var attempted = 0
-+            var waitingForNetwork = 0
-+            var waitingToRetry = 0
-+            var otherLanguages = 0
-+            for (chapter in chapters.sortedWith(compareBy<Chapter> { it.chapterNumber }.thenBy { it.sourceOrder })) {
-+                if (attempted >= 2 || !enabled(mangaId)) break
-+                if (chapter.id in evidence.completed) continue
-+                val previous = evidence.pending[chapter.id] ?: StandbyGlossaryChapter()
-+                if (previous.retryAfter > System.currentTimeMillis()) {
-+                    waitingToRetry++
-+                    continue
-+                }
-+                val ownerId = chapter.mangaId.takeIf { it > 0 } ?: mangaId
-+                val owner = owners[ownerId] ?: getManga.await(ownerId)?.also { owners[ownerId] = it } ?: continue
++            val editions = chapters.mapNotNull { chapter ->
++                if (!chapter.isRecognizedNumber || !chapter.chapterNumber.isFinite()) return@mapNotNull null
++                val owner = owners[chapter.mangaId] ?: getManga.await(chapter.mangaId)
++                    ?.also { owners[it.id] = it } ?: return@mapNotNull null
 +                val origin = ChapterOrigin.from(chapter.memo)
 +                val sourceId = origin?.sourceId ?: owner.source
-+                if (incognito.await(sourceId) || incognito.await(owner.source)) continue
++                if (incognito.await(sourceId) || incognito.await(owner.source) || origin?.quarantined == true) {
++                    return@mapNotNull null
++                }
 +                val source = sourceManager.get(sourceId)
 +                val language = origin?.language?.takeIf { it.isNotBlank() } ?: (source as? HttpSource)?.lang
-+                if (language?.substringBefore('-')?.substringBefore('_')?.equals("en", true) != true) {
-+                    otherLanguages++
++                val tag = language?.lowercase(Locale.ROOT)?.replace('_', '-') ?: return@mapNotNull null
++                if (tag.substringBefore('-') !in setOf("en", "pt")) return@mapNotNull null
++                ReferenceEdition(chapter, owner, sourceId, tag)
++            }
++            val references = editions.filter { it.language.substringBefore('-') == "pt" }
++                .sortedBy { if (it.language == "pt-br") 0 else 1 }.groupBy { it.chapter.chapterNumber }
++            val english = editions.filter { it.language.substringBefore('-') == "en" }
++                .sortedBy { it.chapter.chapterNumber }
++            val stored = snapshot(mangaId)
++            var evidence = stored.forPortugueseReferences()
++            if (evidence !== stored) save(mangaId, evidence)
++            var attempted = 0
++            var missingPeer = 0
++            var waitingForNetwork = 0
++            for (original in english) {
++                if (attempted >= 2 || !enabled(mangaId)) break
++                val chapter = original.chapter
++                val logicalChapter = chapter.chapterNumber.toString()
++                if (chapter.id in evidence.completed || logicalChapter in evidence.countedChapters) continue
++                val previous = evidence.pending[chapter.id]
++                if (previous != null && previous.retryAfter > System.currentTimeMillis()) continue
++                val alternatives = references[chapter.chapterNumber].orEmpty()
++                if (alternatives.isEmpty()) {
++                    missingPeer++
 +                    continue
 +                }
-+
-+                val stored = manager.storedGlossaryChapter(owner, chapter)
-+                val localOnly = !canReadOnline()
-+                if (stored.isEmpty() && localOnly && source !is LocalSource && !downloads.isChapterDownloaded(chapter, owner)) {
++                val resumeId = previous?.referenceChapterId?.takeIf { previous.retryAfter == 0L }
++                val usable = alternatives.filter { canRead(it) }
++                val reference = usable.firstOrNull { it.chapter.id == resumeId }
++                    ?: usable.firstOrNull { it.chapter.id != previous?.referenceChapterId }
++                    ?: usable.firstOrNull()
++                if (reference == null || !canRead(original)) {
 +                    waitingForNetwork++
 +                    continue
 +                }
 +                attempted++
-+                val started = SystemClock.elapsedRealtime()
-+                val names = if (stored.isNotEmpty()) {
-+                    stored.values.asSequence().flatMap { it.blocks.asSequence() }
-+                        .filter { it.translation.isNotBlank() }
-+                        .flatMap { StandbyGlossaryEvidence.namesInDialogue(it.text) }
-+                        .take(128).toSet()
-+                } else {
-+                    analyzePages(work.id, owner, chapter, sourceId, previous) { checkpoint ->
-+                        evidence = evidence.copy(pending = evidence.pending + (chapter.id to checkpoint))
-+                        save(mangaId, evidence)
-+                    }
++                val progress = previous?.takeIf { it.referenceChapterId == reference.chapter.id }
++                    ?: StandbyGlossaryChapter()
++                val terms = analyzeReferences(work.id, original, reference, progress) { checkpoint ->
++                    evidence = evidence.copy(pending = evidence.pending + (chapter.id to checkpoint))
++                    save(mangaId, evidence)
++                } ?: continue
++                if (!canAnalyze(work.id, original, reference)) break
++                evidence = evidence.finish(chapter.id, logicalChapter, terms)
++                val ready = evidence.readyTerms()
++                val saved = TranslationMemory.rememberPortugueseReferences(ComicTranslationContext(work.title, ""), ready)
++                if (saved.isNotEmpty()) {
++                    val aliases = listOfNotNull(original.owner.title, getManga.await(rootId)?.title)
++                    aliases.distinctBy { it.lowercase(Locale.ROOT) }
++                        .filterNot { it.equals(work.title, ignoreCase = true) }
++                        .forEach { title ->
++                            TranslationMemory.rememberPortugueseReferences(
++                                ComicTranslationContext(title, ""), ready.filter { it.display in saved },
++                            )
++                        }
 +                }
-+                if (!enabled(mangaId) || incognito.await(sourceId) || incognito.await(owner.source)) break
-+                if (names == null) continue
-+                val logicalChapter = if (chapter.isRecognizedNumber && chapter.chapterNumber.isFinite()) {
-+                    chapter.chapterNumber.toString()
-+                } else {
-+                    chapter.name.trim().lowercase(Locale.ROOT)
-+                }
-+                evidence = evidence.finish(chapter.id, logicalChapter, names)
-+                val ready = evidence.readyNames()
-+                val saved = TranslationMemory.rememberStandbyNames(ComicTranslationContext(work.title, ""), ready.map { it.display })
-+                val method = if (stored.isNotEmpty()) "saved_translation" else "ocr"
 +                val added = ready.filter { it.display in saved }.map { candidate ->
 +                    StandbyGlossaryLearning(
-+                        candidate.display, candidate.chapters, chapter.id, sourceId, method, System.currentTimeMillis(),
++                        name = candidate.display,
++                        evidenceChapters = candidate.chapters,
++                        chapterId = chapter.id,
++                        sourceId = original.sourceId,
++                        method = "portuguese_edition",
++                        learnedAt = System.currentTimeMillis(),
++                        portuguese = candidate.target,
++                        referenceChapterId = reference.chapter.id,
++                        referenceSourceId = reference.sourceId,
 +                    )
 +                }
 +                evidence = evidence.copy(learned = evidence.learned + added).markOffered(ready)
 +                save(mangaId, evidence)
-+                AdvancedDiagnostics.record("glossary_standby_chapter") {
-+                    listOf(
-+                        "manga_id" to mangaId, "chapter_id" to chapter.id, "source_id" to sourceId,
-+                        "method" to method, "used_saved_translation" to stored.isNotEmpty(),
-+                        "candidate_names" to names.size, "promoted_names" to added.size,
-+                        "already_in_glossary" to ready.size - added.size,
-+                        "elapsed_ms" to SystemClock.elapsedRealtime() - started,
-+                    )
-+                }
 +                for (entry in added) {
 +                    AdvancedDiagnostics.record("glossary_standby_learned") {
 +                        listOf(
-+                            "manga_id" to mangaId, "chapter_id" to chapter.id, "source_id" to sourceId,
-+                            "name" to entry.name, "evidence_chapters" to entry.evidenceChapters, "method" to method,
++                            "manga_id" to mangaId, "chapter_id" to chapter.id, "source_id" to original.sourceId,
++                            "term" to entry.name, "portuguese_term" to entry.portuguese,
++                            "reference_chapter_id" to entry.referenceChapterId,
++                            "reference_source_id" to entry.referenceSourceId,
++                            "evidence_chapters" to entry.evidenceChapters, "method" to entry.method,
 +                        )
 +                    }
 +                }
 +            }
 +            AdvancedDiagnostics.record("glossary_standby_work") {
 +                listOf(
-+                    "manga_id" to mangaId, "known_chapters" to chapters.size,
++                    "manga_id" to mangaId, "english_chapters" to english.size,
++                    "portuguese_chapter_numbers" to references.size,
 +                    "completed_chapters" to evidence.completed.size, "attempted_this_run" to attempted,
-+                    "waiting_for_network_seen" to waitingForNetwork, "waiting_to_retry_seen" to waitingToRetry,
-+                    "ineligible_language_seen" to otherLanguages,
++                    "missing_portuguese_peer_seen" to missingPeer, "waiting_for_network_seen" to waitingForNetwork,
 +                    "offline_mode" to base.downloadedOnly.get(),
 +                )
 +            }
 +        }
 +    }
 +
-+    private suspend fun analyzePages(
++    private suspend fun analyzeReferences(
 +        workId: Long,
-+        owner: Manga,
-+        chapter: Chapter,
-+        sourceId: Long,
++        english: ReferenceEdition,
++        portuguese: ReferenceEdition,
 +        prior: StandbyGlossaryChapter,
 +        checkpoint: (StandbyGlossaryChapter) -> Unit,
-+    ): Set<String>? {
-+        val readerChapter = ReaderChapter(chapter)
-+        val chapterLoader = ChapterLoader(applicationContext, downloads, Injekt.get<DownloadProvider>(), owner, sourceManager) {
-+            !canReadOnline()
-+        }
-+        var progress = prior.copy(sourceId = sourceId)
++    ): Set<GlossaryReferenceTerm>? {
++        var progress = prior.copy(
++            sourceId = english.sourceId,
++            referenceChapterId = portuguese.chapter.id,
++            referenceSourceId = portuguese.sourceId,
++        )
 +        val started = SystemClock.elapsedRealtime()
-+        var stage = "open_chapter"
++        var stage = "open_portuguese_chapter"
 +        var outcome = "time_budget"
-+        var errorType: String? = null
++        var failed: String? = null
 +        try {
 +            return withTimeoutOrNull(3 * 60_000L) {
-+                val loader = chapterLoader.getPageLoader(readerChapter)
++                val reference = openLoader(portuguese)
 +                try {
-+                    stage = "list_pages"
-+                    val pages = loader.getPages()
-+                    check(pages.isNotEmpty())
-+                    if (progress.pageCount != pages.size) {
-+                        progress = StandbyGlossaryChapter(pageCount = pages.size, sourceId = sourceId)
-+                    }
-+                    var scanned = 0
-+                    for (page in pages.drop(progress.nextPage)) {
-+                        ensureActive()
-+                        if (!enabled(workId) || incognito.await(sourceId) || incognito.await(owner.source)) {
-+                            outcome = "paused"
-+                            return@withTimeoutOrNull null
++                    stage = "open_english_chapter"
++                    val original = openLoader(english)
++                    try {
++                        stage = "compare_page_lists"
++                        val referencePages = reference.getPages()
++                        val originalPages = original.getPages()
++                        if (referencePages.isEmpty() || originalPages.size != referencePages.size) {
++                            throw IllegalStateException("Editions have different page counts")
 +                        }
-+                        if (!loader.isLocal && !canReadOnline()) {
-+                            outcome = "waiting_for_network"
-+                            return@withTimeoutOrNull null
++                        if (progress.pageCount != originalPages.size) {
++                            progress = progress.copy(pageCount = originalPages.size, nextPage = 0, terms = emptySet())
 +                        }
-+                        if (scanned >= 24) {
-+                            outcome = "page_budget"
-+                            return@withTimeoutOrNull null
-+                        }
-+                        val found = withTimeoutOrNull(55_000L) {
-+                            stage = "load_page"
-+                            if (!loader.isLocal) loader.verifyPage(page)
-+                            val stream = checkNotNull(page.stream)
-+                            val tmp = File.createTempFile("standby-glossary-", ".img", applicationContext.cacheDir)
-+                            try {
-+                                stream().use { input ->
-+                                    tmp.outputStream().use { output ->
-+                                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-+                                        var total = 0
-+                                        while (true) {
-+                                            ensureActive()
-+                                            val read = input.read(buffer)
-+                                            if (read < 0) break
-+                                            total += read
-+                                            check(total <= 24 * 1024 * 1024)
-+                                            output.write(buffer, 0, read)
++                        for (i in progress.nextPage until minOf(originalPages.size, progress.nextPage + 16)) {
++                            ensureActive()
++                            if (!canAnalyze(workId, english, portuguese)) {
++                                outcome = "paused"
++                                return@withTimeoutOrNull null
++                            }
++                            if ((!reference.isLocal || !original.isLocal) && !canReadOnline()) {
++                                outcome = "waiting_for_network"
++                                return@withTimeoutOrNull null
++                            }
++                            val terms = withTimeoutOrNull(55_000L) {
++                                stage = "portuguese_page"
++                                withPageImage(reference, referencePages[i]) { refFile ->
++                                    stage = "english_page"
++                                    withPageImage(original, originalPages[i]) { orgFile ->
++                                        stage = "match_art"
++                                        val refArt = artwork(refFile)
++                                        val orgArt = artwork(orgFile)
++                                        if (!PortugueseGlossaryReference.matchingArt(orgArt, refArt)) {
++                                            emptySet()
++                                        } else {
++                                            stage = "portuguese_ocr"
++                                            val refText = manager.recognizeGlossaryPage(OcrImage(Uri.fromFile(refFile)) { refFile.inputStream() })
++                                            stage = "english_ocr"
++                                            val orgText = manager.recognizeGlossaryPage(OcrImage(Uri.fromFile(orgFile)) { orgFile.inputStream() })
++                                            PortugueseGlossaryReference.terms(orgText, refText, orgArt, refArt)
 +                                        }
 +                                    }
 +                                }
-+                                stage = "ocr"
-+                                manager.recognizeGlossaryPage(OcrImage(Uri.fromFile(tmp)) { tmp.inputStream() })
-+                                    .blocks.asSequence()
-+                                    .filter { it.confidence?.let { value -> value >= 0.75f } != false }
-+                                    .flatMap { StandbyGlossaryEvidence.namesInDialogue(it.text) }
-+                                    .take(128).toSet()
-+                            } finally {
-+                                tmp.delete()
-+                            }
-+                        } ?: throw TimeoutException("Glossary page timed out")
-+                        progress = progress.copy(
-+                            nextPage = progress.nextPage + 1,
-+                            names = (progress.names + found).take(128).toSet(),
-+                            retryAfter = 0,
-+                            failureStage = null,
-+                        )
-+                        checkpoint(progress)
-+                        scanned++
++                            } ?: throw TimeoutException("Glossary reference page timed out")
++                            progress = progress.copy(
++                                nextPage = i + 1,
++                                terms = (progress.terms + terms).take(128).toSet(),
++                                retryAfter = 0,
++                                failureStage = null,
++                            )
++                            checkpoint(progress)
++                        }
++                        if (progress.nextPage < originalPages.size) {
++                            outcome = "page_budget"
++                            return@withTimeoutOrNull null
++                        }
++                        outcome = "finished"
++                        progress.terms
++                    } finally {
++                        original.recycle()
 +                    }
-+                    outcome = "finished"
-+                    progress.names
 +                } finally {
-+                    loader.recycle()
++                    reference.recycle()
 +                }
 +            }
 +        } catch (error: CancellationException) {
@@ -47819,7 +47847,7 @@ index 0000000..0c44372
 +            throw error
 +        } catch (error: Exception) {
 +            outcome = "retry_scheduled"
-+            errorType = error.javaClass.simpleName
++            failed = error.javaClass.simpleName
 +            progress = progress.copy(
 +                retryAfter = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(6),
 +                failureStage = stage,
@@ -47827,19 +47855,86 @@ index 0000000..0c44372
 +            checkpoint(progress)
 +            return null
 +        } finally {
-+            if (AdvancedDiagnostics.isCollecting && !incognito.await(sourceId) && !incognito.await(owner.source)) {
++            if (AdvancedDiagnostics.isCollecting && sourceVisible(english) && sourceVisible(portuguese)) {
 +                AdvancedDiagnostics.record("glossary_standby_ocr") {
 +                    listOf(
-+                        "manga_id" to workId, "chapter_id" to chapter.id, "source_id" to sourceId,
-+                        "stage" to stage, "outcome" to outcome, "error_type" to errorType,
-+                        "starting_page_offset" to prior.nextPage, "next_page_offset" to progress.nextPage,
-+                        "total_pages" to progress.pageCount, "retry_after_ms" to progress.retryAfter.takeIf { it > 0 },
-+                        "elapsed_ms" to SystemClock.elapsedRealtime() - started,
++                        "manga_id" to workId, "chapter_id" to english.chapter.id,
++                        "source_id" to english.sourceId, "reference_chapter_id" to portuguese.chapter.id,
++                        "reference_source_id" to portuguese.sourceId, "stage" to stage, "outcome" to outcome,
++                        "error_type" to failed, "starting_page_offset" to prior.nextPage,
++                        "next_page_offset" to progress.nextPage, "total_pages" to progress.pageCount,
++                        "retry_after_ms" to progress.retryAfter.takeIf { it > 0 },
++                        "candidate_terms" to progress.terms.size, "elapsed_ms" to SystemClock.elapsedRealtime() - started,
 +                    )
 +                }
 +            }
 +        }
 +    }
++
++    private suspend fun openLoader(edition: ReferenceEdition): PageLoader =
++        ChapterLoader(applicationContext, downloads, Injekt.get<DownloadProvider>(), edition.owner, sourceManager) {
++            !canReadOnline()
++        }.getPageLoader(ReaderChapter(edition.chapter))
++
++    private suspend fun <T> withPageImage(loader: PageLoader, page: ReaderPage, read: suspend (File) -> T): T {
++        if (!loader.isLocal) loader.verifyPage(page)
++        val stream = checkNotNull(page.stream)
++        val tmp = File.createTempFile("standby-glossary-", ".img", applicationContext.cacheDir)
++        try {
++            stream().use { input ->
++                tmp.outputStream().use { output ->
++                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
++                    var total = 0
++                    while (true) {
++                        currentCoroutineContext().ensureActive()
++                        val count = input.read(buffer)
++                        if (count < 0) break
++                        total += count
++                        check(total <= 24 * 1024 * 1024)
++                        output.write(buffer, 0, count)
++                    }
++                }
++            }
++            return read(tmp)
++        } finally {
++            tmp.delete()
++        }
++    }
++
++    private fun artwork(file: File): List<Int> {
++        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++        BitmapFactory.decodeFile(file.path, bounds)
++        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return emptyList()
++        val options = BitmapFactory.Options().apply {
++            inSampleSize = Integer.highestOneBit((maxOf(bounds.outWidth, bounds.outHeight) / 256).coerceAtLeast(1))
++        }
++        val bitmap = BitmapFactory.decodeFile(file.path, options) ?: return emptyList()
++        return try {
++            val sample = Bitmap.createScaledBitmap(bitmap, 8, 8, true)
++            try {
++                List(64) { index ->
++                    val color = sample.getPixel(index % 8, index / 8)
++                    (Color.red(color) * 3 + Color.green(color) * 6 + Color.blue(color)) / 10
++                }
++            } finally {
++                if (sample !== bitmap) sample.recycle()
++            }
++        } finally {
++            bitmap.recycle()
++        }
++    }
++
++    private fun canRead(edition: ReferenceEdition): Boolean =
++        canReadOnline() || sourceManager.get(edition.owner.source) is LocalSource ||
++            downloads.isChapterDownloaded(edition.chapter, edition.owner)
++
++    private fun canAnalyze(workId: Long, english: ReferenceEdition, portuguese: ReferenceEdition): Boolean =
++        enabled(workId) && sourceVisible(english) && sourceVisible(portuguese)
++
++    private fun sourceVisible(edition: ReferenceEdition): Boolean =
++        !incognito.await(edition.sourceId) && !incognito.await(edition.owner.source)
++
++    private data class ReferenceEdition(val chapter: Chapter, val owner: Manga, val sourceId: Long, val language: String)
 +
 +    private fun enabled(mangaId: Long): Boolean = base.glossaryStandby.get() &&
 +        !base.incognitoMode.get() && mangaId.toString() in selectedWorks().get() && !manager.isRunning
@@ -48016,7 +48111,7 @@ index 0000000..0be4de6
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/TranslationManager.kt b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
-index ec83930..1d87725 100644
+index ec83930..01b2560 100644
 --- a/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 +++ b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 @@ -3,7 +3,9 @@ package eu.kanade.translation
@@ -48130,21 +48225,13 @@ index ec83930..1d87725 100644
          translator.clearQueue()
          TranslationJob.stop(context)
      }
-@@ -101,22 +129,63 @@ class TranslationManager(
+@@ -101,22 +129,55 @@ class TranslationManager(
          translator.onWorkerFinished()
      }
  
 +    internal suspend fun recognizeGlossaryPage(image: OcrImage) = translator.recognizeGlossaryPage(image)
 +
 +    internal suspend fun releaseGlossaryOcr() = translator.releaseGlossaryOcr()
-+
-+    internal suspend fun storedGlossaryChapter(manga: Manga, chapter: Chapter): Map<String, PageTranslation> {
-+        val source = sourceManager.getOrStub(manga.source)
-+        val file = provider.findTranslationFile(chapter.name, chapter.scanlator, manga.title, source, chapter.url)
-+            ?: return emptyMap()
-+        if (file.length() !in 1..4L * 1024 * 1024) return emptyMap()
-+        return translationFileMutex.withLock { getChapterTranslation(file) }
-+    }
 +
      fun getQueuedTranslationOrNull(chapterId: Long): Translation? {
          return queueState.value.find { it.chapter.id == chapterId }
@@ -48201,7 +48288,7 @@ index ec83930..1d87725 100644
              from = translationPreferences.translateFromLanguage().get(),
              to = translationPreferences.translateToLanguage().get(),
          )
-@@ -127,9 +196,19 @@ class TranslationManager(
+@@ -127,9 +188,19 @@ class TranslationManager(
          chapters: Iterable<Chapter>,
          origin: TranslationRequestOrigin,
      ) {
@@ -48224,7 +48311,7 @@ index ec83930..1d87725 100644
          startTranslation()
      }
  
-@@ -139,10 +218,13 @@ class TranslationManager(
+@@ -139,10 +210,13 @@ class TranslationManager(
          scanlator: String?,
          title: String,
          sourceId: Long,
@@ -48239,7 +48326,7 @@ index ec83930..1d87725 100644
          return Translation.State.NOT_TRANSLATED
      }
  
-@@ -151,34 +233,72 @@ class TranslationManager(
+@@ -151,34 +225,72 @@ class TranslationManager(
          chapterScanlator: String?,
          mangaTitle: String,
          sourceId: Long,
@@ -48251,7 +48338,7 @@ index ec83930..1d87725 100644
 -        return file?.exists() == true
 +        val source = sourceManager.get(sourceId) ?: return false
 +        return isChapterTranslated(chapterName, chapterScanlator, mangaTitle, source, chapterUrl)
-+    }
+     }
 +
 +    internal fun isChapterTranslated(
 +        chapterName: String,
@@ -48287,7 +48374,7 @@ index ec83930..1d87725 100644
 +            evidence.observe(pages)
 +        }
 +        evidence
-     }
++    }
 +
      fun getChapterTranslation(
          chapterName: String,
@@ -48328,7 +48415,7 @@ index ec83930..1d87725 100644
          try {
              return readStoredPages(file)
          } catch (e: Exception) {
-@@ -193,44 +313,49 @@ class TranslationManager(
+@@ -193,44 +305,49 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48416,7 +48503,7 @@ index ec83930..1d87725 100644
  
      private fun addManualTranslation(
          chapterName: String,
-@@ -238,6 +363,7 @@ class TranslationManager(
+@@ -238,6 +355,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48424,7 +48511,7 @@ index ec83930..1d87725 100644
          position: ManualTranslationPosition,
          sourceText: String,
          translation: String,
-@@ -248,43 +374,53 @@ class TranslationManager(
+@@ -248,43 +366,53 @@ class TranslationManager(
              val cleanTranslation = translation.trim()
              val result = runCatching {
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -48513,7 +48600,7 @@ index ec83930..1d87725 100644
                  if (cleanSourceText.isNotEmpty()) {
                      rememberEditedTranslation(
                          mangaTitle = mangaTitle,
-@@ -308,37 +444,48 @@ class TranslationManager(
+@@ -308,37 +436,48 @@ class TranslationManager(
          pageHeight: Float,
      ): TranslationBlock {
          val explicitLines = sourceText.lines().count(String::isNotBlank).coerceAtLeast(1)
@@ -48591,7 +48678,7 @@ index ec83930..1d87725 100644
          // Do not reopen/decode the page here. Archive readers may still own the
          // stream while the chapter is visible, and a second decode during save
          // can terminate the reader before the JSON is written. Manual blocks use
-@@ -355,6 +502,7 @@ class TranslationManager(
+@@ -355,6 +494,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48599,7 +48686,7 @@ index ec83930..1d87725 100644
          blockIndex: Int,
          translation: String,
          onResult: (Result<String>) -> Unit,
-@@ -363,19 +511,21 @@ class TranslationManager(
+@@ -363,19 +503,21 @@ class TranslationManager(
              val result = runCatching {
                  val cleanTranslation = translation.trim()
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -48633,7 +48720,7 @@ index ec83930..1d87725 100644
                  rememberEditedTranslation(
                      mangaTitle = mangaTitle,
                      chapterName = chapterName,
-@@ -394,23 +544,29 @@ class TranslationManager(
+@@ -394,23 +536,29 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48675,7 +48762,7 @@ index ec83930..1d87725 100644
                  val comicContext = ComicTranslationContext(mangaTitle, chapterName)
                  // Retranslate means the user wants a fresh engine result. Remove
                  // only the learned complete-line correction; explicit glossary
-@@ -420,8 +576,9 @@ class TranslationManager(
+@@ -420,8 +568,9 @@ class TranslationManager(
  
                  val singlePage = PageTranslation(blocks = mutableListOf(sourceBlock))
                  val pages = mutableMapOf(pageKey to singlePage)
@@ -48687,7 +48774,7 @@ index ec83930..1d87725 100644
                  try {
                      textTranslator.translate(pages, comicContext)
                  } finally {
-@@ -429,7 +586,9 @@ class TranslationManager(
+@@ -429,7 +578,9 @@ class TranslationManager(
                  }
  
                  val translatedText = singlePage.blocks.firstOrNull()?.translation?.trim().orEmpty()
@@ -48698,7 +48785,7 @@ index ec83930..1d87725 100644
                  translationFileMutex.withLock {
                      updateStoredBlock(
                          chapterName = chapterName,
-@@ -437,6 +596,7 @@ class TranslationManager(
+@@ -437,6 +588,7 @@ class TranslationManager(
                          mangaTitle = mangaTitle,
                          source = source,
                          pageKey = pageKey,
@@ -48706,7 +48793,7 @@ index ec83930..1d87725 100644
                          blockIndex = blockIndex,
                      ) { block ->
                          block.translation = translatedText
-@@ -454,7 +614,8 @@ class TranslationManager(
+@@ -454,7 +606,8 @@ class TranslationManager(
          sourceText: String,
          translation: String,
      ) {
@@ -48716,7 +48803,7 @@ index ec83930..1d87725 100644
          val toLang = TextTranslatorLanguage.fromPref(translationPreferences.translateToLanguage())
          val comicContext = ComicTranslationContext(mangaTitle, chapterName)
          TranslationMemory.rememberCorrection(
-@@ -477,10 +638,12 @@ class TranslationManager(
+@@ -477,10 +630,12 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48731,7 +48818,7 @@ index ec83930..1d87725 100644
          val pages = readStoredPages(file)
          val page = pages[pageKey] ?: error("A página traduzida não foi encontrada.")
          return page.blocks.getOrNull(blockIndex) ?: error("O balão traduzido não foi encontrado.")
-@@ -492,48 +655,49 @@ class TranslationManager(
+@@ -492,48 +647,49 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -48803,7 +48890,7 @@ index ec83930..1d87725 100644
          output.use {
              it.write(payload)
              it.flush()
-@@ -560,8 +724,10 @@ class TranslationManager(
+@@ -560,8 +716,10 @@ class TranslationManager(
  
              when (character) {
                  '"' -> inString = true
@@ -48816,7 +48903,7 @@ index ec83930..1d87725 100644
                      depth--
                      if (depth == 0) return raw.substring(start, index + 1)
                      if (depth < 0) return null
-@@ -572,23 +738,94 @@ class TranslationManager(
+@@ -572,23 +730,94 @@ class TranslationManager(
      }
  
      fun deleteTranslation(chapter: Chapter, manga: Manga, source: Source) {
@@ -48921,7 +49008,7 @@ index ec83930..1d87725 100644
          }
      }
  
-@@ -611,19 +848,22 @@ class TranslationManager(
+@@ -611,19 +840,22 @@ class TranslationManager(
          }
      }
  
@@ -49988,10 +50075,10 @@ index 3966e6d..79b0395 100644
  }
 diff --git a/app/src/main/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnostics.kt b/app/src/main/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnostics.kt
 new file mode 100644
-index 0000000..51d050a
+index 0000000..1eb97ab
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnostics.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,93 @@
 +package eu.kanade.translation.diagnostics
 +
 +import eu.kanade.domain.base.BasePreferences
@@ -50046,29 +50133,40 @@ index 0000000..51d050a
 +    entries: List<TranslationMemoryEntry>,
 +    sourceVisible: (Long) -> Boolean,
 +): List<ByteArray> = buildList {
-+    val activeNames = entries.asSequence().filter {
-+        it.type == TranslationMemoryEntryType.NAME && it.isProtected && it.source.equals(it.target, ignoreCase = true)
-+    }.mapTo(hashSetOf()) { it.source.lowercase(Locale.ROOT) }
-+    val visibleLearned = evidence.learned.filter { sourceVisible(it.sourceId) }
-+    val activeLearned = visibleLearned.filter { it.name.lowercase(Locale.ROOT) in activeNames }
-+    val pending = evidence.pending.entries.filter { it.value.sourceId?.let(sourceVisible) == true }
++    val active = entries.filter(TranslationMemoryEntry::isProtected).associateBy { it.source.lowercase(Locale.ROOT) }
++    val visibleLearned = evidence.learned.filter {
++        sourceVisible(it.sourceId) && it.referenceSourceId?.let(sourceVisible) != false
++    }
++    val activeLearned = visibleLearned.filter { item ->
++        val entry = active[item.name.lowercase(Locale.ROOT)] ?: return@filter false
++        if (item.portuguese == null) {
++            entry.type == TranslationMemoryEntryType.NAME && entry.source.equals(entry.target, ignoreCase = true)
++        } else {
++            entry.type == TranslationMemoryEntryType.PORTUGUESE_REFERENCE && entry.target.equals(item.portuguese, ignoreCase = true)
++        }
++    }
++    val pending = evidence.pending.entries.filter {
++        it.value.sourceId?.let(sourceVisible) == true && it.value.referenceSourceId?.let(sourceVisible) != false
++    }
 +    val linkedFields = listOf("manga_id" to mangaId, "title" to title)
 +    add(diagnosticLine("glossary_standby_work_snapshot", linkedFields + listOf(
-+        "selected" to selected, "completed_chapters" to evidence.completed.size,
++        "selected" to selected, "portuguese_reference_mode" to evidence.referenceMode, "completed_chapters" to evidence.completed.size,
 +        "tracked_candidates" to evidence.occurrences.size,
 +        "pending_checkpoints" to pending.size,
 +        "learned_names" to visibleLearned.size, "active_learned_names" to activeLearned.size,
 +    )))
 +    for (entry in activeLearned) {
 +        add(diagnosticLine("glossary_standby_learning_snapshot", linkedFields + listOf(
-+            "name" to entry.name, "evidence_chapters" to entry.evidenceChapters,
++            "name" to entry.name, "portuguese_term" to entry.portuguese, "evidence_chapters" to entry.evidenceChapters,
 +            "chapter_id" to entry.chapterId, "source_id" to entry.sourceId,
++            "reference_chapter_id" to entry.referenceChapterId, "reference_source_id" to entry.referenceSourceId,
 +            "method" to entry.method, "learned_at_ms" to entry.learnedAt,
 +        )))
 +    }
 +    for ((chapterId, checkpoint) in pending.sortedByDescending { it.value.retryAfter }.take(8)) {
 +        add(diagnosticLine("glossary_standby_checkpoint", linkedFields + listOf(
 +            "chapter_id" to chapterId, "source_id" to checkpoint.sourceId,
++            "reference_chapter_id" to checkpoint.referenceChapterId, "reference_source_id" to checkpoint.referenceSourceId,
 +            "next_page_offset" to checkpoint.nextPage, "total_pages" to checkpoint.pageCount,
 +            "failure_stage" to checkpoint.failureStage, "retry_after_ms" to checkpoint.retryAfter.takeIf { it > 0 },
 +        )))
@@ -50325,12 +50423,111 @@ index 0000000..343da88
 +        )
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/translation/memory/PortugueseGlossaryReference.kt b/app/src/main/java/eu/kanade/translation/memory/PortugueseGlossaryReference.kt
+new file mode 100644
+index 0000000..d1e3cfa
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/translation/memory/PortugueseGlossaryReference.kt
+@@ -0,0 +1,93 @@
++package eu.kanade.translation.memory
++
++import eu.kanade.translation.recognizer.OcrPage
++import eu.kanade.translation.recognizer.OcrTextBlock
++import java.util.Locale
++import kotlin.math.abs
++import kotlin.math.max
++import kotlin.math.min
++import kotlinx.serialization.Serializable
++
++@Serializable
++internal data class GlossaryReferenceTerm(val english: String, val portuguese: String)
++
++/** Compare the artwork first, then pair unambiguous, overlapping OCR blocks. */
++internal object PortugueseGlossaryReference {
++    private val titleCase = Regex(
++        """(?<![\p{L}\p{N}])\p{Lu}\p{Ll}{2,}(?:(?: (?:of|the|and|de|da|das|do|dos|e))? \p{Lu}\p{Ll}{2,}){1,3}(?![\p{L}\p{N}])""",
++    )
++    private val excluded = Regex(
++        """(?i)https?://|www[.]|discord|scanlation|credits|créditos|all rights reserved|(?:story|art|translation|tradução)\s*[_:]|(?:chapter|capítulo|episode|episódio)\s+\d""",
++    )
++    private val spaces = Regex("""\s+""")
++    private val label = Regex("""\p{Lu}+(?: \p{Lu}+){1,3}""")
++    private val dialogueWords = setOf(
++        "I", "YOU", "ME", "WE", "US", "HE", "SHE", "THEY", "IT", "IS", "ARE", "WAS", "WERE", "AM",
++        "DO", "DID", "CAN", "MUST", "WILL", "HAVE", "HAS", "WHAT", "HOW", "WHY", "NO", "YES",
++        "EU", "TU", "VOCÊ", "VOCÊS", "ELE", "ELA", "NÓS", "ELES", "ISSO", "ESTÁ", "ESTOU",
++        "ESTAMOS", "SOU", "SÃO", "ERA", "FOI", "TEM", "TENHO", "NÃO", "SIM", "QUEM", "COMO", "VAI",
++        "THANK", "THANKS", "PLEASE", "SORRY", "OBRIGADO", "OBRIGADA", "DESCULPA", "CAPÍTULO", "CHAPTER",
++    )
++    private val connectors = setOf("of", "the", "and", "de", "da", "das", "do", "dos", "e")
++
++    fun terms(
++        english: OcrPage,
++        portuguese: OcrPage,
++        englishArt: List<Int>,
++        portugueseArt: List<Int>,
++    ): Set<GlossaryReferenceTerm> {
++        if (minOf(english.width, english.height, portuguese.width, portuguese.height) <= 0) return emptySet()
++        val ratio = (english.width.toDouble() / english.height) / (portuguese.width.toDouble() / portuguese.height)
++        if (ratio !in 0.9..1.11 || !matchingArt(englishArt, portugueseArt)) return emptySet()
++        val left = english.blocks.mapNotNull { it.dialogueBox(english) }
++        val right = portuguese.blocks.mapNotNull { it.dialogueBox(portuguese) }
++        return buildSet {
++            for (block in left) {
++                val match = right.singleOrNull { block.overlaps(it) } ?: continue
++                if (left.count { it.overlaps(match) } != 1) continue
++                val original = term(block.text) ?: continue
++                val reference = term(match.text) ?: continue
++                add(GlossaryReferenceTerm(original, reference))
++            }
++        }
++    }
++
++    fun matchingArt(english: List<Int>, portuguese: List<Int>): Boolean {
++        if (english.size != 64 || portuguese.size != 64) return false
++        if (english.max() - english.min() < 40 || portuguese.max() - portuguese.min() < 40) return false
++        return english.zip(portuguese).sumOf { (left, right) -> abs(left - right) } <= 64 * 18
++    }
++
++    private fun term(text: String): String? {
++        val normalized = text.replace(spaces, " ").trim().takeIf { it.length <= 75 } ?: return null
++        titleCase.findAll(normalized).singleOrNull()?.let { return it.value }
++        if (!label.matches(normalized)) return null
++        val words = normalized.split(' ')
++        if (words.any(dialogueWords::contains) || words.count { it.length >= 3 } < 2) return null
++        return words.mapIndexed { index, word ->
++            val lower = word.lowercase(Locale.ROOT)
++            if (index > 0 && lower in connectors) lower else lower.replaceFirstChar(Char::titlecase)
++        }.joinToString(" ")
++    }
++
++    private fun OcrTextBlock.dialogueBox(page: OcrPage): Box? {
++        if (width <= 0 || height <= 0 || confidence?.let { !it.isFinite() || it < 0.75f } == true ||
++            excluded.containsMatchIn(text)
++        ) return null
++        val top = y / page.height
++        val bottom = (y + height) / page.height
++        if (top < 0.01f || bottom > 0.99f || text.length !in 8..250) return null
++        return Box(text, x / page.width, top, (x + width) / page.width, bottom)
++    }
++
++    private data class Box(val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float) {
++        fun overlaps(other: Box): Boolean {
++            val x = min(right, other.right) - max(left, other.left)
++            val y = min(bottom, other.bottom) - max(top, other.top)
++            return x >= 0.65f * min(right - left, other.right - other.left) &&
++                y >= 0.65f * min(bottom - top, other.bottom - other.top) &&
++                abs((left + right) - (other.left + other.right)) < 0.06f &&
++                abs((top + bottom) - (other.top + other.bottom)) < 0.025f
++        }
++    }
++}
 diff --git a/app/src/main/java/eu/kanade/translation/memory/StandbyGlossaryEvidence.kt b/app/src/main/java/eu/kanade/translation/memory/StandbyGlossaryEvidence.kt
 new file mode 100644
-index 0000000..c606b16
+index 0000000..d8b2b26
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/translation/memory/StandbyGlossaryEvidence.kt
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,91 @@
 +package eu.kanade.translation.memory
 +
 +import java.util.Locale
@@ -50344,17 +50541,29 @@ index 0000000..c606b16
 +    val occurrences: Map<String, StandbyGlossaryName> = emptyMap(),
 +    val offered: Set<String> = emptySet(),
 +    val learned: List<StandbyGlossaryLearning> = emptyList(),
++    val referenceMode: Boolean = false,
 +) {
-+    fun finish(chapterId: Long, logicalChapter: String, names: Set<String>): StandbyGlossaryEvidence {
++    fun forPortugueseReferences(): StandbyGlossaryEvidence =
++        if (referenceMode) this else StandbyGlossaryEvidence(learned = learned, referenceMode = true)
++
++    fun finish(chapterId: Long, logicalChapter: String, terms: Set<GlossaryReferenceTerm>): StandbyGlossaryEvidence {
 +        if (chapterId in completed) return this
 +        val finished = copy(completed = completed + chapterId, pending = pending - chapterId)
-+        if (names.isEmpty() || logicalChapter in countedChapters) return finished
++        if (terms.isEmpty() || logicalChapter in countedChapters) return finished
 +        val updated = occurrences.toMutableMap()
-+        for (name in names.distinctBy(::key)) {
-+            val key = key(name)
++        for ((key, matches) in terms.groupBy { key(it.english) }) {
 +            if (key in offered) continue
++            val first = matches.first()
 +            val previous = updated[key]
-+            updated[key] = StandbyGlossaryName(previous?.display ?: name, (previous?.chapters ?: 0) + 1)
++            val targets = matches.map { key(it.portuguese) }.toSet()
++            val conflict = targets.size > 1 || previous?.conflict == true ||
++                previous?.target?.let { key(it) !in targets } == true
++            updated[key] = StandbyGlossaryName(
++                previous?.display ?: first.english,
++                (previous?.chapters ?: 0) + 1,
++                previous?.target ?: first.portuguese,
++                conflict,
++            )
 +        }
 +        val retained = updated.entries.sortedByDescending { it.value.chapters }.take(512)
 +        return finished.copy(
@@ -50363,33 +50572,17 @@ index 0000000..c606b16
 +        )
 +    }
 +
-+    fun readyNames(): List<StandbyGlossaryName> =
-+        occurrences.values.filter { it.chapters >= 3 }.take((24 - offered.size).coerceAtLeast(0))
++    fun readyTerms(): List<StandbyGlossaryName> =
++        occurrences.values.filter { it.chapters >= 3 && it.target != null && !it.conflict }
++            .take((24 - offered.size).coerceAtLeast(0))
 +
-+    fun markOffered(names: List<StandbyGlossaryName>): StandbyGlossaryEvidence {
-+        val keys = names.map { key(it.display) }
-+        return copy(occurrences = occurrences - keys.toSet(), offered = offered + keys)
++    fun markOffered(terms: List<StandbyGlossaryName>): StandbyGlossaryEvidence {
++        val keys = terms.map { key(it.display) }.toSet()
++        return copy(occurrences = occurrences - keys, offered = offered + keys)
 +    }
 +
-+    companion object {
-+        private fun key(name: String) = name.lowercase(Locale.ROOT)
-+
-+        private val name = Regex("""(?<=\p{Ll} )[A-Z][a-z]{2,}(?:[-'][A-Z]?[a-z]+)? [A-Z][a-z]{2,}(?:[-'][A-Z]?[a-z]+)?(?![\p{L}\p{N}])""")
-+        private val excludedLine = Regex("""(?i)https?://|www[.]|discord|scanlation|asurascans|all rights reserved|typesetting|(?:story|art|translation)\s*[_:]""")
-+        private val excludedWords = setOf(
-+            "chapter", "episode", "next", "previous", "part", "season", "first", "second", "third",
-+            "comic", "credits", "studio", "manga", "scan", "scans", "translation", "copyright",
-+            "happy", "birthday", "new", "year", "thank", "good", "morning", "night", "skill",
-+            "level", "system", "attack", "guild", "king", "master", "lord", "lady", "legendary",
-+        )
-+        private val spaces = Regex("""\s+""")
-+
-+        fun namesInDialogue(text: String): Sequence<String> {
-+            if (excludedLine.containsMatchIn(text)) return emptySequence()
-+            return name.findAll(text.replace(spaces, " ")).map { it.value }.filter { candidate ->
-+                key(candidate).split(' ').none(excludedWords::contains)
-+            }
-+        }
++    private companion object {
++        fun key(value: String): String = value.lowercase(Locale.ROOT)
 +    }
 +}
 +
@@ -50401,10 +50594,18 @@ index 0000000..c606b16
 +    val retryAfter: Long = 0,
 +    val failureStage: String? = null,
 +    val sourceId: Long? = null,
++    val referenceChapterId: Long? = null,
++    val referenceSourceId: Long? = null,
++    val terms: Set<GlossaryReferenceTerm> = emptySet(),
 +)
 +
 +@Serializable
-+internal data class StandbyGlossaryName(val display: String, val chapters: Int)
++internal data class StandbyGlossaryName(
++    val display: String,
++    val chapters: Int,
++    val target: String? = null,
++    val conflict: Boolean = false,
++)
 +
 +@Serializable
 +internal data class StandbyGlossaryLearning(
@@ -50414,6 +50615,9 @@ index 0000000..c606b16
 +    val sourceId: Long,
 +    val method: String,
 +    val learnedAt: Long,
++    val portuguese: String? = null,
++    val referenceChapterId: Long? = null,
++    val referenceSourceId: Long? = null,
 +)
 diff --git a/app/src/main/java/eu/kanade/translation/memory/TranslationCache.kt b/app/src/main/java/eu/kanade/translation/memory/TranslationCache.kt
 index 3152b26..21abfad 100644
@@ -50457,9 +50661,18 @@ index 3152b26..21abfad 100644
          scope: String,
          preferenceStore: PreferenceStore,
 diff --git a/app/src/main/java/eu/kanade/translation/memory/TranslationGlossary.kt b/app/src/main/java/eu/kanade/translation/memory/TranslationGlossary.kt
-index 285c7e6..16d8c1d 100644
+index 285c7e6..99dbfe8 100644
 --- a/app/src/main/java/eu/kanade/translation/memory/TranslationGlossary.kt
 +++ b/app/src/main/java/eu/kanade/translation/memory/TranslationGlossary.kt
+@@ -20,7 +20,7 @@ object TranslationGlossary {
+         sourceText: String,
+         translatedText: String,
+         context: ComicTranslationContext,
+-    ): String = apply(sourceText, translatedText, TranslationMemory.entries(context))
++    ): String = apply(sourceText, translatedText, applicable(context, TranslationMemory.entries(context)))
+ 
+     internal fun apply(
+         sourceText: String,
 @@ -32,10 +32,7 @@ object TranslationGlossary {
          if (source.isEmpty()) return result
  
@@ -50472,12 +50685,46 @@ index 285c7e6..16d8c1d 100644
  
          entries.firstOrNull { entry ->
              !entry.isManualCorrection &&
-@@ -142,6 +139,14 @@ object TranslationGlossary {
+@@ -70,7 +67,7 @@ object TranslationGlossary {
+     fun prepare(
+         sourceText: String,
+         context: ComicTranslationContext,
+-    ): PreparedGlossaryText = prepare(sourceText, TranslationMemory.glossaryEntries(context))
++    ): PreparedGlossaryText = prepare(sourceText, applicable(context, TranslationMemory.glossaryEntries(context)))
+ 
+     internal fun prepare(
+         sourceText: String,
+@@ -102,7 +99,7 @@ object TranslationGlossary {
+         prepared: PreparedGlossaryText,
+         translatedText: String,
+         context: ComicTranslationContext,
+-    ): String = resolve(prepared, translatedText, TranslationMemory.entries(context))
++    ): String = resolve(prepared, translatedText, applicable(context, TranslationMemory.entries(context)))
+ 
+     internal fun resolve(
+         prepared: PreparedGlossaryText,
+@@ -119,7 +116,7 @@ object TranslationGlossary {
+     }
+ 
+     fun instructions(context: ComicTranslationContext): String =
+-        instructions(TranslationMemory.glossaryEntries(context))
++        instructions(applicable(context, TranslationMemory.glossaryEntries(context)))
+ 
+     internal fun instructions(entries: List<TranslationMemoryEntry>): String {
+         val glossaryEntries = entries
+@@ -142,6 +139,21 @@ object TranslationGlossary {
          }
      }
  
 +    internal fun manualCorrection(source: String, entries: List<TranslationMemoryEntry>): String? =
 +        findManualCorrection(normalizeForWholeMatch(source), entries)
++
++    internal fun applicable(
++        context: ComicTranslationContext,
++        entries: List<TranslationMemoryEntry>,
++    ): List<TranslationMemoryEntry> = if (context.usePortugueseReferences) entries else {
++        entries.filterNot { it.type == TranslationMemoryEntryType.PORTUGUESE_REFERENCE }
++    }
 +
 +    private fun findManualCorrection(normalizedSource: String, entries: List<TranslationMemoryEntry>): String? =
 +        entries.firstOrNull {
@@ -50487,7 +50734,7 @@ index 285c7e6..16d8c1d 100644
      private fun containsTerm(text: String, term: String): Boolean {
          if (term.isBlank()) return false
          return boundedRegex(term).containsMatchIn(text)
-@@ -155,12 +160,12 @@ object TranslationGlossary {
+@@ -155,12 +167,12 @@ object TranslationGlossary {
      private fun boundedRegex(term: String): Regex {
          val cleanTerm = term.trim()
          val escaped = Regex.escape(cleanTerm)
@@ -50502,7 +50749,7 @@ index 285c7e6..16d8c1d 100644
              "(?![\\p{L}\\p{N}])"
          } else {
              ""
-@@ -168,6 +173,17 @@ object TranslationGlossary {
+@@ -168,6 +180,17 @@ object TranslationGlossary {
          return Regex("$leftBoundary$escaped$rightBoundary", RegexOption.IGNORE_CASE)
      }
  
@@ -50520,26 +50767,45 @@ index 285c7e6..16d8c1d 100644
      private fun protectedToken(index: Int): String =
          "YOMOTSUTERM${index.toString().padStart(4, '0')}ZXQ"
  
+@@ -190,6 +213,7 @@ object TranslationGlossary {
+         TranslationMemoryEntryType.TITLE -> "TÍTULO"
+         TranslationMemoryEntryType.TECHNIQUE -> "TÉCNICA"
+         TranslationMemoryEntryType.MANUAL_CORRECTION -> "CORREÇÃO"
++        TranslationMemoryEntryType.PORTUGUESE_REFERENCE -> "REFERÊNCIA EM PORTUGUÊS"
+     }
+ 
+     private fun String.singleLine(): String = replace(Regex("\\s+"), " ").trim()
 diff --git a/app/src/main/java/eu/kanade/translation/memory/TranslationMemory.kt b/app/src/main/java/eu/kanade/translation/memory/TranslationMemory.kt
-index 2d656e1..ec32486 100644
+index 2d656e1..ca635c1 100644
 --- a/app/src/main/java/eu/kanade/translation/memory/TranslationMemory.kt
 +++ b/app/src/main/java/eu/kanade/translation/memory/TranslationMemory.kt
-@@ -109,6 +109,24 @@ object TranslationMemory {
+@@ -17,6 +17,7 @@ enum class TranslationMemoryEntryType {
+     TITLE,
+     TECHNIQUE,
+     MANUAL_CORRECTION,
++    PORTUGUESE_REFERENCE,
+ }
+ 
+ /** A preferred translation or a complete manual correction for one manga. */
+@@ -109,6 +110,27 @@ object TranslationMemory {
          )
      }
  
-+    internal fun rememberStandbyNames(context: ComicTranslationContext, names: List<String>): Set<String> {
-+        if (names.isEmpty()) return emptySet()
++    internal fun rememberPortugueseReferences(context: ComicTranslationContext, terms: List<StandbyGlossaryName>): Set<String> {
++        if (terms.isEmpty()) return emptySet()
 +        val saved = mutableSetOf<String>()
 +        mutate(context, Injekt.get()) { memory ->
-+            for (name in names) {
-+                val entry = sanitizeEntry(TranslationMemoryEntry(name, name, TranslationMemoryEntryType.NAME, true))
++            for (term in terms) {
++                val target = term.target ?: continue
++                val entry = sanitizeEntry(
++                    TranslationMemoryEntry(term.display, target, TranslationMemoryEntryType.PORTUGUESE_REFERENCE, true),
++                )
 +                if (entry.source.isEmpty() || memory.values.any {
 +                        normalizeSourceKey(it.source) == normalizeSourceKey(entry.source)
 +                    }
 +                ) continue
 +                memory[entryKey(entry)] = entry
-+                saved += name
++                saved += term.display
 +            }
 +            saved.isNotEmpty()
 +        }
@@ -53269,16 +53535,20 @@ index 4c611ee..69ca99b 100644
          } catch (error: CancellationException) {
              throw error
 diff --git a/app/src/main/java/eu/kanade/translation/translator/ReliableTextTranslator.kt b/app/src/main/java/eu/kanade/translation/translator/ReliableTextTranslator.kt
-index 933b4ef..4a92864 100644
+index 933b4ef..7deaf95 100644
 --- a/app/src/main/java/eu/kanade/translation/translator/ReliableTextTranslator.kt
 +++ b/app/src/main/java/eu/kanade/translation/translator/ReliableTextTranslator.kt
-@@ -41,6 +41,14 @@ class ReliableTextTranslator(
+@@ -41,6 +41,18 @@ class ReliableTextTranslator(
      override suspend fun translate(
          pages: MutableMap<String, PageTranslation>,
          context: ComicTranslationContext,
 +    ) {
-+        translateWithRecovery(pages, context)
-+        reviewComicTerminology(pages, context, fromLang, toLang)
++        val requestContext = context.copy(
++            usePortugueseReferences = fromLang == TextRecognizerLanguage.ENGLISH &&
++                toLang == TextTranslatorLanguage.PORTUGUESE,
++        )
++        translateWithRecovery(pages, requestContext)
++        reviewComicTerminology(pages, requestContext, fromLang, toLang)
 +    }
 +
 +    private suspend fun translateWithRecovery(
@@ -53287,6 +53557,18 @@ index 933b4ef..4a92864 100644
      ) {
          var primaryFailure: Throwable? = try {
              delegate.translate(pages, context)
+diff --git a/app/src/main/java/eu/kanade/translation/translator/TextTranslator.kt b/app/src/main/java/eu/kanade/translation/translator/TextTranslator.kt
+index c8e1569..399debe 100644
+--- a/app/src/main/java/eu/kanade/translation/translator/TextTranslator.kt
++++ b/app/src/main/java/eu/kanade/translation/translator/TextTranslator.kt
+@@ -21,6 +21,7 @@ interface TextTranslator : Closeable {
+ data class ComicTranslationContext(
+     val mangaTitle: String,
+     val chapterName: String,
++    val usePortugueseReferences: Boolean = false,
+ ) {
+     companion object {
+         val EMPTY = ComicTranslationContext(mangaTitle = "", chapterName = "")
 diff --git a/app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt b/app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt
 index cf639e4..6d59dd0 100644
 --- a/app/src/main/java/mihon/domain/migration/usecases/MigrateMangaUseCase.kt
@@ -90700,10 +90982,10 @@ index 0000000..b0969c8
 +}
 diff --git a/app/src/test/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnosticsTest.kt b/app/src/test/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnosticsTest.kt
 new file mode 100644
-index 0000000..d648909
+index 0000000..560d327
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/translation/diagnostics/GlossaryStandbyDiagnosticsTest.kt
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,78 @@
 +package eu.kanade.translation.diagnostics
 +
 +import eu.kanade.translation.memory.StandbyGlossaryChapter
@@ -90719,6 +91001,26 @@ index 0000000..d648909
 +import org.junit.jupiter.api.Test
 +
 +class GlossaryStandbyDiagnosticsTest {
++    @Test
++    fun `a Portuguese reference is reported only when both sources are visible`() {
++        val evidence = StandbyGlossaryEvidence(
++            referenceMode = true,
++            learned = listOf(
++                StandbyGlossaryLearning(
++                    "Shadow Monarch", 3, 4L, 1L, "portuguese_edition", 123L,
++                    "Monarca das Sombras", 5L, 2L,
++                ),
++            ),
++        )
++        val entries = listOf(
++            TranslationMemoryEntry("Shadow Monarch", "Monarca das Sombras", TranslationMemoryEntryType.PORTUGUESE_REFERENCE, true),
++        )
++        val visible = glossaryStandbyWorkRecords(100L, "Example", true, evidence, entries) { true }
++        assertEquals(true, visible.any { "Monarca das Sombras" in it.decodeToString() })
++        val private = glossaryStandbyWorkRecords(100L, "Example", true, evidence, entries) { it != 2L }
++        assertFalse(private.any { "Monarca das Sombras" in it.decodeToString() })
++    }
++
 +    @Test
 +    fun `earlier standby state retains progress without attributing names to a source`() {
 +        val old = Json.decodeFromString<StandbyGlossaryEvidence>(
@@ -90801,53 +91103,109 @@ index 0000000..5366dbb
 +}
 diff --git a/app/src/test/java/eu/kanade/translation/memory/StandbyGlossaryEvidenceTest.kt b/app/src/test/java/eu/kanade/translation/memory/StandbyGlossaryEvidenceTest.kt
 new file mode 100644
-index 0000000..d75384a
+index 0000000..ab3d547
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/translation/memory/StandbyGlossaryEvidenceTest.kt
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,101 @@
 +package eu.kanade.translation.memory
 +
++import eu.kanade.translation.recognizer.OcrPage
++import eu.kanade.translation.recognizer.OcrTextBlock
++import eu.kanade.translation.translator.ComicTranslationContext
 +import kotlinx.serialization.json.Json
 +import org.junit.jupiter.api.Assertions.assertEquals
 +import org.junit.jupiter.api.Assertions.assertTrue
 +import org.junit.jupiter.api.Test
 +
 +class StandbyGlossaryEvidenceTest {
-+    @Test
-+    fun `variants and repeated pages count only once for each chapter`() {
-+        val names = setOf("Arthur Leywin", "ARTHUR LEYWIN")
-+        val state = StandbyGlossaryEvidence()
-+            .finish(1, "1", names)
-+            .finish(1, "1", names)
-+            .finish(2, "1", names)
-+            .finish(3, "2", names)
++    private val term = GlossaryReferenceTerm("Shadow Monarch", "Monarca das Sombras")
 +
-+        assertEquals(setOf(1L, 2L, 3L), state.completed)
-+        assertTrue(state.readyNames().isEmpty())
-+        val eligible = state.finish(4, "3", names)
-+        assertEquals(listOf(StandbyGlossaryName("Arthur Leywin", 3)), eligible.readyNames())
-+        assertTrue(eligible.markOffered(eligible.readyNames()).finish(5, "4", names).readyNames().isEmpty())
++    @Test
++    fun `Portuguese references are opt in per translation language while manual terms stay available`() {
++        val reference = TranslationMemoryEntry(
++            term.english, term.portuguese, TranslationMemoryEntryType.PORTUGUESE_REFERENCE, true,
++        )
++        val manual = TranslationMemoryEntry("Holy Sword", "Espada Sagrada")
++        val work = ComicTranslationContext("Example", "1")
++        assertEquals(listOf(manual), TranslationGlossary.applicable(work, listOf(reference, manual)))
++        assertEquals(
++            listOf(reference, manual),
++            TranslationGlossary.applicable(work.copy(usePortugueseReferences = true), listOf(reference, manual)),
++        )
 +    }
 +
 +    @Test
-+    fun `a saved cursor preserves the page and names when work is restarted`() {
++    fun `different editions of a chapter cannot inflate the bilingual evidence`() {
++        val terms = setOf(term, term.copy(english = "SHADOW MONARCH"))
++        val state = StandbyGlossaryEvidence(referenceMode = true)
++            .finish(1, "1", terms)
++            .finish(1, "1", terms)
++            .finish(2, "1", terms)
++            .finish(3, "2", terms)
++
++        assertEquals(setOf(1L, 2L, 3L), state.completed)
++        assertTrue(state.readyTerms().isEmpty())
++        val eligible = state.finish(4, "3", terms)
++        assertEquals(listOf(StandbyGlossaryName("Shadow Monarch", 3, "Monarca das Sombras")), eligible.readyTerms())
++        assertTrue(eligible.markOffered(eligible.readyTerms()).finish(5, "4", terms).readyTerms().isEmpty())
++    }
++
++    @Test
++    fun `conflicting Portuguese editions block automatic learning`() {
++        val terms = setOf(term)
++        val state = StandbyGlossaryEvidence(referenceMode = true)
++            .finish(1, "1", terms)
++            .finish(2, "2", setOf(term.copy(portuguese = "Rei Sombrio")))
++            .finish(3, "3", terms)
++        assertTrue(state.readyTerms().isEmpty())
++    }
++
++    @Test
++    fun `saved page and Portuguese reference survive a restart`() {
 +        val saved = StandbyGlossaryEvidence(
-+            pending = mapOf(17L to StandbyGlossaryChapter(8, 20, setOf("Arthur Leywin"))),
++            referenceMode = true,
++            pending = mapOf(17L to StandbyGlossaryChapter(8, 20, referenceChapterId = 21, terms = setOf(term))),
 +        )
 +        val restored = Json.decodeFromString<StandbyGlossaryEvidence>(Json.encodeToString(saved))
 +        assertEquals(saved, restored)
 +        val chapter = restored.pending.getValue(17L)
 +        assertEquals(8, chapter.nextPage)
-+        assertTrue(restored.finish(17, "9", chapter.names).pending.isEmpty())
++        assertEquals(21L, chapter.referenceChapterId)
++        assertTrue(restored.finish(17, "9", chapter.terms).pending.isEmpty())
 +    }
 +
 +    @Test
-+    fun `OCR accepts names in dialogue and skips credits and generic phrases`() {
-+        val dialogue = StandbyGlossaryEvidence.namesInDialogue("I saw Arthur Leywin at the gate")
-+        assertEquals(listOf("Arthur Leywin"), dialogue.toList())
-+        assertTrue(StandbyGlossaryEvidence.namesInDialogue("Visit the New Year event").none())
-+        assertTrue(StandbyGlossaryEvidence.namesInDialogue("Translation: by Arthur Leywin").none())
-+        assertTrue(StandbyGlossaryEvidence.namesInDialogue("Arthur Leywin").none())
++    fun `English only progress cannot count as a Portuguese reference`() {
++        val legacy = StandbyGlossaryEvidence(
++            completed = setOf(1),
++            occurrences = mapOf("shadow monarch" to StandbyGlossaryName("Shadow Monarch", 10)),
++        )
++        val migrated = legacy.forPortugueseReferences()
++        assertTrue(migrated.referenceMode)
++        assertTrue(migrated.completed.isEmpty())
++        assertTrue(migrated.readyTerms().isEmpty())
++    }
++
++    @Test
++    fun `matching pages yield a Portuguese term and reject ambiguous or different panels`() {
++        val artwork = List(64) { it * 4 }
++        fun block(text: String, x: Float = 25f) = OcrTextBlock(text, x, 50f, 40f, 12f, 2f, 4f, 0f)
++        val original = OcrPage(100, 200, listOf(block("He is the Shadow Monarch")))
++        val reference = OcrPage(100, 200, listOf(block("Ele é o Monarca das Sombras")))
++        assertEquals(setOf(term), PortugueseGlossaryReference.terms(original, reference, artwork, artwork))
++        val uppercaseOriginal = original.copy(blocks = listOf(block("SHADOW MONARCH")))
++        val uppercaseReference = reference.copy(blocks = listOf(block("MONARCA DAS SOMBRAS")))
++        assertEquals(setOf(term), PortugueseGlossaryReference.terms(uppercaseOriginal, uppercaseReference, artwork, artwork))
++        val ordinaryDialogue = original.copy(blocks = listOf(block("ARE YOU OKAY")))
++        assertTrue(PortugueseGlossaryReference.terms(ordinaryDialogue, uppercaseReference, artwork, artwork).isEmpty())
++        assertTrue(PortugueseGlossaryReference.terms(original, reference, artwork, artwork.reversed()).isEmpty())
++        val unrelated = reference.copy(blocks = listOf(block("Ele é o Monarca das Sombras", x = 45f)))
++        assertTrue(PortugueseGlossaryReference.terms(original, unrelated, artwork, artwork).isEmpty())
++        assertTrue(
++            PortugueseGlossaryReference.terms(
++                original, reference.copy(blocks = reference.blocks + reference.blocks), artwork, artwork,
++            ).isEmpty(),
++        )
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/translation/memory/TranslationGlossaryTest.kt b/app/src/test/java/eu/kanade/translation/memory/TranslationGlossaryTest.kt
@@ -98883,7 +99241,7 @@ index 9839272..0ac8bdd 100644
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index 7ed4795..41bd3ea 100644
+index 7ed4795..abfa2ab 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -99260,7 +99618,7 @@ index 7ed4795..41bd3ea 100644
 +    <string name="polaris_sync_restore_sources_result">Repositories added: %1$d. Repositories pending: %2$d. Extensions or sources still pending: %3$d.</string>
 +    <string name="polaris_crash_description">Save the report to Drive or another location, or reopen Polaris.</string>
 +    <string name="polaris_diagnostics_collect">Advanced diagnostics</string>
-+    <string name="polaris_diagnostics_warning">May slow down Polaris. Records app screens, task states, errors and performance signals in this device’s cache. Paused in incognito mode. The export can include short text samples from translated pages provided by online sources and names learned for the glossary.</string>
++    <string name="polaris_diagnostics_warning">May slow down Polaris. Records app screens, task states, errors and performance signals in this device’s cache. Paused in incognito mode. The export can include short text samples from translated pages provided by online sources and terms learned for the glossary.</string>
 +    <string name="polaris_diagnostics_export">Export diagnostics</string>
 +    <string name="polaris_diagnostics_export_summary">Save the recorded events, library titles, repositories and device state in a single file.</string>
 +    <string name="polaris_diagnostics_saved">Polaris diagnostics saved</string>
@@ -99311,16 +99669,16 @@ index 7ed4795..41bd3ea 100644
 +    <string name="polaris_update_chapter_gaps">Chapter numbers missing in known ranges (%1$d)</string>
 +    <string name="polaris_update_search_pending">Source search will resume in the background</string>
 +    <string name="polaris_glossary_standby">Background glossary learning</string>
-+    <string name="polaris_glossary_standby_summary">Choose which titles to analyze from their glossaries. Polaris studies English chapters while charging, with online pages limited to unmetered connections.</string>
++    <string name="polaris_glossary_standby_summary">Choose titles from their glossaries. While charging, Polaris compares Portuguese and English editions to learn the Portuguese terminology.</string>
 +    <string name="polaris_glossary_standby_start">Analyze while charging</string>
 +    <string name="polaris_glossary_standby_stop">Pause analysis for this title</string>
 +    <string name="polaris_glossary_standby_permission">Allow background glossary learning in Settings → Advanced to use this option.</string>
 +    <string name="polaris_glossary_standby_queued">Scheduled while charging. Polaris saves progress as it reads each page.</string>
-+    <string name="polaris_glossary_standby_work_summary">Polaris learns recurring names from English chapters in this title.</string>
-+    <string name="polaris_glossary_standby_progress">Chapters analyzed: %1$d</string>
++    <string name="polaris_glossary_standby_work_summary">When both editions are available, Polaris uses the Portuguese edition as a reference for English-to-Portuguese translation.</string>
++    <string name="polaris_glossary_standby_progress">Chapters compared: %1$d</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index d1748bc..d86dbb8 100644
+index d1748bc..f1b2fdd 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -99697,7 +100055,7 @@ index d1748bc..d86dbb8 100644
 +    <string name="polaris_sync_restore_sources_result">Repositórios adicionados: %1$d. Repositórios pendentes: %2$d. Extensões ou fontes ainda pendentes: %3$d.</string>
 +    <string name="polaris_crash_description">Salve o relatório no Drive ou em outro local, ou reabra o Polaris.</string>
 +    <string name="polaris_diagnostics_collect">Coleta avançada de diagnóstico</string>
-+    <string name="polaris_diagnostics_warning">Pode deixar o Polaris mais lento. Registra telas, tarefas, falhas e indicadores de desempenho no cache deste aparelho. Pausa no modo anônimo. A exportação pode incluir trechos curtos de páginas traduzidas de fontes online e nomes aprendidos pelo glossário.</string>
++    <string name="polaris_diagnostics_warning">Pode deixar o Polaris mais lento. Registra telas, tarefas, falhas e indicadores de desempenho no cache deste aparelho. Pausa no modo anônimo. A exportação pode incluir trechos curtos de páginas traduzidas de fontes online e termos aprendidos pelo glossário.</string>
 +    <string name="polaris_diagnostics_export">Exportar diagnóstico</string>
 +    <string name="polaris_diagnostics_export_summary">Salve a coleta, os títulos da biblioteca, os repositórios e o estado do aparelho em um único arquivo.</string>
 +    <string name="polaris_diagnostics_saved">Diagnóstico do Polaris salvo</string>
@@ -99748,13 +100106,13 @@ index d1748bc..d86dbb8 100644
 +    <string name="polaris_update_chapter_gaps">Números de capítulo ausentes nos intervalos conhecidos (%1$d)</string>
 +    <string name="polaris_update_search_pending">Busca de fontes pendente</string>
 +    <string name="polaris_glossary_standby">Aprender glossário em segundo plano</string>
-+    <string name="polaris_glossary_standby_summary">Escolha as obras no glossário de cada uma. O Polaris analisa capítulos em inglês enquanto carrega e só busca páginas on-line em conexões sem limite de dados.</string>
++    <string name="polaris_glossary_standby_summary">Escolha as obras no glossário de cada uma. Enquanto o aparelho carrega, o Polaris compara edições em português e inglês para reaproveitar a terminologia em português.</string>
 +    <string name="polaris_glossary_standby_start">Analisar enquanto carrega</string>
 +    <string name="polaris_glossary_standby_stop">Pausar análise desta obra</string>
 +    <string name="polaris_glossary_standby_permission">Ative o aprendizado do glossário em Configurações → Avançado para usar esta opção.</string>
 +    <string name="polaris_glossary_standby_queued">Agendado para quando o celular estiver carregando. O progresso é salvo a cada página.</string>
-+    <string name="polaris_glossary_standby_work_summary">O Polaris aprende nomes recorrentes nos capítulos em inglês desta obra.</string>
-+    <string name="polaris_glossary_standby_progress">Capítulos analisados: %1$d</string>
++    <string name="polaris_glossary_standby_work_summary">Quando há edições nos dois idiomas, o Polaris usa a edição em português como referência para traduzir do inglês.</string>
++    <string name="polaris_glossary_standby_progress">Capítulos comparados: %1$d</string>
  </resources>
 diff --git a/i18n/src/commonMain/moko-resources/base/strings.xml b/i18n/src/commonMain/moko-resources/base/strings.xml
 index c0832ba..6606d72 100644
