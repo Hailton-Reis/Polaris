@@ -21,7 +21,7 @@ index 79aff85..c2e70c6 100644
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698..9191286 100644
+index 63e2698..9cfd40a 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,7 +3,9 @@ import mihon.gradle.getBuildTime
@@ -71,8 +71,8 @@ index 63e2698..9191286 100644
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 138
-+        versionName = "0.1.0-beta.36"
++        versionCode = 139
++        versionName = "0.1.0-beta.37"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -86055,6 +86055,27 @@ index 0000000..55fad73
 +            REDUCED -> false
 +        }
 +}
+diff --git a/app/src/main/java/eu/kanade/presentation/browse/BrowseSourceScreen.kt b/app/src/main/java/eu/kanade/presentation/browse/BrowseSourceScreen.kt
+index a69c9ff..2536079 100644
+--- a/app/src/main/java/eu/kanade/presentation/browse/BrowseSourceScreen.kt
++++ b/app/src/main/java/eu/kanade/presentation/browse/BrowseSourceScreen.kt
+@@ -22,6 +22,7 @@ import eu.kanade.presentation.browse.components.BrowseSourceList
+ import eu.kanade.presentation.components.AppBar
+ import eu.kanade.presentation.util.formattedMessage
+ import eu.kanade.tachiyomi.source.Source
++import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceEntry
+ import kotlinx.coroutines.flow.StateFlow
+ import tachiyomi.core.common.i18n.stringResource
+ import tachiyomi.domain.library.model.LibraryDisplayMode
+@@ -38,7 +39,7 @@ import tachiyomi.source.local.LocalSource
+ @Composable
+ fun BrowseSourceContent(
+     source: Source?,
+-    mangaList: LazyPagingItems<StateFlow<Manga>>,
++    mangaList: LazyPagingItems<StateFlow<BrowseSourceEntry>>,
+     columns: GridCells,
+     displayMode: LibraryDisplayMode,
+     snackbarHostState: SnackbarHostState,
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/ExtensionDetailsScreen.kt b/app/src/main/java/eu/kanade/presentation/browse/ExtensionDetailsScreen.kt
 index 79352cd..2d8a1e2 100644
 --- a/app/src/main/java/eu/kanade/presentation/browse/ExtensionDetailsScreen.kt
@@ -87153,6 +87174,31 @@ index 0000000..d721f6b
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseBadges.kt b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseBadges.kt
+index 19ec4b5..6dd7528 100644
+--- a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseBadges.kt
++++ b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseBadges.kt
+@@ -1,15 +1,12 @@
+ package eu.kanade.presentation.browse.components
+ 
+-import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.outlined.CollectionsBookmark
+ import androidx.compose.runtime.Composable
++import tachiyomi.i18n.MR
+ import tachiyomi.presentation.core.components.Badge
++import tachiyomi.presentation.core.i18n.stringResource
+ 
+ @Composable
+-internal fun InLibraryBadge(enabled: Boolean) {
+-    if (enabled) {
+-        Badge(
+-            imageVector = Icons.Outlined.CollectionsBookmark,
+-        )
+-    }
++internal fun InLibraryBadge(enabled: Boolean, possibleDuplicate: Boolean = false) {
++    if (enabled) Badge(stringResource(MR.strings.in_library))
++    else if (possibleDuplicate) Badge(stringResource(MR.strings.possible_duplicates_title))
+ }
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseIcons.kt b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseIcons.kt
 index 9ec18bf..4b9af9c 100644
 --- a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseIcons.kt
@@ -87176,6 +87222,192 @@ index 9ec18bf..4b9af9c 100644
  
      when {
          source.isNovel -> {
+diff --git a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceComfortableGrid.kt b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceComfortableGrid.kt
+index 825c1c7..0876d5c 100644
+--- a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceComfortableGrid.kt
++++ b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceComfortableGrid.kt
+@@ -13,6 +13,7 @@ import androidx.paging.LoadState
+ import androidx.paging.compose.LazyPagingItems
+ import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+ import eu.kanade.presentation.library.components.MangaComfortableGridItem
++import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceEntry
+ import kotlinx.coroutines.flow.StateFlow
+ import tachiyomi.domain.manga.model.Manga
+ import tachiyomi.domain.manga.model.MangaCover
+@@ -20,7 +21,7 @@ import tachiyomi.presentation.core.util.plus
+ 
+ @Composable
+ fun BrowseSourceComfortableGrid(
+-    mangaList: LazyPagingItems<StateFlow<Manga>>,
++    mangaList: LazyPagingItems<StateFlow<BrowseSourceEntry>>,
+     columns: GridCells,
+     contentPadding: PaddingValues,
+     onMangaClick: (Manga) -> Unit,
+@@ -39,11 +40,15 @@ fun BrowseSourceComfortableGrid(
+         }
+ 
+         items(count = mangaList.itemCount) { index ->
+-            val manga by mangaList[index]?.collectAsState() ?: return@items
++            val entry by mangaList[index]?.collectAsState() ?: return@items
+             BrowseSourceComfortableGridItem(
+-                manga = manga,
+-                onClick = { onMangaClick(manga) },
+-                onLongClick = { onMangaLongClick(manga) },
++                manga = entry.manga,
++                inLibrary = entry.inLibrary,
++                possibleDuplicate = entry.possibleDuplicate,
++                onClick = { onMangaClick(entry.libraryMatch ?: entry.manga) },
++                onLongClick = {
++                    entry.libraryMatch?.let(onMangaClick) ?: onMangaLongClick(entry.manga)
++                },
+             )
+         }
+ 
+@@ -58,6 +63,8 @@ fun BrowseSourceComfortableGrid(
+ @Composable
+ private fun BrowseSourceComfortableGridItem(
+     manga: Manga,
++    inLibrary: Boolean,
++    possibleDuplicate: Boolean,
+     onClick: () -> Unit = {},
+     onLongClick: () -> Unit = onClick,
+ ) {
+@@ -70,9 +77,9 @@ private fun BrowseSourceComfortableGridItem(
+             url = manga.thumbnailUrl,
+             lastModified = manga.coverLastModified,
+         ),
+-        coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
++        coverAlpha = if (inLibrary) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
+         coverBadgeStart = {
+-            InLibraryBadge(enabled = manga.favorite)
++            InLibraryBadge(enabled = inLibrary, possibleDuplicate = possibleDuplicate)
+         },
+         onLongClick = onLongClick,
+         onClick = onClick,
+diff --git a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceCompactGrid.kt b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceCompactGrid.kt
+index cc2da0b..e51f40b 100644
+--- a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceCompactGrid.kt
++++ b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceCompactGrid.kt
+@@ -13,6 +13,7 @@ import androidx.paging.LoadState
+ import androidx.paging.compose.LazyPagingItems
+ import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+ import eu.kanade.presentation.library.components.MangaCompactGridItem
++import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceEntry
+ import kotlinx.coroutines.flow.StateFlow
+ import tachiyomi.domain.manga.model.Manga
+ import tachiyomi.domain.manga.model.MangaCover
+@@ -20,7 +21,7 @@ import tachiyomi.presentation.core.util.plus
+ 
+ @Composable
+ fun BrowseSourceCompactGrid(
+-    mangaList: LazyPagingItems<StateFlow<Manga>>,
++    mangaList: LazyPagingItems<StateFlow<BrowseSourceEntry>>,
+     columns: GridCells,
+     contentPadding: PaddingValues,
+     onMangaClick: (Manga) -> Unit,
+@@ -39,11 +40,15 @@ fun BrowseSourceCompactGrid(
+         }
+ 
+         items(count = mangaList.itemCount) { index ->
+-            val manga by mangaList[index]?.collectAsState() ?: return@items
++            val entry by mangaList[index]?.collectAsState() ?: return@items
+             BrowseSourceCompactGridItem(
+-                manga = manga,
+-                onClick = { onMangaClick(manga) },
+-                onLongClick = { onMangaLongClick(manga) },
++                manga = entry.manga,
++                inLibrary = entry.inLibrary,
++                possibleDuplicate = entry.possibleDuplicate,
++                onClick = { onMangaClick(entry.libraryMatch ?: entry.manga) },
++                onLongClick = {
++                    entry.libraryMatch?.let(onMangaClick) ?: onMangaLongClick(entry.manga)
++                },
+             )
+         }
+ 
+@@ -58,6 +63,8 @@ fun BrowseSourceCompactGrid(
+ @Composable
+ private fun BrowseSourceCompactGridItem(
+     manga: Manga,
++    inLibrary: Boolean,
++    possibleDuplicate: Boolean,
+     onClick: () -> Unit = {},
+     onLongClick: () -> Unit = onClick,
+ ) {
+@@ -70,9 +77,9 @@ private fun BrowseSourceCompactGridItem(
+             url = manga.thumbnailUrl,
+             lastModified = manga.coverLastModified,
+         ),
+-        coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
++        coverAlpha = if (inLibrary) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
+         coverBadgeStart = {
+-            InLibraryBadge(enabled = manga.favorite)
++            InLibraryBadge(enabled = inLibrary, possibleDuplicate = possibleDuplicate)
+         },
+         onLongClick = onLongClick,
+         onClick = onClick,
+diff --git a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceList.kt b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceList.kt
+index 63be2a5..cbcfdcf 100644
+--- a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceList.kt
++++ b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceList.kt
+@@ -10,6 +10,7 @@ import androidx.paging.LoadState
+ import androidx.paging.compose.LazyPagingItems
+ import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+ import eu.kanade.presentation.library.components.MangaListItem
++import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceEntry
+ import kotlinx.coroutines.flow.StateFlow
+ import tachiyomi.domain.manga.model.Manga
+ import tachiyomi.domain.manga.model.MangaCover
+@@ -17,7 +18,7 @@ import tachiyomi.presentation.core.util.plus
+ 
+ @Composable
+ fun BrowseSourceList(
+-    mangaList: LazyPagingItems<StateFlow<Manga>>,
++    mangaList: LazyPagingItems<StateFlow<BrowseSourceEntry>>,
+     contentPadding: PaddingValues,
+     onMangaClick: (Manga) -> Unit,
+     onMangaLongClick: (Manga) -> Unit,
+@@ -32,11 +33,15 @@ fun BrowseSourceList(
+         }
+ 
+         items(count = mangaList.itemCount) { index ->
+-            val manga by mangaList[index]?.collectAsState() ?: return@items
++            val entry by mangaList[index]?.collectAsState() ?: return@items
+             BrowseSourceListItem(
+-                manga = manga,
+-                onClick = { onMangaClick(manga) },
+-                onLongClick = { onMangaLongClick(manga) },
++                manga = entry.manga,
++                inLibrary = entry.inLibrary,
++                possibleDuplicate = entry.possibleDuplicate,
++                onClick = { onMangaClick(entry.libraryMatch ?: entry.manga) },
++                onLongClick = {
++                    entry.libraryMatch?.let(onMangaClick) ?: onMangaLongClick(entry.manga)
++                },
+             )
+         }
+ 
+@@ -51,6 +56,8 @@ fun BrowseSourceList(
+ @Composable
+ private fun BrowseSourceListItem(
+     manga: Manga,
++    inLibrary: Boolean,
++    possibleDuplicate: Boolean,
+     onClick: () -> Unit = {},
+     onLongClick: () -> Unit = onClick,
+ ) {
+@@ -63,9 +70,9 @@ private fun BrowseSourceListItem(
+             url = manga.thumbnailUrl,
+             lastModified = manga.coverLastModified,
+         ),
+-        coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
++        coverAlpha = if (inLibrary) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
+         badge = {
+-            InLibraryBadge(enabled = manga.favorite)
++            InLibraryBadge(enabled = inLibrary, possibleDuplicate = possibleDuplicate)
+         },
+         onLongClick = onLongClick,
+         onClick = onClick,
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceToolbar.kt b/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceToolbar.kt
 index 44de96e..8d57fc2 100644
 --- a/app/src/main/java/eu/kanade/presentation/browse/components/BrowseSourceToolbar.kt
@@ -93373,7 +93605,7 @@ index 3075333..2e51360 100644
          }
      }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index d144e7f..6ba9a2f 100644
+index d144e7f..fe8e45e 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -93437,7 +93669,7 @@ index d144e7f..6ba9a2f 100644
  object AboutScreen : Screen() {
  
 +    // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
-+    private const val POLARIS_READER_REVISION = "P20261207.1"
++    private const val POLARIS_READER_REVISION = "P20261207.2"
 +
      @Composable
      override fun Content() {
@@ -117161,6 +117393,105 @@ index 0000000..69bad0a
 +        private const val MAX_CHAPTERS_PER_CATALOG = 20_000
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndex.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndex.kt
+new file mode 100644
+index 0000000..5578816
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndex.kt
+@@ -0,0 +1,93 @@
++package eu.kanade.tachiyomi.source.selection
++
++import eu.kanade.tachiyomi.source.website.ASTRATOONS_SOURCE_ID
++import tachiyomi.domain.library.model.LibraryManga
++import tachiyomi.domain.manga.model.LibraryWork
++import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.manga.model.MangaWithChapterCount
++import tachiyomi.domain.manga.model.WorkSources
++
++/** Catalogue badges are based on confirmed links. Title-only matches require confirmation. */
++internal class CatalogLibraryIndex(entries: List<LibraryManga>) {
++    private val byId = entries.associateBy(LibraryManga::id)
++    private val routes = mutableMapOf<Pair<Long, String>, MutableSet<Long>>()
++    private val reviewed = mutableMapOf<String, MutableSet<Long>>()
++    private val titles = mutableMapOf<String, MutableSet<Long>>()
++    private val identities = mutableMapOf<String, MutableSet<Long>>()
++
++    init {
++        val favorites = entries.map(LibraryManga::manga)
++        val roots = favorites.flatMap { root ->
++            LibraryWork.from(root.memo)?.takeIf { it.isPrimary(root) }?.resolve(root, favorites)
++                .orEmpty().map { it.id to root.id }
++        }.toMap()
++        for (manga in favorites) {
++            val root = roots[manga.id] ?: manga.id
++            fun addRoute(sourceId: Long, url: String) {
++                routes.getOrPut(sourceId to catalogRoute(sourceId, url), ::mutableSetOf).add(root)
++            }
++            addRoute(manga.source, manga.url)
++            if (LibraryWork.separated(manga.memo)) continue
++            val sources = WorkSources.from(manga.memo)
++            (sources.candidates.filter { it.readability == "sample_passed" } + listOfNotNull(sources.pinned))
++                .forEach { addRoute(it.sourceId, it.url) }
++            ReviewedLibraryTitles.find(SourceMatching.restoredSearchTitle(manga.title))?.id?.let {
++                reviewed.getOrPut(it, ::mutableSetOf).add(root)
++            }
++            val identity = sources.identity
++            if (identity?.matchesTitle(manga.title) == true) {
++                identities.getOrPut(identity.catalogId, ::mutableSetOf).add(root)
++            }
++            (listOf(manga.title) + identity?.titles.orEmpty()).forEach {
++                titles.getOrPut(catalogTitle(it), ::mutableSetOf).add(root)
++            }
++        }
++    }
++
++    fun confirmed(manga: Manga): Manga? {
++        val route = routes[manga.source to catalogRoute(manga.source, manga.url)].orEmpty()
++        if (route.isNotEmpty()) return route.singleOrNull()?.let { byId[it]?.manga }
++        if (LibraryWork.separated(manga.memo)) return null
++        val identity = WorkSources.from(manga.memo).identity?.takeIf { it.matchesTitle(manga.title) }
++        val reviewedId = ReviewedLibraryTitles.find(SourceMatching.restoredSearchTitle(manga.title))?.id
++        val aliases = identities[identity?.catalogId].orEmpty() + reviewed[reviewedId].orEmpty()
++        val creators = SourceMatching.people(manga.author, manga.artist)
++        val sameTitle = titles[catalogTitle(manga.title)].orEmpty().filter { id ->
++            val saved = byId.getValue(id).manga
++            SourceMatching.people(saved.author, saved.artist).any { it in creators }
++        }
++        return (aliases + sameTitle).filter { compatible(manga, byId.getValue(it).manga) }
++            .singleOrNull()?.let { byId[it]?.manga }
++    }
++
++    fun duplicates(manga: Manga): List<MangaWithChapterCount> {
++        if (LibraryWork.separated(manga.memo)) return emptyList()
++        val confirmed = confirmed(manga)?.id
++        return (listOfNotNull(confirmed) + titles[catalogTitle(manga.title)].orEmpty())
++            .distinct().filter { it != manga.id }
++            .mapNotNull(byId::get).filter { compatible(manga, it.manga) }
++            .map { MangaWithChapterCount(it.manga, it.totalChapters) }
++    }
++
++    private fun compatible(candidate: Manga, saved: Manga): Boolean {
++        val candidateId = WorkSources.from(candidate.memo).identity?.catalogId
++        val savedId = WorkSources.from(saved.memo).identity?.catalogId
++        if (candidateId != null && savedId != null && candidateId != savedId) return false
++        val actual = SourceMatching.people(candidate.author, candidate.artist)
++        val known = SourceMatching.people(saved.author, saved.artist)
++        return actual.isEmpty() || known.isEmpty() || actual.any { it in known }
++    }
++}
++
++private val leadingTitleArticle = Regex("^(?:o|a|os|as) ")
++
++private fun catalogTitle(title: String): String = SourceMatching.restoredTitle(title).let {
++    it.replaceFirst(leadingTitleArticle, "")
++}
++
++private fun catalogRoute(sourceId: Long, url: String): String {
++    val path = url.trimEnd('/')
++    if (sourceId != ASTRATOONS_SOURCE_ID) return path
++    val relative = path.removePrefix("https://astratoons.com").removePrefix("https://new.astratoons.com")
++    return if (relative.startsWith("/manga/")) relative.removePrefix("/manga") else relative
++}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt
 new file mode 100644
 index 0000000..c6faf56
@@ -117644,10 +117975,10 @@ index 0000000..5f26b8f
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
 new file mode 100644
-index 0000000..758a0ba
+index 0000000..a485c1f
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,233 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import tachiyomi.domain.manga.model.WorkIdentityText
@@ -117707,6 +118038,13 @@ index 0000000..758a0ba
 +            coverFile = "abb2b94b-4e86-48bd-9f9b-4f2287d34d35.jpg",
 +            creators = listOf("Studio Inus (스튜디오 이너스)", "JerryM (제리엠)", "SilSil (실실)"),
 +            legacyArtists = setOf("Carrotoon", "REDICE"),
++        ),
++        Entry(
++            "4d97b35d-2d9f-4369-964f-3b0ce2c7fbbc",
++            listOf("Mago do Infinito", "O Mago do Infinito"),
++            listOf("The Infinite Mage", "Infinite Mage", "Infinite Wizard"),
++            coverFile = "7f153c31-154c-4b49-b0cf-edcb9acb6425.jpg",
++            creators = listOf("Kimchi Woo (김치우)", "Kiraz", "Themis (테미스)", "REDICE Studio (레드아이스 스튜디오)"),
 +        ),
 +        Entry(
 +            "a253e13a-2b41-4f7d-915e-1e31a3f5d31d",
@@ -120550,15 +120888,16 @@ index 13cea08..8c691c4 100644
                  onClickItem = { source, listing ->
                      navigator.push(BrowseSourceScreen(source.id, listing.query))
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceViewModel.kt
-index bfbf986..8a6cc9d 100644
+index bfbf986..639358d 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceViewModel.kt
-@@ -21,9 +21,12 @@ import eu.kanade.domain.source.interactor.GetIncognitoState
+@@ -21,13 +21,18 @@ import eu.kanade.domain.source.interactor.GetIncognitoState
  import eu.kanade.domain.source.service.SourcePreferences
  import eu.kanade.domain.track.interactor.AddTracks
  import eu.kanade.tachiyomi.data.cache.CoverCache
 +import eu.kanade.tachiyomi.source.model.Filter as SourceModelFilter
  import eu.kanade.tachiyomi.source.model.FilterList
++import eu.kanade.tachiyomi.source.selection.CatalogLibraryIndex
  import eu.kanade.tachiyomi.util.removeCovers
 +import kotlin.time.Clock
  import kotlinx.coroutines.flow.SharingStarted
@@ -120566,16 +120905,34 @@ index bfbf986..8a6cc9d 100644
  import kotlinx.coroutines.flow.distinctUntilChanged
  import kotlinx.coroutines.flow.emptyFlow
  import kotlinx.coroutines.flow.firstOrNull
-@@ -49,8 +52,6 @@ import tachiyomi.domain.source.interactor.GetRemoteManga
+ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.shareIn
+ import kotlinx.coroutines.flow.stateIn
+ import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.launch
+@@ -45,12 +50,19 @@ import tachiyomi.domain.manga.interactor.GetManga
+ import tachiyomi.domain.manga.model.Manga
+ import tachiyomi.domain.manga.model.MangaWithChapterCount
+ import tachiyomi.domain.manga.model.toMangaUpdate
++import tachiyomi.domain.manga.repository.MangaRepository
+ import tachiyomi.domain.source.interactor.GetRemoteManga
  import tachiyomi.domain.source.service.SourceManager
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
 -import kotlin.time.Clock
 -import eu.kanade.tachiyomi.source.model.Filter as SourceModelFilter
++
++data class BrowseSourceEntry(
++    val manga: Manga,
++    val libraryMatch: Manga? = null,
++    val possibleDuplicate: Boolean = false,
++) {
++    val inLibrary get() = manga.favorite || libraryMatch != null
++}
  
  class BrowseSourceViewModel(
      private val sourceId: Long,
-@@ -68,6 +69,8 @@ class BrowseSourceViewModel(
+@@ -68,6 +80,8 @@ class BrowseSourceViewModel(
      private val updateManga: UpdateManga = Injekt.get(),
      private val addTracks: AddTracks = Injekt.get(),
      getIncognitoState: GetIncognitoState = Injekt.get(),
@@ -120584,7 +120941,7 @@ index bfbf986..8a6cc9d 100644
  ) : StateViewModel<BrowseSourceViewModel.State>(State(Listing.valueOf(listingQuery))) {
  
      companion object {
-@@ -98,11 +101,7 @@ class BrowseSourceViewModel(
+@@ -98,11 +112,7 @@ class BrowseSourceViewModel(
                  listing = Listing.Search(query, source.getFilterList())
              }
  
@@ -120597,7 +120954,7 @@ index bfbf986..8a6cc9d 100644
          }
  
          if (!getIncognitoState.await(source.id)) {
-@@ -110,34 +109,45 @@ class BrowseSourceViewModel(
+@@ -110,34 +120,57 @@ class BrowseSourceViewModel(
          }
      }
  
@@ -120605,6 +120962,10 @@ index bfbf986..8a6cc9d 100644
 -     * Flow of Pager flow tied to [State.listing]
 -     */
 +    /** Flow of Pager flow tied to [State.listing] */
++    private val mangaRepository: MangaRepository = Injekt.get()
++    private val libraryIndex = mangaRepository.getLibraryMangaAsFlow().map(::CatalogLibraryIndex)
++        .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
++
      private val hideInLibraryItems = sourcePreferences.hideInLibraryItems.get()
 -    val mangaPagerFlowFlow = state.map { it.listing }
 -        .distinctUntilChanged()
@@ -120634,12 +120995,20 @@ index bfbf986..8a6cc9d 100644
 +                            .map { manga ->
 +                                getManga
 +                                    .subscribe(manga.url, manga.source)
-+                                    .map { it ?: manga }
++                                    .combine(libraryIndex) { local, index ->
++                                        val entry = local ?: manga
++                                        val match = if (entry.favorite) null else index.confirmed(entry)
++                                        BrowseSourceEntry(
++                                            entry,
++                                            match,
++                                            !entry.favorite && match == null && index.duplicates(entry).isNotEmpty(),
++                                        )
++                                    }
 +                                    .stateIn(viewModelScope)
 +                            }
 +                            .filter {
-+                                visibility.allows(it.value) &&
-+                                    (!hideInLibraryItems || !it.value.favorite)
++                                visibility.allows(it.value.manga) &&
++                                    (!hideInLibraryItems || !it.value.inLibrary)
 +                            }
 +                    }
 +                    .cachedIn(viewModelScope)
@@ -120666,7 +121035,7 @@ index bfbf986..8a6cc9d 100644
          return if (columns == 0) GridCells.Adaptive(128.dp) else GridCells.Fixed(columns)
      }
  
-@@ -150,23 +160,18 @@ class BrowseSourceViewModel(
+@@ -150,23 +183,18 @@ class BrowseSourceViewModel(
      }
  
      fun setFilters(filters: FilterList) {
@@ -120696,7 +121065,7 @@ index bfbf986..8a6cc9d 100644
                  toolbarQuery = query ?: input.query,
              )
          }
-@@ -190,8 +195,10 @@ class BrowseSourceViewModel(
+@@ -190,8 +218,10 @@ class BrowseSourceViewModel(
                      }
                  }
              } else if (sourceFilter is SourceModelFilter.Select<*>) {
@@ -120709,7 +121078,7 @@ index bfbf986..8a6cc9d 100644
  
                  if (index != -1) {
                      sourceFilter.state = index
-@@ -202,16 +209,13 @@ class BrowseSourceViewModel(
+@@ -202,16 +232,13 @@ class BrowseSourceViewModel(
          }
  
          mutableState.update {
@@ -120733,7 +121102,7 @@ index bfbf986..8a6cc9d 100644
          }
      }
  
-@@ -222,13 +226,15 @@ class BrowseSourceViewModel(
+@@ -222,13 +249,15 @@ class BrowseSourceViewModel(
       */
      fun changeMangaFavorite(manga: Manga) {
          viewModelScope.launch {
@@ -120756,7 +121125,7 @@ index bfbf986..8a6cc9d 100644
  
              if (!new.favorite) {
                  new = new.removeCovers(coverCache)
-@@ -269,7 +275,7 @@ class BrowseSourceViewModel(
+@@ -269,7 +298,7 @@ class BrowseSourceViewModel(
                          Dialog.ChangeMangaCategory(
                              manga,
                              categories.mapAsCheckboxState { it.id in preselectedIds },
@@ -120765,7 +121134,7 @@ index bfbf986..8a6cc9d 100644
                      )
                  }
              }
-@@ -282,10 +288,7 @@ class BrowseSourceViewModel(
+@@ -282,14 +311,12 @@ class BrowseSourceViewModel(
       * @return List of categories, not including the default category
       */
      suspend fun getCategories(): List<Category> {
@@ -120777,7 +121146,13 @@ index bfbf986..8a6cc9d 100644
      }
  
      suspend fun getDuplicateLibraryManga(manga: Manga): List<MangaWithChapterCount> {
-@@ -298,10 +301,7 @@ class BrowseSourceViewModel(
+-        return getDuplicateLibraryManga.invoke(manga)
++        return (CatalogLibraryIndex(mangaRepository.getLibraryManga()).duplicates(manga) +
++            getDuplicateLibraryManga(manga)).distinctBy { it.manga.id }
+     }
+ 
+     private fun moveMangaToCategories(manga: Manga, vararg categories: Category) {
+@@ -298,10 +325,7 @@ class BrowseSourceViewModel(
  
      fun moveMangaToCategories(manga: Manga, categoryIds: List<Long>) {
          viewModelScope.launchIO {
@@ -120789,7 +121164,7 @@ index bfbf986..8a6cc9d 100644
          }
      }
  
-@@ -319,18 +319,19 @@ class BrowseSourceViewModel(
+@@ -319,18 +343,19 @@ class BrowseSourceViewModel(
  
      sealed class Listing(open val query: String?, open val filters: FilterList) {
          data object Popular : Listing(query = GetRemoteManga.QUERY_POPULAR, filters = FilterList())
@@ -120814,7 +121189,7 @@ index bfbf986..8a6cc9d 100644
                  }
              }
          }
-@@ -338,12 +339,19 @@ class BrowseSourceViewModel(
+@@ -338,12 +363,19 @@ class BrowseSourceViewModel(
  
      sealed interface Dialog {
          data object Filter : Dialog
@@ -120835,7 +121210,7 @@ index bfbf986..8a6cc9d 100644
          data class Migrate(val target: Manga, val current: Manga) : Dialog
      }
  
-@@ -354,6 +362,7 @@ class BrowseSourceViewModel(
+@@ -354,6 +386,7 @@ class BrowseSourceViewModel(
          val toolbarQuery: String? = null,
          val dialog: Dialog? = null,
      ) {
@@ -125444,10 +125819,14 @@ index 7cc2264..73499da 100644
          val manga = manga_ ?: return
          val source = source_ as? HttpSource ?: return
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
-index 19de11d..652b378 100644
+index 19de11d..a84da14 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
-@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
+@@ -12,9 +12,11 @@ import androidx.lifecycle.viewModelScope
+ import androidx.lifecycle.viewmodel.CreationExtras
+ import androidx.lifecycle.viewmodel.initializer
+ import androidx.lifecycle.viewmodel.viewModelFactory
++import eu.kanade.tachiyomi.source.selection.CatalogLibraryIndex
  import eu.kanade.core.preference.asState
  import eu.kanade.core.util.addOrRemove
  import eu.kanade.core.util.insertSeparators
@@ -125455,7 +125834,7 @@ index 19de11d..652b378 100644
  import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
  import eu.kanade.domain.chapter.interactor.SetReadStatus
  import eu.kanade.domain.manga.interactor.GetExcludedScanlators
-@@ -31,17 +32,21 @@ import eu.kanade.presentation.manga.DownloadAction
+@@ -31,17 +33,21 @@ import eu.kanade.presentation.manga.DownloadAction
  import eu.kanade.presentation.manga.components.ChapterDownloadAction
  import eu.kanade.presentation.manga.components.ChapterTranslationAction
  import eu.kanade.presentation.util.formattedMessage
@@ -125478,7 +125857,7 @@ index 19de11d..652b378 100644
  import eu.kanade.translation.TranslationCandidatePolicy
  import eu.kanade.translation.TranslationManager
  import eu.kanade.translation.TranslationRequestOrigin
-@@ -52,6 +57,7 @@ import kotlinx.coroutines.flow.collectLatest
+@@ -52,6 +58,7 @@ import kotlinx.coroutines.flow.collectLatest
  import kotlinx.coroutines.flow.combine
  import kotlinx.coroutines.flow.distinctUntilChanged
  import kotlinx.coroutines.flow.filter
@@ -125486,7 +125865,7 @@ index 19de11d..652b378 100644
  import kotlinx.coroutines.flow.update
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
-@@ -64,6 +70,7 @@ import tachiyomi.core.common.preference.CheckboxState
+@@ -64,6 +71,7 @@ import tachiyomi.core.common.preference.CheckboxState
  import tachiyomi.core.common.preference.TriState
  import tachiyomi.core.common.preference.mapAsCheckboxState
  import tachiyomi.core.common.util.lang.launchIO
@@ -125494,7 +125873,7 @@ index 19de11d..652b378 100644
  import tachiyomi.core.common.util.lang.launchNonCancellable
  import tachiyomi.core.common.util.lang.withUIContext
  import tachiyomi.core.common.util.system.logcat
-@@ -74,17 +81,23 @@ import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
+@@ -74,17 +82,23 @@ import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
  import tachiyomi.domain.chapter.interactor.UpdateChapter
  import tachiyomi.domain.chapter.model.Chapter
  import tachiyomi.domain.chapter.model.ChapterUpdate
@@ -125519,7 +125898,7 @@ index 19de11d..652b378 100644
  import tachiyomi.domain.source.service.SourceManager
  import tachiyomi.domain.track.interactor.GetTracks
  import tachiyomi.domain.translation.TranslationPreferences
-@@ -92,9 +105,8 @@ import tachiyomi.i18n.MR
+@@ -92,9 +106,8 @@ import tachiyomi.i18n.MR
  import tachiyomi.source.local.isLocal
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
@@ -125530,7 +125909,7 @@ index 19de11d..652b378 100644
      private val context: Context,
      private val mangaId: Long,
      private val isFromSource: Boolean,
-@@ -125,6 +137,7 @@ class MangaViewModel(
+@@ -125,6 +138,7 @@ class MangaViewModel(
      private val filterChaptersForDownload: FilterChaptersForDownload = Injekt.get(),
      private val updateMangaFromRemote: UpdateMangaFromRemote = Injekt.get(),
      val snackbarHostState: SnackbarHostState = SnackbarHostState(),
@@ -125538,7 +125917,7 @@ index 19de11d..652b378 100644
  ) : StateViewModel<MangaViewModel.State>(State.Loading) {
  
      companion object {
-@@ -132,12 +145,15 @@ class MangaViewModel(
+@@ -132,12 +146,15 @@ class MangaViewModel(
  
          val IS_FROM_SOURCE_KEY = CreationExtras.Key<Boolean>()
  
@@ -125554,7 +125933,7 @@ index 19de11d..652b378 100644
                  )
              }
          }
-@@ -156,7 +172,7 @@ class MangaViewModel(
+@@ -156,7 +173,7 @@ class MangaViewModel(
          get() = manga?.favorite ?: false
  
      private val allChapters: List<ChapterList.Item>?
@@ -125563,7 +125942,7 @@ index 19de11d..652b378 100644
  
      private val filteredChapters: List<ChapterList.Item>?
          get() = successState?.processedChapters
-@@ -168,15 +184,15 @@ class MangaViewModel(
+@@ -168,15 +185,15 @@ class MangaViewModel(
      private val skipFiltered by readerPreferences.skipFiltered.asState(viewModelScope)
  
      val isUpdateIntervalEnabled =
@@ -125584,7 +125963,7 @@ index 19de11d..652b378 100644
      private inline fun updateSuccessState(func: (State.Success) -> State.Success) {
          mutableState.update {
              when (it) {
-@@ -188,60 +204,103 @@ class MangaViewModel(
+@@ -188,60 +205,103 @@ class MangaViewModel(
  
      init {
          viewModelScope.launchIO {
@@ -125718,7 +126097,7 @@ index 19de11d..652b378 100644
              }
  
              val needRefreshInfo = !manga.initialized
-@@ -254,40 +313,51 @@ class MangaViewModel(
+@@ -254,40 +314,51 @@ class MangaViewModel(
                      source = Injekt.get<SourceManager>().getOrStub(manga.source),
                      isFromSource = isFromSource,
                      chapters = chapters,
@@ -125784,7 +126163,7 @@ index 19de11d..652b378 100644
              updateSuccessState { it.copy(isRefreshingData = false) }
          }
      }
-@@ -298,74 +368,158 @@ class MangaViewModel(
+@@ -298,74 +369,158 @@ class MangaViewModel(
          fetchChapters: Boolean,
      ) {
          val state = successState ?: return
@@ -125980,8 +126359,13 @@ index 19de11d..652b378 100644
                      }
                      withUIContext { onRemoved() }
                  }
-@@ -376,7 +530,9 @@ class MangaViewModel(
-                     val duplicates = getDuplicateLibraryManga(manga)
+@@ -373,10 +528,13 @@ class MangaViewModel(
+                 // Add to library
+                 // First, check if duplicate exists if callback is provided
+                 if (checkDuplicate) {
+-                    val duplicates = getDuplicateLibraryManga(manga)
++                    val duplicates = (CatalogLibraryIndex(mangaRepository.getLibraryManga()).duplicates(manga) +
++                        getDuplicateLibraryManga(manga)).distinctBy { it.manga.id }
  
                      if (duplicates.isNotEmpty()) {
 -                        updateSuccessState { it.copy(dialog = Dialog.DuplicateManga(manga, duplicates)) }
@@ -125991,7 +126375,7 @@ index 19de11d..652b378 100644
                          return@launchIO
                      }
                  }
-@@ -417,10 +573,11 @@ class MangaViewModel(
+@@ -417,10 +575,11 @@ class MangaViewModel(
              val selection = getMangaCategoryIds(manga)
              updateSuccessState { successState ->
                  successState.copy(
@@ -126007,7 +126391,7 @@ index 19de11d..652b378 100644
                  )
              }
          }
-@@ -428,9 +585,7 @@ class MangaViewModel(
+@@ -428,9 +587,7 @@ class MangaViewModel(
  
      fun showSetFetchIntervalDialog() {
          val manga = successState?.manga ?: return
@@ -126018,7 +126402,7 @@ index 19de11d..652b378 100644
      }
  
      fun setFetchInterval(manga: Manga, interval: Int) {
-@@ -438,7 +593,7 @@ class MangaViewModel(
+@@ -438,7 +595,7 @@ class MangaViewModel(
              if (
                  updateManga.awaitUpdateFetchInterval(
                      // Custom intervals are negative
@@ -126027,7 +126411,7 @@ index 19de11d..652b378 100644
                  )
              ) {
                  val updatedManga = mangaRepository.getMangaById(manga.id)
-@@ -447,20 +602,25 @@ class MangaViewModel(
+@@ -447,20 +604,25 @@ class MangaViewModel(
          }
      }
  
@@ -126061,7 +126445,7 @@ index 19de11d..652b378 100644
      }
  
      /**
-@@ -473,23 +633,24 @@ class MangaViewModel(
+@@ -473,23 +635,24 @@ class MangaViewModel(
      }
  
      /**
@@ -126092,7 +126476,7 @@ index 19de11d..652b378 100644
      }
  
      /**
-@@ -504,7 +665,9 @@ class MangaViewModel(
+@@ -504,7 +667,9 @@ class MangaViewModel(
  
      private fun moveMangaToCategory(categoryIds: List<Long>) {
          viewModelScope.launchIO {
@@ -126103,7 +126487,7 @@ index 19de11d..652b378 100644
          }
      }
  
-@@ -523,48 +686,56 @@ class MangaViewModel(
+@@ -523,48 +688,56 @@ class MangaViewModel(
  
      private fun observeDownloads() {
          viewModelScope.launchIO {
@@ -126187,7 +126571,7 @@ index 19de11d..652b378 100644
                          state.copy(chapters = newChapters)
                      }
                  }
-@@ -576,37 +747,43 @@ class MangaViewModel(
+@@ -576,37 +749,43 @@ class MangaViewModel(
              val modifiedIndex = successState.chapters.indexOfFirst { it.id == download.chapter.id }
              if (modifiedIndex < 0) return@updateSuccessState successState
  
@@ -126248,7 +126632,7 @@ index 19de11d..652b378 100644
              successState.copy(chapters = newChapters)
          }
      }
-@@ -614,41 +791,42 @@ class MangaViewModel(
+@@ -614,41 +793,42 @@ class MangaViewModel(
      private fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
          val isLocal = manga.isLocal()
          return map { chapter ->
@@ -126324,7 +126708,7 @@ index 19de11d..652b378 100644
  
              ChapterList.Item(
                  chapter = chapter,
-@@ -661,16 +839,19 @@ class MangaViewModel(
+@@ -661,16 +841,19 @@ class MangaViewModel(
      }
  
      /**
@@ -126350,7 +126734,7 @@ index 19de11d..652b378 100644
       */
      private fun executeChapterSwipeAction(
          chapterItem: ChapterList.Item,
-@@ -685,36 +866,39 @@ class MangaViewModel(
+@@ -685,36 +868,39 @@ class MangaViewModel(
                  bookmarkChapters(listOf(chapter), !chapter.bookmark)
              }
              LibraryPreferences.ChapterSwipeAction.Download -> {
@@ -126410,7 +126794,7 @@ index 19de11d..652b378 100644
              .map { it.chapter }
      }
  
-@@ -727,14 +911,13 @@ class MangaViewModel(
+@@ -727,14 +913,13 @@ class MangaViewModel(
      private fun getBookmarkedChapters(): List<Chapter> {
          val chapterItems = if (skipFiltered) filteredChapters.orEmpty() else allChapters.orEmpty()
          return chapterItems
@@ -126429,7 +126813,7 @@ index 19de11d..652b378 100644
          val successState = successState ?: return
  
          viewModelScope.launchNonCancellable {
-@@ -750,14 +933,13 @@ class MangaViewModel(
+@@ -750,14 +935,13 @@ class MangaViewModel(
              }
  
              if (!isFavorited && !successState.hasPromptedToAddBefore) {
@@ -126451,7 +126835,7 @@ index 19de11d..652b378 100644
                  if (result == SnackbarResult.ActionPerformed && !isFavorited) {
                      toggleFavorite()
                  }
-@@ -765,10 +947,7 @@ class MangaViewModel(
+@@ -765,10 +949,7 @@ class MangaViewModel(
          }
      }
  
@@ -126463,7 +126847,7 @@ index 19de11d..652b378 100644
          when (action) {
              ChapterDownloadAction.START -> {
                  startDownload(items.map { it.chapter }, false)
-@@ -781,8 +960,7 @@ class MangaViewModel(
+@@ -781,8 +962,7 @@ class MangaViewModel(
                  startDownload(listOf(chapter), true)
              }
              ChapterDownloadAction.CANCEL -> {
@@ -126473,7 +126857,7 @@ index 19de11d..652b378 100644
              }
              ChapterDownloadAction.DELETE -> {
                  deleteChapters(items.map { it.chapter })
-@@ -790,14 +968,24 @@ class MangaViewModel(
+@@ -790,14 +970,24 @@ class MangaViewModel(
          }
      }
  
@@ -126504,7 +126888,7 @@ index 19de11d..652b378 100644
                  viewModelScope.launchNonCancellable {
                      translationManager.translateChapter(
                          manga,
-@@ -807,24 +995,39 @@ class MangaViewModel(
+@@ -807,24 +997,39 @@ class MangaViewModel(
                  }
              }
              ChapterTranslationAction.CANCEL -> {
@@ -126554,7 +126938,7 @@ index 19de11d..652b378 100644
                                  currentState.copy(chapters = newChapters)
                              }
                          }
-@@ -837,37 +1040,54 @@ class MangaViewModel(
+@@ -837,37 +1042,54 @@ class MangaViewModel(
      }
  
      fun toggleAutomaticTranslation() {
@@ -126628,7 +127012,7 @@ index 19de11d..652b378 100644
          if (chaptersToDownload.isNotEmpty()) {
              startDownload(chaptersToDownload, false)
          }
-@@ -889,19 +1109,31 @@ class MangaViewModel(
+@@ -889,19 +1111,31 @@ class MangaViewModel(
  
      /**
       * Mark the selected chapter list as read/unread.
@@ -126665,7 +127049,7 @@ index 19de11d..652b378 100644
                  return@launchIO
              }
  
-@@ -909,23 +1141,34 @@ class MangaViewModel(
+@@ -909,23 +1143,34 @@ class MangaViewModel(
  
              val tracks = getTracks.await(mangaId)
              val maxChapterNumber = chapters.maxOf { it.chapterNumber }
@@ -126708,7 +127092,7 @@ index 19de11d..652b378 100644
  
              if (result == SnackbarResult.ActionPerformed) {
                  trackChapter.await(context, mangaId, maxChapterNumber)
-@@ -933,10 +1176,9 @@ class MangaViewModel(
+@@ -933,10 +1178,9 @@ class MangaViewModel(
          }
      }
  
@@ -126722,7 +127106,7 @@ index 19de11d..652b378 100644
              .filter { it.first != null }
              .forEach { (track, e) ->
                  logcat(LogPriority.ERROR, e) {
-@@ -948,7 +1190,7 @@ class MangaViewModel(
+@@ -948,7 +1192,7 @@ class MangaViewModel(
                              MR.strings.track_error,
                              track!!.name,
                              e.message ?: "",
@@ -126731,7 +127115,7 @@ index 19de11d..652b378 100644
                      )
                  }
              }
-@@ -956,6 +1198,7 @@ class MangaViewModel(
+@@ -956,6 +1200,7 @@ class MangaViewModel(
  
      /**
       * Downloads the given list of chapters with the manager.
@@ -126739,7 +127123,7 @@ index 19de11d..652b378 100644
       * @param chapters the list of chapters to download.
       */
      private fun downloadChapters(chapters: List<Chapter>) {
-@@ -966,9 +1209,11 @@ class MangaViewModel(
+@@ -966,9 +1211,11 @@ class MangaViewModel(
  
      /**
       * Bookmarks the given list of chapters.
@@ -126751,7 +127135,7 @@ index 19de11d..652b378 100644
          viewModelScope.launchIO {
              chapters
                  .filterNot { it.bookmark == bookmarked }
-@@ -984,17 +1229,16 @@ class MangaViewModel(
+@@ -984,17 +1231,16 @@ class MangaViewModel(
       * @param chapters the list of chapters to delete.
       */
      fun deleteChapters(chapters: List<Chapter>) {
@@ -126774,7 +127158,7 @@ index 19de11d..652b378 100644
                      }
                  }
              } catch (e: Throwable) {
-@@ -1016,16 +1260,18 @@ class MangaViewModel(
+@@ -1016,16 +1262,18 @@ class MangaViewModel(
  
      /**
       * Sets the read filter and requests an UI update.
@@ -126798,7 +127182,7 @@ index 19de11d..652b378 100644
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetUnreadFilter(manga, flag)
          }
-@@ -1033,16 +1279,18 @@ class MangaViewModel(
+@@ -1033,16 +1281,18 @@ class MangaViewModel(
  
      /**
       * Sets the download filter and requests an UI update.
@@ -126822,7 +127206,7 @@ index 19de11d..652b378 100644
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetDownloadedFilter(manga, flag)
-@@ -1051,16 +1299,18 @@ class MangaViewModel(
+@@ -1051,16 +1301,18 @@ class MangaViewModel(
  
      /**
       * Sets the bookmark filter and requests an UI update.
@@ -126846,7 +127230,7 @@ index 19de11d..652b378 100644
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetBookmarkFilter(manga, flag)
-@@ -1069,6 +1319,7 @@ class MangaViewModel(
+@@ -1069,6 +1321,7 @@ class MangaViewModel(
  
      /**
       * Sets the active display mode.
@@ -126854,7 +127238,7 @@ index 19de11d..652b378 100644
       * @param mode the mode to set.
       */
      fun setDisplayMode(mode: Long) {
-@@ -1081,6 +1332,7 @@ class MangaViewModel(
+@@ -1081,6 +1334,7 @@ class MangaViewModel(
  
      /**
       * Sets the sorting method and requests an UI update.
@@ -126862,7 +127246,7 @@ index 19de11d..652b378 100644
       * @param sort the sorting mode.
       */
      fun setSorting(sort: Long) {
-@@ -1098,86 +1350,96 @@ class MangaViewModel(
+@@ -1098,86 +1352,96 @@ class MangaViewModel(
              if (applyToExisting) {
                  setMangaDefaultChapterFlags.awaitAll()
              }
@@ -127015,7 +127399,7 @@ index 19de11d..652b378 100644
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1186,10 +1448,13 @@ class MangaViewModel(
+@@ -1186,10 +1450,13 @@ class MangaViewModel(
  
      fun invertSelection() {
          updateSuccessState { successState ->
@@ -127033,7 +127417,7 @@ index 19de11d..652b378 100644
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1205,15 +1470,19 @@ class MangaViewModel(
+@@ -1205,15 +1472,19 @@ class MangaViewModel(
  
          viewModelScope.launchIO {
              combine(
@@ -127062,7 +127446,7 @@ index 19de11d..652b378 100644
                  .distinctUntilChanged()
                  .collectLatest { (trackingCount, hasLoggedInTrackers) ->
                      updateSuccessState {
-@@ -1233,12 +1502,22 @@ class MangaViewModel(
+@@ -1233,12 +1504,22 @@ class MangaViewModel(
              val manga: Manga,
              val initialSelection: List<CheckboxState<Category>>,
          ) : Dialog
@@ -127086,7 +127470,7 @@ index 19de11d..652b378 100644
          data object FullCover : Dialog
      }
  
-@@ -1250,6 +1529,43 @@ class MangaViewModel(
+@@ -1250,6 +1531,43 @@ class MangaViewModel(
          updateSuccessState { it.copy(dialog = Dialog.DeleteChapters(chapters)) }
      }
  
@@ -127130,7 +127514,7 @@ index 19de11d..652b378 100644
      fun showSettingsDialog() {
          updateSuccessState { it.copy(dialog = Dialog.SettingsSheet) }
      }
-@@ -1268,14 +1584,11 @@ class MangaViewModel(
+@@ -1268,14 +1586,11 @@ class MangaViewModel(
      }
  
      fun setExcludedScanlators(excludedScanlators: Set<String>) {
@@ -127147,7 +127531,7 @@ index 19de11d..652b378 100644
  
          @Immutable
          data class Success(
-@@ -1292,36 +1605,78 @@ class MangaViewModel(
+@@ -1292,36 +1607,78 @@ class MangaViewModel(
              val hasPromptedToAddBefore: Boolean = false,
              val hideMissingChapters: Boolean = false,
              val autoTranslateEnabled: Boolean = false,
@@ -127245,7 +127629,7 @@ index 19de11d..652b378 100644
                          .takeIf { it > 0 }
                          ?.let { missingCount ->
                              ChapterList.MissingCount(
-@@ -1339,15 +1694,23 @@ class MangaViewModel(
+@@ -1339,15 +1696,23 @@ class MangaViewModel(
                  get() = scanlatorFilterActive || manga.chaptersFiltered()
  
              val hasDownloadedChaptersToTranslate: Boolean
@@ -127273,7 +127657,7 @@ index 19de11d..652b378 100644
                  val isLocalManga = manga.isLocal()
                  val unreadFilter = manga.unreadFilter
                  val downloadedFilter = manga.downloadedFilter
-@@ -1356,7 +1719,9 @@ class MangaViewModel(
+@@ -1356,7 +1721,9 @@ class MangaViewModel(
                      .filter { (chapter) -> applyFilter(unreadFilter) { !chapter.read } }
                      .filter { (chapter) -> applyFilter(bookmarkedFilter) { chapter.bookmark } }
                      .filter { applyFilter(downloadedFilter) { it.isDownloaded || isLocalManga } }
@@ -127284,7 +127668,7 @@ index 19de11d..652b378 100644
              }
          }
      }
-@@ -1364,11 +1729,7 @@ class MangaViewModel(
+@@ -1364,11 +1731,7 @@ class MangaViewModel(
  
  @Immutable
  sealed class ChapterList {
@@ -128041,7 +128425,7 @@ index 0000000..20a4bb7
 +        .trim()
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt
-index c878b34..fc38315 100644
+index c878b34..7d32369 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt
 @@ -59,6 +59,8 @@ import eu.kanade.presentation.reader.appbars.ReaderAppBars
@@ -128157,7 +128541,27 @@ index c878b34..fc38315 100644
          viewModel.restartReadTimer()
          setMenuVisibility(viewModel.state.value.menuVisible)
      }
-@@ -714,6 +744,7 @@ class ReaderActivity : BaseActivity() {
+@@ -693,8 +723,7 @@ class ReaderActivity : BaseActivity() {
+      */
+     private fun loadNextChapter() {
+         lifecycleScope.launch {
+-            viewModel.loadNextChapter()
+-            moveToPageIndex(0)
++            if (viewModel.loadNextChapter()) moveToPageIndex(0)
+         }
+     }
+ 
+@@ -704,8 +733,7 @@ class ReaderActivity : BaseActivity() {
+      */
+     private fun loadPreviousChapter() {
+         lifecycleScope.launch {
+-            viewModel.loadPreviousChapter()
+-            moveToPageIndex(0)
++            if (viewModel.loadPreviousChapter()) moveToPageIndex(0)
+         }
+     }
+ 
+@@ -714,6 +742,7 @@ class ReaderActivity : BaseActivity() {
       * bottom menu and delegates the change to the presenter.
       */
      fun onPageSelected(page: ReaderPage) {
@@ -128183,7 +128587,7 @@ index 0000000..f2fafb2
 +internal fun Flow<Manga?>.readerModeChanges(): Flow<Long> =
 +    mapNotNull { it?.readingMode }.distinctUntilChanged()
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
-index 291c3b5..d37d79a 100644
+index 291c3b5..98741aa 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderViewModel.kt
 @@ -9,12 +9,15 @@ import androidx.lifecycle.ViewModel
@@ -128311,7 +128715,7 @@ index 291c3b5..d37d79a 100644
      private var chapterId = savedState.get<Long>("chapter_id") ?: -1L
          set(value) {
              savedState["chapter_id"] = value
-@@ -146,79 +152,94 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -146,96 +152,69 @@ class ReaderViewModel @JvmOverloads constructor(
              field = value
          }
  
@@ -128379,18 +128783,44 @@ index 291c3b5..d37d79a 100644
 -                                    ) ||
 -                                (manga.bookmarkedFilterRaw == Manga.CHAPTER_SHOW_BOOKMARKED && !it.bookmark) ||
 -                                (manga.bookmarkedFilterRaw == Manga.CHAPTER_SHOW_NOT_BOOKMARKED && it.bookmark)
+-                        }
+-                        else -> false
+-                    }
+-                }
 +        val readerChapters = getChaptersByMangaId.forReader(manga.id)
 +        unfilteredChapterList = readerChapters.map { it.chapter }
 +        val chapters = readerChapters.mapNotNull { (chapter, visible) -> chapter.takeIf { visible } }
-+
+ 
+-                if (filteredChapters.any { it.id == chapterId }) {
+-                    filteredChapters
+-                } else {
+-                    filteredChapters + listOf(selectedChapter)
+-                }
+-            }
+-            else -> chapters
+-        }
 +        val selectedChapter =
 +            chapters.find { it.id == selectedId }
 +                ?: error("Requested chapter of id $selectedId not found in chapter list")
-+
+ 
+-        chaptersForReader
+-            .sortedWith(getChapterSort(manga, sortDescending = false))
+-            .run {
+-                if (readerPreferences.skipDupe.get()) {
+-                    removeDuplicates(selectedChapter)
+-                } else {
+-                    this
+-                }
 +        val downloadedIds = buildSet {
 +            for (chapter in chapters) {
 +                if (downloadManager.isChapterDownloaded(chapter, manga)) add(chapter.id)
-+            }
+             }
+-            .run {
+-                if (basePreferences.downloadedOnly.get()) {
+-                    filterDownloaded(manga)
+-                } else {
+-                    this
+-                }
 +        }
 +        val skipRead = readerPreferences.skipRead.get()
 +        val skipFiltered = readerPreferences.skipFiltered.get()
@@ -128405,83 +128835,31 @@ index 291c3b5..d37d79a 100644
 +                preferPortuguese = true,
 +                downloadedOnly = basePreferences.downloadedOnly.get() && !manga.isLocal(),
 +            )
-+        val canonicalReadIds = selections.filter { it.group.read }.map { it.chapter.id }.toSet()
-+        val canonicalBookmarkedIds =
-+            selections.filter { it.group.bookmarked }.map { it.chapter.id }.toSet()
-+        val selectedChapters = selections.map { it.chapter }
-+        val chaptersForReader =
-+            when {
-+                (skipRead || skipFiltered) -> {
-+                    val filteredChapters =
-+                        selectedChapters.filterNot {
-+                            when {
-+                                skipRead && it.id in canonicalReadIds ->
-+                                    true
-+                                skipFiltered -> {
-+                                    (manga.unreadFilterRaw == Manga.CHAPTER_SHOW_READ &&
-+                                        it.id !in canonicalReadIds) ||
-+                                        (manga.unreadFilterRaw == Manga.CHAPTER_SHOW_UNREAD &&
-+                                            it.id in canonicalReadIds) ||
-+                                        (manga.downloadedFilterRaw ==
-+                                            Manga.CHAPTER_SHOW_DOWNLOADED &&
-+                                            it.id !in downloadedIds) ||
-+                                        (manga.downloadedFilterRaw ==
-+                                            Manga.CHAPTER_SHOW_NOT_DOWNLOADED &&
-+                                            it.id in downloadedIds) ||
-+                                        (manga.bookmarkedFilterRaw ==
-+                                            Manga.CHAPTER_SHOW_BOOKMARKED &&
-+                                            it.id !in canonicalBookmarkedIds) ||
-+                                        (manga.bookmarkedFilterRaw ==
-+                                            Manga.CHAPTER_SHOW_NOT_BOOKMARKED &&
-+                                            it.id in canonicalBookmarkedIds)
-+                                }
-+                                else -> false
-+                            }
-                         }
--                        else -> false
--                    }
--                }
- 
--                if (filteredChapters.any { it.id == chapterId }) {
--                    filteredChapters
--                } else {
--                    filteredChapters + listOf(selectedChapter)
-+                    if (filteredChapters.any { it.id == selectedId }) {
-+                        filteredChapters
-+                    } else {
-+                        filteredChapters + listOf(selectedChapter)
-+                    }
-                 }
-+                else -> selectedChapters
-             }
--            else -> chapters
--        }
- 
--        chaptersForReader
-+        return chaptersForReader
-             .sortedWith(getChapterSort(manga, sortDescending = false))
-             .run {
-                 if (readerPreferences.skipDupe.get()) {
-@@ -228,14 +249,14 @@ class ReaderViewModel @JvmOverloads constructor(
-                 }
-             }
-             .run {
--                if (basePreferences.downloadedOnly.get()) {
--                    filterDownloaded(manga)
-+                if (basePreferences.downloadedOnly.get() && !manga.isLocal()) {
-+                    // The active download can exist before the index is ready. The loader checks disk.
-+                    filter { it.id == selectedChapter.id || it.id in downloadedIds }
-                 } else {
-                     this
-                 }
++        val byId = selections.associateBy { it.chapter.id }
++        val candidates = selections.map { it.chapter }.filter { chapter ->
++            if (chapter.id == selectedId || !skipFiltered) return@filter true
++            val group = byId.getValue(chapter.id).group
++            val downloaded = chapter.id in downloadedIds || manga.isLocal()
++            (manga.downloadedFilterRaw != Manga.CHAPTER_SHOW_DOWNLOADED || downloaded) &&
++                (manga.downloadedFilterRaw != Manga.CHAPTER_SHOW_NOT_DOWNLOADED || !downloaded) &&
++                (manga.bookmarkedFilterRaw != Manga.CHAPTER_SHOW_BOOKMARKED || group.bookmarked) &&
++                (manga.bookmarkedFilterRaw != Manga.CHAPTER_SHOW_NOT_BOOKMARKED || !group.bookmarked)
++        }.sortedWith(getChapterSort(manga, sortDescending = false))
++        val ordered = if (readerPreferences.skipDupe.get()) candidates.removeDuplicates(selectedChapter) else candidates
++        return ordered.mapTo(mutableListOf()) { chapter ->
++            val read = byId.getValue(chapter.id).group.read
++            ReaderChapter(chapter.toDbChapter()).apply {
++                skipWhenAdvancing = skipRead && read ||
++                    skipFiltered && ((manga.unreadFilterRaw == Manga.CHAPTER_SHOW_READ && !read) ||
++                        (manga.unreadFilterRaw == Manga.CHAPTER_SHOW_UNREAD && read))
              }
 -            .map { it.toDbChapter() }
 -            .map(::ReaderChapter)
-+            .mapTo(mutableListOf()) { ReaderChapter(it.toDbChapter()) }
++        }
      }
  
      private val incognitoMode: Boolean by lazy { getIncognitoState.await(manga?.source) }
-@@ -243,7 +264,8 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -243,16 +222,11 @@ class ReaderViewModel @JvmOverloads constructor(
  
      init {
          // To save state
@@ -128491,7 +128869,16 @@ index 291c3b5..d37d79a 100644
              .distinctUntilChanged()
              .filterNotNull()
              .onEach { currentChapter ->
-@@ -266,9 +288,7 @@ class ReaderViewModel @JvmOverloads constructor(
+-                if (chapterPageIndex >= 0) {
+-                    // Restore from SavedState
+-                    currentChapter.requestedPage = chapterPageIndex
+-                } else if (!currentChapter.chapter.read) {
+-                    currentChapter.requestedPage = currentChapter.chapter.last_page_read
+-                }
+                 chapterId = currentChapter.chapter.id!!
+             }
+             .launchIn(viewModelScope)
+@@ -266,9 +240,7 @@ class ReaderViewModel @JvmOverloads constructor(
          val currentChapters = state.value.viewerChapters
          if (currentChapters != null) {
              currentChapters.unref()
@@ -128502,7 +128889,7 @@ index 291c3b5..d37d79a 100644
          }
      }
  
-@@ -276,6 +296,117 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -276,6 +248,117 @@ class ReaderViewModel @JvmOverloads constructor(
       * Called when the user pressed the back button and is going to leave the reader. Used to
       * trigger deletion of the downloaded chapters.
       */
@@ -128601,7 +128988,7 @@ index 291c3b5..d37d79a 100644
 +        val replacements = old.reuseLoadedChapters(chapterList, fresh)
 +        val position = replacements.indexOf(active)
 +        if (position < 0) return false
-+        val viewers = ViewerChapters(active, replacements.getOrNull(position - 1), replacements.getOrNull(position + 1))
++        val viewers = ViewerChapters.around(replacements, position)
 +        if (viewers != old) {
 +            viewers.ref()
 +            old.unref()
@@ -128620,7 +129007,7 @@ index 291c3b5..d37d79a 100644
      fun onActivityFinish() {
          deletePendingChapters()
      }
-@@ -288,16 +419,38 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -288,16 +371,39 @@ class ReaderViewModel @JvmOverloads constructor(
      private suspend fun init() {
          withIOContext {
              try {
@@ -128655,6 +129042,7 @@ index 291c3b5..d37d79a 100644
 +                val opened = loadChapter(
 +                    loader!!, chapterList.first { chapterId == it.chapter.id },
 +                    restoreLastPage = resumeLastPage && chapterId == initialChapterId,
++                    savedPage = chapterPageIndex.takeIf { it >= 0 },
 +                )
 +                if (indexVersion != null) {
 +                    observeOfflineDownloadIndex(indexVersion)
@@ -128664,12 +129052,13 @@ index 291c3b5..d37d79a 100644
              } catch (e: Throwable) {
                  if (e is CancellationException) {
                      throw e
-@@ -314,17 +467,153 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -314,17 +420,152 @@ class ReaderViewModel @JvmOverloads constructor(
      private suspend fun loadChapter(
          loader: ChapterLoader,
          chapter: ReaderChapter,
 +        imageError: Throwable? = null,
 +        restoreLastPage: Boolean = false,
++        savedPage: Int? = null,
      ): ViewerChapters {
 -        loader.loadChapter(chapter)
 -
@@ -128813,22 +129202,20 @@ index 291c3b5..d37d79a 100644
 +        return withUIContext {
 +            val chapterPos = chapterList.indexOf(chapter)
 +            if (chapterPos >= 0 && loaded !== chapter) {
++                loaded.skipWhenAdvancing = chapter.skipWhenAdvancing
 +                chapterList[chapterPos] = loaded
 +                // Page indexes of different editions are not interchangeable.
 +                chapterPageIndex = -1
 +            }
-+            if (restoreLastPage && loaded === chapter) {
-+                loaded.requestedPage = chapterPageIndex.takeIf { it >= 0 } ?: loaded.chapter.last_page_read
++            if (loaded === chapter) {
++                loaded.requestedPage = savedPage ?: if (restoreLastPage) loaded.chapter.last_page_read else loaded.requestedPage
 +            }
-+            val newChapters = ViewerChapters(
-+                loaded,
-+                chapterList.getOrNull(chapterPos - 1),
-+                chapterList.getOrNull(chapterPos + 1),
-+            )
++            chapterPageIndex = loaded.requestedPage
++            val newChapters = ViewerChapters.around(chapterList, chapterPos, loaded)
              mutableState.update {
                  // Add new references first to avoid unnecessary recycling
                  newChapters.ref()
-@@ -336,13 +625,17 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -336,13 +577,17 @@ class ReaderViewModel @JvmOverloads constructor(
                      bookmarked = newChapters.currChapter.chapter.bookmark,
                  )
              }
@@ -128849,29 +129236,40 @@ index 291c3b5..d37d79a 100644
       */
      private fun loadNewChapter(chapter: ReaderChapter) {
          val loader = loader ?: return
-@@ -364,9 +657,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -364,24 +609,23 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
 -    /**
 -     * Called when the user is going to load the prev/next chapter through the toolbar buttons.
 -     */
+-    private suspend fun loadAdjacent(chapter: ReaderChapter) {
+-        val loader = loader ?: return
 +    /** Called when the user is going to load the prev/next chapter through the toolbar buttons. */
-     private suspend fun loadAdjacent(chapter: ReaderChapter) {
-         val loader = loader ?: return
++    private suspend fun loadAdjacent(chapter: ReaderChapter): Boolean {
++        val loader = loader ?: return false
++        if (state.value.isLoadingAdjacentChapter) return false
  
-@@ -374,9 +665,7 @@ class ReaderViewModel @JvmOverloads constructor(
+         logcat { "Loading adjacent ${chapter.chapter.url}" }
  
          mutableState.update { it.copy(isLoadingAdjacentChapter = true) }
-         try {
+-        try {
 -            withIOContext {
 -                loadChapter(loader, chapter)
 -            }
++        return try {
 +            withIOContext { loadChapter(loader, chapter) }
++            true
          } catch (e: Throwable) {
              if (e is CancellationException) {
                  throw e
-@@ -392,27 +681,30 @@ class ReaderViewModel @JvmOverloads constructor(
+             }
+             logcat(LogPriority.ERROR, e)
++            false
+         } finally {
+             mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+         }
+@@ -392,27 +636,30 @@ class ReaderViewModel @JvmOverloads constructor(
       * that the user doesn't have to wait too long to continue reading.
       */
      suspend fun preload(chapter: ReaderChapter) {
@@ -128912,7 +129310,7 @@ index 291c3b5..d37d79a 100644
              return
          }
  
-@@ -430,15 +722,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -430,15 +677,13 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      fun onViewerLoaded(viewer: Viewer?) {
@@ -128932,7 +129330,7 @@ index 291c3b5..d37d79a 100644
       */
      fun onPageSelected(page: ReaderPage) {
          // InsertPage doesn't change page progress
-@@ -448,11 +738,15 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -448,11 +693,15 @@ class ReaderViewModel @JvmOverloads constructor(
  
          val selectedChapter = page.chapter
          val pages = selectedChapter.pages ?: return
@@ -128951,7 +129349,7 @@ index 291c3b5..d37d79a 100644
  
          if (selectedChapter != getCurrentChapter()) {
              logcat { "Setting ${selectedChapter.chapter.url} as active" }
-@@ -468,41 +762,29 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -468,41 +717,30 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      private fun downloadNextChapters() {
@@ -128990,6 +129388,7 @@ index 291c3b5..d37d79a 100644
 +            val chaptersToDownload =
 +                chapterList
 +                    .dropWhile { it.chapter.id != nextChapter.id }
++                    .filterNot { it.skipWhenAdvancing }
 +                    .mapNotNull { it.chapter.toDomainChapter() }
 +                    .filterNot { it.read }
 +                    .take(downloadAheadAmount)
@@ -129006,7 +129405,7 @@ index 291c3b5..d37d79a 100644
       */
      private fun cancelQueuedDownloads(currentChapter: ReaderChapter): Download? {
          return downloadManager.getQueuedDownloadOrNull(currentChapter.chapter.id!!)?.also {
-@@ -511,72 +793,61 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -511,72 +749,61 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      /**
@@ -129104,7 +129503,7 @@ index 291c3b5..d37d79a 100644
                      ChapterUpdate(id = chapter.id, read = true)
                  } else {
                      null
-@@ -589,9 +860,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -589,9 +816,7 @@ class ReaderViewModel @JvmOverloads constructor(
          chapterReadStartTime = Clock.System.now().toEpochMilliseconds()
      }
  
@@ -129115,7 +129514,7 @@ index 291c3b5..d37d79a 100644
      suspend fun updateHistory() {
          getCurrentChapter()?.let { readerChapter ->
              if (incognitoMode) return@let
-@@ -601,75 +870,71 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -601,75 +826,71 @@ class ReaderViewModel @JvmOverloads constructor(
              val sessionReadDuration = chapterReadStartTime?.let { endTime.time - it } ?: 0
  
              upsertHistory.await(HistoryUpdate(chapterId, endTime, sessionReadDuration))
@@ -129133,19 +129532,25 @@ index 291c3b5..d37d79a 100644
 -    /**
 -     * Called from the activity to load and set the next chapter as active.
 -     */
+-    suspend fun loadNextChapter() {
+-        val nextChapter = state.value.viewerChapters?.nextChapter ?: return
+-        loadAdjacent(nextChapter)
 +    /** Called from the activity to load and set the next chapter as active. */
-     suspend fun loadNextChapter() {
-         val nextChapter = state.value.viewerChapters?.nextChapter ?: return
-         loadAdjacent(nextChapter)
++    suspend fun loadNextChapter(): Boolean {
++        val nextChapter = state.value.viewerChapters?.nextChapter ?: return false
++        return loadAdjacent(nextChapter)
      }
  
 -    /**
 -     * Called from the activity to load and set the previous chapter as active.
 -     */
+-    suspend fun loadPreviousChapter() {
+-        val prevChapter = state.value.viewerChapters?.prevChapter ?: return
+-        loadAdjacent(prevChapter)
 +    /** Called from the activity to load and set the previous chapter as active. */
-     suspend fun loadPreviousChapter() {
-         val prevChapter = state.value.viewerChapters?.prevChapter ?: return
-         loadAdjacent(prevChapter)
++    suspend fun loadPreviousChapter(): Boolean {
++        val prevChapter = state.value.viewerChapters?.prevChapter ?: return false
++        return loadAdjacent(prevChapter)
      }
  
 -    /**
@@ -129215,7 +129620,7 @@ index 291c3b5..d37d79a 100644
      fun getMangaReadingMode(resolveDefault: Boolean = true): Int {
          val default = readerPreferences.defaultReadingMode.get()
          val readingMode = ReadingMode.fromPreference(manga?.readingMode?.toInt())
-@@ -679,9 +944,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -679,9 +900,7 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -129226,7 +129631,7 @@ index 291c3b5..d37d79a 100644
      fun setMangaReadingMode(readingMode: ReadingMode) {
          val manga = manga ?: return
          runBlocking(Dispatchers.IO) {
-@@ -693,19 +956,14 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -693,19 +912,14 @@ class ReaderViewModel @JvmOverloads constructor(
                  currChapter.requestedPage = currChapter.chapter.last_page_read
  
                  mutableState.update {
@@ -129248,7 +129653,7 @@ index 291c3b5..d37d79a 100644
      fun getMangaOrientation(resolveDefault: Boolean = true): Int {
          val default = readerPreferences.defaultOrientationType.get()
          val orientation = ReaderOrientation.fromPreference(manga?.readerOrientation?.toInt())
-@@ -715,9 +973,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -715,9 +929,7 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -129259,7 +129664,7 @@ index 291c3b5..d37d79a 100644
      fun setMangaOrientationType(orientation: ReaderOrientation) {
          val manga = manga ?: return
          viewModelScope.launchIO {
-@@ -729,10 +985,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -729,10 +941,7 @@ class ReaderViewModel @JvmOverloads constructor(
                  currChapter.requestedPage = currChapter.chapter.last_page_read
  
                  mutableState.update {
@@ -129271,7 +129676,7 @@ index 291c3b5..d37d79a 100644
                  }
                  eventChannel.send(Event.SetOrientation(getMangaOrientation()))
                  eventChannel.send(Event.ReloadViewerChapters)
-@@ -749,13 +1002,8 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -749,13 +958,8 @@ class ReaderViewModel @JvmOverloads constructor(
          }
      }
  
@@ -129287,7 +129692,7 @@ index 291c3b5..d37d79a 100644
          val chapter = page.chapter.chapter
          val filenameSuffix = " - ${page.number}"
          return DiskUtil.buildValidFilename(
-@@ -794,30 +1042,37 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -794,30 +998,37 @@ class ReaderViewModel @JvmOverloads constructor(
          val position = dialog?.translationPosition
          val editor = page?.translationEditor
          if (page == null || position == null || editor == null) {
@@ -129345,7 +129750,7 @@ index 291c3b5..d37d79a 100644
          }
      }
  
-@@ -834,8 +1089,8 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -834,8 +1045,8 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      /**
@@ -129356,7 +129761,7 @@ index 291c3b5..d37d79a 100644
       */
      fun saveImage() {
          val page = (state.value.dialog as? Dialog.PageActions)?.page
-@@ -849,24 +1104,25 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -849,24 +1060,25 @@ class ReaderViewModel @JvmOverloads constructor(
          val filename = generateFilename(manga, page)
  
          // Pictures directory.
@@ -129396,7 +129801,7 @@ index 291c3b5..d37d79a 100644
                  withUIContext {
                      notifier.onComplete(uri)
                      eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
-@@ -898,23 +1154,25 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -898,23 +1110,25 @@ class ReaderViewModel @JvmOverloads constructor(
          try {
              viewModelScope.launchNonCancellable {
                  destDir.deleteRecursively()
@@ -129432,7 +129837,7 @@ index 291c3b5..d37d79a 100644
      fun setAsCover() {
          val page = (state.value.dialog as? Dialog.PageActions)?.page
          if (page?.status != Page.State.Ready) return
-@@ -922,16 +1180,17 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -922,16 +1136,17 @@ class ReaderViewModel @JvmOverloads constructor(
          val stream = page.stream ?: return
  
          viewModelScope.launchNonCancellable {
@@ -129459,7 +129864,7 @@ index 291c3b5..d37d79a 100644
              eventChannel.send(Event.SetCoverResult(result))
          }
      }
-@@ -944,12 +1203,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -944,12 +1159,13 @@ class ReaderViewModel @JvmOverloads constructor(
  
      sealed interface SaveImageResult {
          class Success(val uri: Uri) : SaveImageResult
@@ -129475,7 +129880,7 @@ index 291c3b5..d37d79a 100644
       */
      private fun updateTrackChapterRead(readerChapter: ReaderChapter) {
          if (incognitoMode) return
-@@ -967,13 +1227,12 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -967,13 +1183,12 @@ class ReaderViewModel @JvmOverloads constructor(
       * Enqueues this [chapter] to be deleted when [deletePendingChapters] is called. The download
       * manager handles persisting it across process deaths.
       */
@@ -129493,7 +129898,7 @@ index 291c3b5..d37d79a 100644
      }
  
      /**
-@@ -981,9 +1240,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -981,9 +1196,7 @@ class ReaderViewModel @JvmOverloads constructor(
       * are ignored.
       */
      private fun deletePendingChapters() {
@@ -129504,7 +129909,7 @@ index 291c3b5..d37d79a 100644
      }
  
      @Immutable
-@@ -995,9 +1252,7 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -995,9 +1208,7 @@ class ReaderViewModel @JvmOverloads constructor(
          val isLoadingAdjacentChapter: Boolean = false,
          val currentPage: Int = -1,
  
@@ -129515,7 +129920,7 @@ index 291c3b5..d37d79a 100644
          val viewer: Viewer? = null,
          val dialog: Dialog? = null,
          val menuVisible: Boolean = false,
-@@ -1012,9 +1267,13 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -1012,9 +1223,13 @@ class ReaderViewModel @JvmOverloads constructor(
  
      sealed interface Dialog {
          data object Loading : Dialog
@@ -129529,7 +129934,7 @@ index 291c3b5..d37d79a 100644
          data class PageActions(
              val page: ReaderPage,
              val translationPosition: ManualTranslationPosition?,
-@@ -1022,14 +1281,22 @@ class ReaderViewModel @JvmOverloads constructor(
+@@ -1022,14 +1237,22 @@ class ReaderViewModel @JvmOverloads constructor(
      }
  
      sealed interface Event {
@@ -130280,11 +130685,23 @@ index 0000000..651862b
 +        reader.close()
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ReaderChapter.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ReaderChapter.kt
+index cb3bca2..77ac900 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ReaderChapter.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ReaderChapter.kt
+@@ -21,6 +21,7 @@ data class ReaderChapter(val chapter: Chapter) {
+     var pageLoader: PageLoader? = null
+ 
+     var requestedPage: Int = 0
++    var skipWhenAdvancing: Boolean = false
+ 
+     private var references = 0
+ 
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChapters.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChapters.kt
-index 6fb5905..720009e 100644
+index 6fb5905..9294917 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChapters.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChapters.kt
-@@ -1,11 +1,34 @@
+@@ -1,11 +1,44 @@
  package eu.kanade.tachiyomi.ui.reader.model
  
 +import eu.kanade.tachiyomi.data.database.models.toDomainChapter
@@ -130312,8 +130729,18 @@ index 6fb5905..720009e 100644
 +        return fresh.map { incoming ->
 +            val isActive = incoming.chapter.id == activeId ||
 +                (activeKey != null && ChapterVersions.key(checkNotNull(incoming.chapter.toDomainChapter())) == activeKey)
-+            if (isActive) currChapter else previousById[incoming.chapter.id] ?: incoming
++            val reused = if (isActive) currChapter else previousById[incoming.chapter.id] ?: incoming
++            reused.apply { skipWhenAdvancing = incoming.skipWhenAdvancing }
 +        }
++    }
++
++    companion object {
++        internal fun around(sequence: List<ReaderChapter>, index: Int, active: ReaderChapter = sequence[index]): ViewerChapters =
++            ViewerChapters(
++                active,
++                sequence.getOrNull(index - 1),
++                if (index < 0) null else sequence.asSequence().drop(index + 1).firstOrNull { !it.skipWhenAdvancing },
++            )
 +    }
 +
      fun ref() {
@@ -173410,6 +173837,62 @@ index 0000000..628ba0e
 +        private const val enTitle = "Solo Leveling Ragnarok"
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndexTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndexTest.kt
+new file mode 100644
+index 0000000..b114550
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndexTest.kt
+@@ -0,0 +1,50 @@
++package eu.kanade.tachiyomi.source.selection
++
++import eu.kanade.tachiyomi.source.website.ASTRATOONS_SOURCE_ID
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Test
++import tachiyomi.domain.library.model.LibraryManga
++import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.manga.model.WorkSource
++import tachiyomi.domain.manga.model.WorkSources
++
++class CatalogLibraryIndexTest {
++    @Test
++    fun `confirmed editions in the catalogue point to the saved library entry`() {
++        val stored = manga(1, "A Volta do Jogador Congelado")
++        val item = manga(2, "O Retorno do Jogador Congelado", ASTRATOONS_SOURCE_ID, "/retorno/")
++        val index = CatalogLibraryIndex(listOf(row(stored)))
++        assertEquals(stored, index.confirmed(item))
++        assertEquals(25L, index.duplicates(item).single().chapterCount)
++        val mage = manga(3, "Mago do Infinito")
++        assertEquals(mage, CatalogLibraryIndex(listOf(row(mage))).confirmed(manga(4, "O Mago do Infinito", ASTRATOONS_SOURCE_ID)))
++    }
++
++    @Test
++    fun `old source address still matches the current catalogue route`() {
++        val original = manga(1, "Nome antigo")
++        val saved = original.copy(memo = WorkSources(candidates = listOf(
++            WorkSource(ASTRATOONS_SOURCE_ID, "Astratoons", "pt-BR", "https://new.astratoons.com/manga/obra/",
++                "Nome novo", readability = "sample_passed"),
++        )).attach(original.memo))
++        val item = manga(2, "Nome novo", ASTRATOONS_SOURCE_ID, "/obra/")
++        assertEquals(saved, CatalogLibraryIndex(listOf(row(saved))).confirmed(item))
++    }
++
++    @Test
++    fun `title alone suggests review and conflicting credits are ignored`() {
++        val stored = manga(1, "Almanaque das Ilhas")
++        val item = manga(2, "O Almanaque das Ilhas", ASTRATOONS_SOURCE_ID)
++        val index = CatalogLibraryIndex(listOf(row(stored)))
++        assertNull(index.confirmed(item))
++        assertEquals(stored, index.duplicates(item).single().manga)
++        assertEquals(emptyList<Any>(), CatalogLibraryIndex(listOf(row(stored.copy(author = "Jane Doe"))))
++            .duplicates(item.copy(author = "John Smith")))
++    }
++
++    private fun manga(id: Long, title: String, source: Long = 5, url: String = "/old") =
++        Manga.create().copy(id = id, title = title, source = source, url = url, favorite = id == 1L)
++
++    private fun row(manga: Manga) = LibraryManga(manga, emptyList(), 25, 0, 0, 0, 0, 0)
++}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt
 new file mode 100644
 index 0000000..e12f7db
@@ -178675,10 +179158,10 @@ index 0000000..7b759b9
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChaptersTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChaptersTest.kt
 new file mode 100644
-index 0000000..b592a36
+index 0000000..7c9fc71
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChaptersTest.kt
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,52 @@
 +package eu.kanade.tachiyomi.ui.reader.model
 +
 +import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
@@ -178689,6 +179172,15 @@ index 0000000..b592a36
 +import tachiyomi.domain.chapter.model.Chapter
 +
 +class ViewerChaptersTest {
++    @Test
++    fun `moving backwards offers the immediately previous chapter even when already read`() {
++        val chapters = listOf(chapter(223, 223), chapter(249, 249).apply { skipWhenAdvancing = true },
++            chapter(250, 250), chapter(251, 251).apply { skipWhenAdvancing = true }, chapter(252, 252))
++        val viewer = ViewerChapters.around(chapters, 2)
++        assertEquals(249L, viewer.prevChapter?.chapter?.id)
++        assertEquals(252L, viewer.nextChapter?.chapter?.id)
++    }
++
 +    @Test
 +    fun `newly indexed neighbors preserve the active chapter and its page loader`() {
 +        val previous = chapter(1, 1)
