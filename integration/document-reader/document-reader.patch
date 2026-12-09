@@ -21,7 +21,7 @@ index 79aff85dd22101cdb08c2fa44ebf59371857b472..c2e70c665984463bd6d07c3155969ef8
 +# Generated native build state
 +**/.cxx/
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 63e2698bddf7a8d4849e264720f4efee45e9ce72..565d6368087a48c2ad6da434f38c20192eb8b2a1 100644
+index 63e2698bddf7a8d4849e264720f4efee45e9ce72..10b6f6106217d2d69567553d5faaffcc705bf6d9 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -3,7 +3,9 @@ import mihon.gradle.getBuildTime
@@ -71,8 +71,8 @@ index 63e2698bddf7a8d4849e264720f4efee45e9ce72..565d6368087a48c2ad6da434f38c2019
  
 -        versionCode = 101
 -        versionName = "0.20.4-Y40"
-+        versionCode = 140
-+        versionName = "0.1.0-beta.38"
++        versionCode = 141
++        versionName = "0.1.0-beta.39"
  
          buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
          buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -90816,16 +90816,14 @@ index 9dcac9e151899905e0e220208fb5216cbb8dc8a2..01e8e68d69dff341f703d60aaa037c94
                  flavour = remember { GFMFlavourDescriptor() },
 diff --git a/app/src/main/java/eu/kanade/presentation/more/onboarding/GoogleSyncStep.kt b/app/src/main/java/eu/kanade/presentation/more/onboarding/GoogleSyncStep.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..e74c3d83f7422876f26a3c91afb800f84ec290f9
+index 0000000000000000000000000000000000000000..371ba2812df88cffdc6d19476e329b8f9d0c0b92
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/onboarding/GoogleSyncStep.kt
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,34 @@
 +package eu.kanade.presentation.more.onboarding
 +
 +import androidx.compose.foundation.layout.Column
 +import androidx.compose.foundation.layout.padding
-+import androidx.compose.foundation.rememberScrollState
-+import androidx.compose.foundation.verticalScroll
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.Text
 +import androidx.compose.runtime.Composable
@@ -90841,7 +90839,7 @@ index 0000000000000000000000000000000000000000..e74c3d83f7422876f26a3c91afb800f8
 +
 +    @Composable
 +    override fun Content() {
-+        Column(Modifier.verticalScroll(rememberScrollState())) {
++        Column {
 +            Text(
 +                text = stringResource(ATMR.strings.polaris_onboarding_google_title),
 +                modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp),
@@ -93681,7 +93679,7 @@ index 307533386f631022e118d1e9d44563025ca75b89..2e51360413aead6745cfccc9605a6a2e
          }
      }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
-index d144e7f91e6c0d509b6e2c5527c49eddff39a989..2dd78f4e27b5aa5a0e4f7a90143732f4e1bb2204 100644
+index d144e7f91e6c0d509b6e2c5527c49eddff39a989..4e6bbf24b14d8bb6c17fa1b6b7798a7fdb11c744 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/about/AboutScreen.kt
 @@ -1,15 +1,18 @@
@@ -93745,7 +93743,7 @@ index d144e7f91e6c0d509b6e2c5527c49eddff39a989..2dd78f4e27b5aa5a0e4f7a90143732f4
  object AboutScreen : Screen() {
  
 +    // Identifies this overlay independently of the pinned upstream COMMIT_SHA.
-+    private const val POLARIS_READER_REVISION = "P20261208.1"
++    private const val POLARIS_READER_REVISION = "P20261209.1"
 +
      @Composable
      override fun Content() {
@@ -95990,7 +95988,7 @@ index 2d1e6b24c8eb44a0c71e0e4f842f9c42452a5717..08a857efbc711d0cc5b4360a7b64f337
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d94221fcd22d0601dae828fed7f5880b3aec065d
+index 0000000000000000000000000000000000000000..92610a552f8bf918132a9cb0e305a040c20c847c
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 @@ -0,0 +1,556 @@
@@ -96117,15 +96115,12 @@ index 0000000000000000000000000000000000000000..d94221fcd22d0601dae828fed7f5880b
 +        scope.launch {
 +            try {
 +                val store = DriveLibrarySyncStore(token)
-+                val deviceId = AutomaticLibrarySync.deviceId(context)
-+                val account = store.readOtherDevice(deviceId, includeLocal = true)
-+                if (account == null) {
-+                    initialStore = store
-+                } else {
-+                    val device = BackupCreator(activity.applicationContext, isAutoBackup = false)
-+                        .createLibrarySyncSnapshot()
++                val preview = withContext(Dispatchers.IO) {
++                    val deviceId = AutomaticLibrarySync.deviceId(context)
++                    val account = store.readOtherDevice(deviceId, includeLocal = true) ?: return@withContext null
++                    val device = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
 +                    val missing = account.installedSources - device.installedSources
-+                    comparison = SyncPreview(
++                    SyncPreview(
 +                        store,
 +                        deviceId,
 +                        account,
@@ -96135,6 +96130,7 @@ index 0000000000000000000000000000000000000000..d94221fcd22d0601dae828fed7f5880b
 +                        PendingSyncSources.compare(account, device),
 +                    )
 +                }
++                if (preview == null) initialStore = store else comparison = preview
 +            } catch (error: CancellationException) {
 +                throw error
 +            } catch (_: Exception) {
@@ -96505,17 +96501,19 @@ index 0000000000000000000000000000000000000000..d94221fcd22d0601dae828fed7f5880b
 +                        scope.launch {
 +                            var localApplied = false
 +                            try {
-+                                val changed = AutomaticLibrarySync.session.withLock {
-+                                    val owner = preview.store.account()
-+                                    val result = ApplyLibrarySync().apply(preview.account)
-+                                    localApplied = true
-+                                    val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
-+                                    preview.store.publishDevice(preview.deviceId, local.withAccountSources(preview.account))
-+                                    AutomaticLibrarySync.connect(
-+                                        context, owner, result.pendingWorks, preview.missingSources, preview.pendingSources,
-+                                        enableSourceSync = restoreSourcesOnSetup,
-+                                    )
-+                                    result
++                                val changed = withContext(Dispatchers.IO) {
++                                    AutomaticLibrarySync.session.withLock {
++                                        val owner = preview.store.account()
++                                        val result = ApplyLibrarySync().apply(preview.account)
++                                        localApplied = true
++                                        val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
++                                        preview.store.publishDevice(preview.deviceId, local.withAccountSources(preview.account))
++                                        AutomaticLibrarySync.connect(
++                                            context, owner, result.pendingWorks, preview.missingSources, preview.pendingSources,
++                                            enableSourceSync = restoreSourcesOnSetup,
++                                        )
++                                        result
++                                    }
 +                                }
 +                                if (changed.libraryWorks > 0 || changed.newHints > 0) {
 +                                    LibraryUpdateJob.startPendingRecovery(context)
@@ -107741,15 +107739,16 @@ index 5604f71897208a33abadd414e45fa300b5778943..00000000000000000000000000000000
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b6ec8d4e8f1e6633d0d4e904a5132dc31dba414b
+index 0000000000000000000000000000000000000000..2735b5abcddb558815661596e779bc437da0a533
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,66 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import tachiyomi.domain.manga.model.WorkSourceHint
 +
 +internal fun LibrarySyncSnapshot.mergeWithNewerDevice(newer: LibrarySyncSnapshot): LibrarySyncSnapshot {
++    if (this == newer) return this
 +    val shared = LibrarySyncComparison.compare(this, newer).sharedWorks
 +    val matchedOld = shared.mapTo(hashSetOf()) { it.device }
 +    val merged = shared.associate { it.account to mergeWork(it.device, it.account) }
@@ -107765,6 +107764,7 @@ index 0000000000000000000000000000000000000000..b6ec8d4e8f1e6633d0d4e904a5132dc3
 +    older: LibrarySyncSnapshot.Work,
 +    newer: LibrarySyncSnapshot.Work,
 +): LibrarySyncSnapshot.Work {
++    if (older == newer) return newer
 +    val favorite = when {
 +        older.favoriteChangedAt == null && newer.favoriteChangedAt == null -> older.favorite || newer.favorite
 +        (older.favoriteChangedAt ?: Long.MIN_VALUE) > (newer.favoriteChangedAt ?: Long.MIN_VALUE) -> older.favorite
@@ -107780,8 +107780,12 @@ index 0000000000000000000000000000000000000000..b6ec8d4e8f1e6633d0d4e904a5132dc3
 +        locator = newer.locator?.takeIf { it.belongsTo(newer) } ?: older.locator?.takeIf { it.belongsTo(older) },
 +        verifiedLocators = (newer.verifiedLocators.filter { it.belongsTo(newer) } +
 +            older.verifiedLocators.filter { it.belongsTo(older) }).distinct().take(WorkSourceHint.LIMIT),
-+        progress = (older.progress + newer.progress).groupBy { it.editionKey }.values
-+            .map { editions -> editions.reduce(::mergeProgress) },
++        progress = if (older.progress == newer.progress) {
++            newer.progress
++        } else {
++            (older.progress + newer.progress).groupBy { it.editionKey }.values
++                .map { editions -> editions.reduce(::mergeProgress) }
++        },
 +    )
 +}
 +
