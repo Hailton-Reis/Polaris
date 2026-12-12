@@ -13,9 +13,9 @@ import zipfile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
-REVISION = 'P20261209.1'
-VERSION = '0.1.0-beta.39'
-VERSION_CODE = 141
+REVISION = 'P20261212.1'
+VERSION = '0.1.0-beta.40'
+VERSION_CODE = 142
 ARM_ABIS = ['arm64-v8a', 'armeabi-v7a']
 APPLICATION_ID = 'app.mihon.tachiyomiat.dev'
 DEBUG_COMPONENTS = (
