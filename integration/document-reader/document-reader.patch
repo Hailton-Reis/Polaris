@@ -88367,10 +88367,27 @@ index d38c55b2bfcf24c32531bb928032144817817da8..1f1d44d6f5ad442319bcf783d6653aa2
  
      val shownOnboardingFlow: Preference<Boolean> = preferenceStore.getBoolean(
 diff --git a/app/src/main/java/eu/kanade/domain/chapter/interactor/SetReadStatus.kt b/app/src/main/java/eu/kanade/domain/chapter/interactor/SetReadStatus.kt
-index 7bf1eecb3661b95c836acc63345b558a4695ee76..24f8a5e289d28b6e9a613b45c158e2dba716aa80 100644
+index 7bf1eecb3661b95c836acc63345b558a4695ee76..ab26167d546e4786668311f09baafda904479c97 100644
 --- a/app/src/main/java/eu/kanade/domain/chapter/interactor/SetReadStatus.kt
 +++ b/app/src/main/java/eu/kanade/domain/chapter/interactor/SetReadStatus.kt
-@@ -16,31 +16,27 @@ class SetReadStatus(
+@@ -1,11 +1,16 @@
+ package eu.kanade.domain.chapter.interactor
+ 
+ import eu.kanade.domain.download.interactor.DeleteDownload
++import eu.kanade.tachiyomi.data.sync.LibrarySyncSnapshot
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
+ import logcat.LogPriority
+ import tachiyomi.core.common.util.lang.withNonCancellableContext
+ import tachiyomi.core.common.util.system.logcat
+ import tachiyomi.domain.chapter.model.Chapter
+ import tachiyomi.domain.chapter.model.ChapterUpdate
++import tachiyomi.domain.chapter.model.ChapterVersions
++import tachiyomi.domain.chapter.model.ReadingPosition
+ import tachiyomi.domain.chapter.repository.ChapterRepository
+ import tachiyomi.domain.download.service.DownloadPreferences
+ import tachiyomi.domain.manga.model.Manga
+@@ -16,31 +21,38 @@ class SetReadStatus(
      private val deleteDownload: DeleteDownload,
      private val mangaRepository: MangaRepository,
      private val chapterRepository: ChapterRepository,
@@ -88407,11 +88424,22 @@ index 7bf1eecb3661b95c836acc63345b558a4695ee76..24f8a5e289d28b6e9a613b45c158e2db
 -            chapterRepository.updateAll(
 -                chaptersToUpdate.map { mapper(it, read) },
 -            )
-+            chapterRepository.updateAll(chaptersToUpdate.map { mapper(it, read) })
++            val updates = if (read) chaptersToUpdate.map { mapper(it, true) } else {
++                val resetKeys = chaptersToUpdate.mapTo(hashSetOf(), ChapterVersions::key)
++                val versions = chapters.filter { ChapterVersions.key(it) in resetKeys }
++                val key = LibrarySyncSnapshot.READ_CHANGED_AT
++                val previous = versions.maxOf { LibrarySyncSnapshot.changeTime(it.memo, key) }
++                val changedAt = maxOf(System.currentTimeMillis(), previous + 1)
++                versions.map {
++                    val memo = ReadingPosition.remove(it.memo)
++                    mapper(it, false).copy(memo = JsonObject(memo + (key to JsonPrimitive(changedAt))))
++                }
++            }
++            chapterRepository.updateAll(updates)
          } catch (e: Exception) {
              logcat(LogPriority.ERROR, e)
              return@withNonCancellableContext Result.InternalError(e)
-@@ -50,10 +46,7 @@ class SetReadStatus(
+@@ -50,10 +62,7 @@ class SetReadStatus(
              chaptersToUpdate
                  .groupBy { it.mangaId }
                  .forEach { (mangaId, chapters) ->
@@ -88423,7 +88451,7 @@ index 7bf1eecb3661b95c836acc63345b558a4695ee76..24f8a5e289d28b6e9a613b45c158e2db
                  }
          }
  
-@@ -63,18 +56,19 @@ class SetReadStatus(
+@@ -63,18 +72,19 @@ class SetReadStatus(
      suspend fun await(mangaId: Long, read: Boolean): Result = withNonCancellableContext {
          await(
              read = read,
@@ -111964,10 +111992,10 @@ index 5604f71897208a33abadd414e45fa300b5778943..00000000000000000000000000000000
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..865cf113066d84dbd07741b08688f6348f1828fe
+index 0000000000000000000000000000000000000000..8708a98eb4b916134fc389d6fee417e68080a264
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,96 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import tachiyomi.domain.manga.model.WorkSourceHint
@@ -112003,7 +112031,12 @@ index 0000000000000000000000000000000000000000..865cf113066d84dbd07741b08688f634
 +        favorite = favorite,
 +        chapterCoverage = ChapterCoverage.prefer(older.chapterCoverage, newer.chapterCoverage),
 +        favoriteChangedAt = listOfNotNull(older.favoriteChangedAt, newer.favoriteChangedAt).maxOrNull(),
-+        categories = (older.categories + newer.categories).distinct(),
++        categories = when {
++            older.categoriesChangedAt > newer.categoriesChangedAt -> older.categories
++            newer.categoriesChangedAt > 0L -> newer.categories
++            else -> (older.categories + newer.categories).distinct()
++        },
++        categoriesChangedAt = maxOf(older.categoriesChangedAt, newer.categoriesChangedAt),
 +        locator = newer.locator?.takeIf { it.belongsTo(newer) } ?: older.locator?.takeIf { it.belongsTo(older) },
 +        verifiedLocators = (newer.verifiedLocators.filter { it.belongsTo(newer) } +
 +            older.verifiedLocators.filter { it.belongsTo(older) }).distinct().take(WorkSourceHint.LIMIT),
@@ -112012,6 +112045,23 @@ index 0000000000000000000000000000000000000000..865cf113066d84dbd07741b08688f634
 +        } else {
 +            (older.progress + newer.progress).groupBy { it.editionKey }.values
 +                .map { editions -> editions.reduce(::mergeProgress) }
++                .let { progress ->
++                    val chapterStates = progress.filter { it.chapterKey != null && it.readChangedAt > 0L }
++                        .groupBy { it.chapterKey }
++                        .mapValues { (_, editions) ->
++                            editions.maxWith(compareBy<LibrarySyncSnapshot.Progress> { it.readChangedAt }
++                                .thenBy { !it.read })
++                        }
++                    progress.map { edition ->
++                        val state = chapterStates[edition.chapterKey]
++                        if (state == null) edition else edition.copy(
++                            read = state.read,
++                            readChangedAt = state.readChangedAt,
++                            page = if (!state.read && edition.lastReadAt <= state.readChangedAt) 0L else edition.page,
++                            position = edition.position.takeIf { state.read || edition.lastReadAt > state.readChangedAt },
++                        )
++                    }
++                }
 +        },
 +    )
 +}
@@ -112030,7 +112080,13 @@ index 0000000000000000000000000000000000000000..865cf113066d84dbd07741b08688f634
 +    }
 +    return latest.copy(
 +        chapterKey = latest.chapterKey ?: newer.chapterKey ?: older.chapterKey,
-+        read = older.read || newer.read,
++        read = when {
++            older.readChangedAt > newer.readChangedAt -> older.read
++            newer.readChangedAt > older.readChangedAt -> newer.read
++            newer.readChangedAt > 0L -> older.read && newer.read
++            else -> older.read || newer.read
++        },
++        readChangedAt = maxOf(older.readChangedAt, newer.readChangedAt),
 +        bookmarked = older.bookmarked || newer.bookmarked,
 +        changedAt = maxOf(older.changedAt, newer.changedAt),
 +        readDuration = maxOf(older.readDuration, newer.readDuration),
@@ -112038,10 +112094,10 @@ index 0000000000000000000000000000000000000000..865cf113066d84dbd07741b08688f634
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..8b9c0ac2f119a5039d404ae7a0835857756aabb4
+index 0000000000000000000000000000000000000000..559ea7c18db00b00873b03293fef8a1d24853d70
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,330 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
@@ -112178,12 +112234,28 @@ index 0000000000000000000000000000000000000000..8b9c0ac2f119a5039d404ae7a0835857
 +                    }
 +                }
 +                val names = requestedCategories.getValue(local)
-+                val currentCategories = if (names.isEmpty()) emptySet() else
-+                    categories.getCategoriesByMangaId(manga.id).map { it.id }.toSet()
-+                val missingCategories = names.mapNotNull { categoriesByName[it]?.singleOrNull()?.id }
-+                    .filterNot(currentCategories::contains)
-+                missingCategories.forEach { database.mangas_categoriesQueries.insert(manga.id, it) }
-+                if (addFavorite || missingCategories.isNotEmpty()) changedWorks++
++                val categoryKey = LibrarySyncSnapshot.CATEGORIES_CHANGED_AT
++                val localCategoryTime = LibrarySyncSnapshot.changeTime(manga.memo, categoryKey)
++                if (local.favorite || addFavorite) {
++                    val replaceCategories = remote.categoriesChangedAt > localCategoryTime
++                    if (replaceCategories || localCategoryTime == 0L && remote.categoriesChangedAt == 0L) {
++                        val current = categories.getCategoriesByMangaId(manga.id).map { it.id }.toSet()
++                        val desired = names.mapNotNull { categoriesByName[it]?.singleOrNull()?.id }.toSet()
++                        if (replaceCategories && desired.size == remote.categories.distinct().size) {
++                            database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
++                            desired.forEach { database.mangas_categoriesQueries.insert(manga.id, it) }
++                            check(mangaRepository.updateMemo(manga.id) { memo ->
++                                JsonObject(memo + (categoryKey to JsonPrimitive(remote.categoriesChangedAt)))
++                            })
++                            if (current != desired) changedWorks++
++                        } else if (!replaceCategories) {
++                            val missing = desired - current
++                            missing.forEach { database.mangas_categoriesQueries.insert(manga.id, it) }
++                            if (missing.isNotEmpty()) changedWorks++
++                        }
++                    }
++                }
++                if (addFavorite) changedWorks++
 +                if (remote.progress.isEmpty()) return@workMatch
 +                val editions = chapters.getChapterByMangaId(manga.id)
 +                    .filterNot { ChapterOrigin.from(it.memo)?.quarantined == true }
@@ -112222,11 +112294,29 @@ index 0000000000000000000000000000000000000000..8b9c0ac2f119a5039d404ae7a0835857
 +                            }
 +                        }
 +                    }
++                    val readKey = LibrarySyncSnapshot.READ_CHANGED_AT
++                    val readTargets = if (sharedCatalog && incoming.readChangedAt > 0L) sameChapter else emptyList()
++                    for (edition in (readTargets + listOfNotNull(target)).distinctBy { it.id }) {
++                        val pending = updates[edition.id] ?: ChapterUpdate(edition.id)
++                        val memo = pending.memo ?: edition.memo
++                        val localTime = LibrarySyncSnapshot.changeTime(memo, readKey)
++                        if (incoming.readChangedAt <= localTime) continue
++                        updates[edition.id] = pending.copy(
++                            read = incoming.read,
++                            lastPageRead = if (incoming.read) pending.lastPageRead else 0,
++                            memo = JsonObject(
++                                (if (incoming.read) memo else ReadingPosition.remove(memo)) +
++                                    (readKey to JsonPrimitive(incoming.readChangedAt)),
++                            ),
++                        )
++                    }
 +                    if (target == null) {
 +                        // The chapter is identified, but no individual edition can safely receive a page or history entry.
 +                        for (edition in sharedReadTargets(incoming, sameChapter, sharedCatalog)) {
 +                            val pending = updates[edition.id] ?: ChapterUpdate(edition.id)
-+                            updates[edition.id] = pending.copy(read = true)
++                            if (incoming.readChangedAt == 0L &&
++                                LibrarySyncSnapshot.changeTime(pending.memo ?: edition.memo, readKey) == 0L
++                            ) updates[edition.id] = pending.copy(read = true)
 +                        }
 +                        return@incomingProgress
 +                    }
@@ -112236,13 +112326,16 @@ index 0000000000000000000000000000000000000000..8b9c0ac2f119a5039d404ae7a0835857
 +                    val savedPositionAt = ReadingPosition.from(updates[target.id]?.memo ?: target.memo)?.recordedAt ?: 0L
 +                    val latestReadAt = maxOf(localReadAt, previousHistory?.readAt?.time ?: 0L, savedPositionAt)
 +                    val reading = mergeReading(target, incoming, exact != null, latestReadAt, now)
++                    val pendingRead = updates[target.id]
++                    val stamped = incoming.readChangedAt > 0L ||
++                        LibrarySyncSnapshot.changeTime(pendingRead?.memo ?: target.memo, readKey) > 0L
 +                    val update = merge(target, incoming, reading.page)
 +                    if (update != null) {
 +                        val previous = updates[target.id]
 +                        updates[target.id] = update.copy(
-+                            read = update.read ?: previous?.read,
++                            read = previous?.read ?: update.read.takeUnless { stamped },
 +                            bookmark = update.bookmark ?: previous?.bookmark,
-+                            lastPageRead = update.lastPageRead ?: previous?.lastPageRead,
++                            lastPageRead = previous?.lastPageRead ?: update.lastPageRead,
 +                            memo = previous?.memo,
 +                        )
 +                    }
@@ -112267,7 +112360,7 @@ index 0000000000000000000000000000000000000000..8b9c0ac2f119a5039d404ae7a0835857
 +                }
 +                if (updates.isNotEmpty()) {
 +                    chapters.updateAll(updates.values.toList())
-+                    val read = editions.filter { updates[it.id]?.read == true }
++                    val read = editions.filter { !it.read && updates[it.id]?.read == true }
 +                    if (read.isNotEmpty()) newlyRead[manga] = read
 +                }
 +                histories.values.forEach { database.historyQueries.upsert(it.chapterId, it.readAt, it.sessionReadDuration) }
@@ -113208,10 +113301,10 @@ index 0000000000000000000000000000000000000000..cbae9d75b845fcde3f9de7e82aa9e44d
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7cdb0f7bdb18ccb13425b62e202e5f353b2018bd
+index 0000000000000000000000000000000000000000..b6af32329faca77e86c1776d6d078ac79e3bcefc
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,206 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -113269,6 +113362,7 @@ index 0000000000000000000000000000000000000000..7cdb0f7bdb18ccb13425b62e202e5f35
 +        val locator: Locator? = null,
 +        val verifiedLocators: List<Locator> = emptyList(),
 +        val chapterCoverage: ChapterCoverage? = null,
++        val categoriesChangedAt: Long = 0,
 +    ) {
 +        fun matches(other: Work): Boolean = when {
 +            catalogId != null && other.catalogId != null -> catalogId == other.catalogId
@@ -113305,6 +113399,7 @@ index 0000000000000000000000000000000000000000..7cdb0f7bdb18ccb13425b62e202e5f35
 +        val lastReadAt: Long,
 +        val readDuration: Long = 0,
 +        val position: Int? = null,
++        val readChangedAt: Long = 0,
 +    ) {
 +        fun matches(other: Progress): Boolean =
 +            editionKey == other.editionKey || (chapterKey != null && chapterKey == other.chapterKey)
@@ -113314,6 +113409,12 @@ index 0000000000000000000000000000000000000000..7cdb0f7bdb18ccb13425b62e202e5f35
 +    }
 +
 +    companion object {
++        const val CATEGORIES_CHANGED_AT = "polaris.sync.categories_changed_at"
++        const val READ_CHANGED_AT = "polaris.sync.read_changed_at"
++
++        fun changeTime(memo: kotlinx.serialization.json.JsonObject, key: String): Long =
++            (memo[key] as? JsonPrimitive)?.longOrNull?.coerceAtLeast(0L) ?: 0L
++
 +        const val HISTORY_WITHOUT_PAGE = "polaris.sync.history_without_page"
 +
 +        fun fromBackup(backup: Backup): LibrarySyncSnapshot {
@@ -113332,14 +113433,16 @@ index 0000000000000000000000000000000000000000..7cdb0f7bdb18ccb13425b62e202e5f35
 +                                !it.projected || historyAt == it.recordedAt
 +                            }
 +                            val lastReadAt = maxOf(historyAt, position?.recordedAt ?: 0L)
++                            val readChangedAt = changeTime(model.memo, READ_CHANGED_AT)
 +                            if (!chapter.read && !chapter.bookmark && chapter.lastPageRead == 0L &&
-+                                lastReadAt == 0L
++                                lastReadAt == 0L && readChangedAt == 0L
 +                            ) return@mapNotNull null
 +                            if (ChapterOrigin.from(model.memo)?.quarantined == true) return@mapNotNull null
 +                            Progress(
 +                                editionKey = editionKey(manga.source, manga.url, model),
 +                                chapterKey = chapterKey(model),
 +                                read = chapter.read,
++                                readChangedAt = readChangedAt,
 +                                bookmarked = chapter.bookmark,
 +                                page = if (position?.projected == true ||
 +                                    (model.memo[HISTORY_WITHOUT_PAGE] as? JsonPrimitive)?.longOrNull == lastReadAt
@@ -113360,7 +113463,8 @@ index 0000000000000000000000000000000000000000..7cdb0f7bdb18ccb13425b62e202e5f35
 +        }
 +
 +        fun describe(manga: BackupManga): Work {
-+            val sources = WorkSources.from(MemoColumnAdapter.decode(manga.memo))
++            val memo = MemoColumnAdapter.decode(manga.memo)
++            val sources = WorkSources.from(memo)
 +            return Work(
 +                sourceKeys = buildSet {
 +                    add(key(manga.source, manga.url))
@@ -113372,6 +113476,7 @@ index 0000000000000000000000000000000000000000..7cdb0f7bdb18ccb13425b62e202e5f35
 +                title = manga.title,
 +                favorite = manga.favorite,
 +                favoriteChangedAt = manga.favoriteModifiedAt,
++                categoriesChangedAt = changeTime(memo, CATEGORIES_CHANGED_AT),
 +                categories = emptyList(),
 +                progress = emptyList(),
 +                chapterCoverage = sources.chapterCoverage?.takeIf { it.isValid() },
@@ -116983,10 +117088,10 @@ index db32951e4904ed80e74e6f1d23804af535bae6f5..7f8ae20149d003612780c5f430d70ff3
          addSingletonFactory { ExtensionManager(app) }
          addSingletonFactory { eu.kanade.tachiyomi.extension.novel.NovelExtensionManager(app, get(), get(), get()) }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1ccf7e0eff 100644
+index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bcfbf5c7cc 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-@@ -1,18 +1,28 @@
+@@ -1,18 +1,30 @@
  package eu.kanade.tachiyomi.extension
  
  import android.content.Context
@@ -117003,6 +117108,8 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
  import eu.kanade.tachiyomi.extension.api.ExtensionUpdateNotifier
  import eu.kanade.tachiyomi.extension.model.Extension
  import eu.kanade.tachiyomi.extension.model.InstallStep
++import eu.kanade.tachiyomi.source.website.WebsiteSourceStore
++import eu.kanade.tachiyomi.source.website.isAstratoons
  import eu.kanade.tachiyomi.extension.model.LoadResult
 +import eu.kanade.tachiyomi.extension.preparation.ExtensionPreparationQueue
 +import eu.kanade.tachiyomi.extension.preparation.PreparationStatus
@@ -117016,7 +117123,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.SupervisorJob
  import kotlinx.coroutines.flow.Flow
-@@ -20,17 +30,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -20,17 +32,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.SharingStarted
  import kotlinx.coroutines.flow.StateFlow
  import kotlinx.coroutines.flow.asStateFlow
@@ -117044,7 +117151,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
  
  /**
   * The manager of extensions installed as another apk which extend the available sources. It handles
-@@ -45,119 +63,255 @@ class ExtensionManager(
+@@ -45,119 +65,263 @@ class ExtensionManager(
      private val trustExtension: TrustExtension = Injekt.get(),
  ) {
  
@@ -117079,6 +117186,13 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
 +            identity.indexUrl, identity.signingKey,
 +        ) !in preferences.pendingRestoredRepositoryTrust.get()
 +
++    private fun repairProtects(extension: Extension.Installed): Boolean =
++        extension.sources.any { it.isAstratoons() } &&
++            Injekt.get<WebsiteSourceStore>().profiles.value.any { it.repairAstratoons }
++
++    private fun repairProtects(packageName: String): Boolean =
++        installedExtensionMapFlow.value[packageName]?.let(::repairProtects) == true
++
 +    val preparationQueue by lazy {
 +        ExtensionPreparationQueue(
 +            scope = scope,
@@ -117110,6 +117224,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
 +            },
 +            install = install@{ extension, progress ->
 +                    if (!risk.isAcknowledged) return@install PreparationStatus.FAILED
++                    if (repairProtects(extension.pkgName)) return@install PreparationStatus.READY
 +                    val identity = RepositoryIdentity.of(extension.store)
 +                    var terminal = InstallStep.Idle
 +                    installVerifiedExtension(extension)
@@ -117359,7 +117474,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
       */
      private fun enableAdditionalSubLanguages(extensions: List<Extension.Available>) {
          if (subLanguagesEnabledOnFirstRun || extensions.isEmpty()) {
-@@ -165,16 +319,16 @@ class ExtensionManager(
+@@ -165,16 +329,16 @@ class ExtensionManager(
          }
  
          // Use the source lang as some aren't present on the extension level.
@@ -117383,7 +117498,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
  
          preferences.enabledLanguages.set(defaultLanguages + languagesToEnable)
          subLanguagesEnabledOnFirstRun = true
-@@ -185,63 +339,64 @@ class ExtensionManager(
+@@ -185,63 +349,68 @@ class ExtensionManager(
       *
       * @param availableExtensions The list of extensions given by the [api].
       */
@@ -117417,6 +117532,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
 +    private fun updatedInstalledExtensionsStatuses(availableByPackage: Map<String, List<Extension.Available>>) {
 +        installedExtensionMapFlow.update { installed ->
 +            installed.mapValues { (pkgName, extension) ->
++                if (repairProtects(extension)) return@mapValues extension.copy(hasUpdate = false, isObsolete = false)
 +                val candidates = availableByPackage[pkgName].orEmpty()
 +                val available = ExtensionUpdateCandidate.choose(extension, candidates)
 +                if (available != null) {
@@ -117469,6 +117585,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
 +    }
 +
 +    private fun installVerifiedExtension(extension: Extension.Available): Flow<InstallStep> {
++        if (repairProtects(extension.pkgName)) return kotlinx.coroutines.flow.flowOf(InstallStep.RepositoryUnavailable)
 +        val identity = RepositoryIdentity.of(extension.store)
 +        if (!identity.canVerify || !RepositoryIdentity.isHttps(extension.apkUrl)) {
 +            return kotlinx.coroutines.flow.flowOf(InstallStep.RepositoryUnavailable)
@@ -117481,14 +117598,16 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
 +                    extension.apkUrl,
 +                    extension,
 +                    privateIdentity = ReviewedPrivateExtension(extension.pkgName, identity.signingKey, extension.versionCode),
-+                    beforePrivateInstall = { check(risk.isAcknowledged && repositoryStillAuthorized(identity)) },
++                    beforePrivateInstall = {
++                        check(!repairProtects(extension.pkgName) && risk.isAcknowledged && repositoryStillAuthorized(identity))
++                    },
 +                ).collect { emit(it) }
 +            }
 +        }
      }
  
      fun cancelInstallUpdateExtension(extension: Extension) {
-@@ -267,7 +422,7 @@ class ExtensionManager(
+@@ -267,7 +436,7 @@ class ExtensionManager(
       * @param extension The extension to uninstall.
       */
      fun uninstallExtension(extension: Extension) {
@@ -117497,7 +117616,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
      }
  
      /**
-@@ -277,92 +432,111 @@ class ExtensionManager(
+@@ -277,92 +446,111 @@ class ExtensionManager(
       * @param extension the extension to trust
       */
      suspend fun trust(extension: Extension.Untrusted) {
@@ -117679,7 +117798,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..64f530cf2f0935b906863a84bc037e1c
      }
  
      private fun updatePendingUpdatesCount() {
-@@ -373,9 +547,13 @@ class ExtensionManager(
+@@ -373,9 +561,13 @@ class ExtensionManager(
          }
      }
  
@@ -120341,15 +120460,16 @@ index 0000000000000000000000000000000000000000..43b5fc16adf176eeb0148703da6eb937
 +            .joinToString("") { "%02x".format(it) }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt b/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
-index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..7bb87e8da5bbe43f6c52528b82c051bc2176b7ea 100644
+index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..463af3854cab4be445e9a0fcc2768e6f9ef31ee3 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
-@@ -4,17 +4,26 @@ import android.content.Context
+@@ -4,17 +4,27 @@ import android.content.Context
  import eu.kanade.tachiyomi.data.download.DownloadManager
  import eu.kanade.tachiyomi.extension.ExtensionManager
  import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.source.website.WebsiteSource
 +import eu.kanade.tachiyomi.source.website.WebsiteSourceStore
++import eu.kanade.tachiyomi.source.website.isAstratoons
 +import java.util.concurrent.ConcurrentHashMap
 +import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
@@ -120371,7 +120491,7 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..7bb87e8da5bbe43f6c52528b82c051bc
  import tachiyomi.domain.source.model.StubSource
  import tachiyomi.domain.source.repository.StubSourceRepository
  import tachiyomi.domain.source.service.SourceManager
-@@ -22,7 +31,6 @@ import tachiyomi.source.local.LocalSource
+@@ -22,7 +32,6 @@ import tachiyomi.source.local.LocalSource
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
  import uy.kohesive.injekt.injectLazy
@@ -120379,7 +120499,7 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..7bb87e8da5bbe43f6c52528b82c051bc
  
  class AndroidSourceManager(
      private val context: Context,
-@@ -30,12 +38,14 @@ class AndroidSourceManager(
+@@ -30,12 +39,14 @@ class AndroidSourceManager(
      private val sourceRepository: StubSourceRepository,
  ) : SourceManager {
  
@@ -120395,7 +120515,14 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..7bb87e8da5bbe43f6c52528b82c051bc
  
      private val scope = CoroutineScope(Job() + Dispatchers.IO)
  
-@@ -47,47 +57,79 @@ class AndroidSourceManager(
+@@ -43,51 +54,87 @@ class AndroidSourceManager(
+ 
+     private val stubSourcesMap = ConcurrentHashMap<Long, StubSource>()
+ 
+-    override val sources: Flow<List<Source>> = sourcesMapFlow.map { it.values.toList() }
++    override val sources: Flow<List<Source>> = sourcesMapFlow.map { snapshot ->
++        snapshot.values.distinctBy { it.id }
++    }
  
      init {
          scope.launch {
@@ -120437,18 +120564,20 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..7bb87e8da5bbe43f6c52528b82c051bc
 +                        extension.sources.forEach {
 +                            mutableMap[it.id] = it
 +                        }
-+                    }
+                     }
 +                    novelExtensions.forEach { extension ->
 +                        extension.sources.forEach {
 +                            mutableMap[it.id] = it
 +                        }
-                     }
++                    }
 +                    websiteProfiles.forEach { profile ->
 +                        val source = WebsiteSource(profile)
 +                        // The repair deliberately reuses the old Astratoons ID.
 +                        // Other sites never replace an installed extension.
-+                        if (profile.repairAstratoons) mutableMap[source.id] = source
-+                        else mutableMap.putIfAbsent(source.id, source)
++                        if (profile.repairAstratoons) {
++                            val oldIds = mutableMap.values.filter { it.isAstratoons() }.map { it.id }
++                            (oldIds + source.id).forEach { mutableMap[it] = source }
++                        } else mutableMap.putIfAbsent(source.id, source)
 +                    }
 +                    mutableMap
 +                }
@@ -120506,7 +120635,7 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..7bb87e8da5bbe43f6c52528b82c051bc
          }
      }
  
-@@ -96,9 +138,8 @@ class AndroidSourceManager(
+@@ -96,29 +143,41 @@ class AndroidSourceManager(
      }
  
      override fun getOrStub(sourceKey: Long): Source {
@@ -120517,13 +120646,15 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..7bb87e8da5bbe43f6c52528b82c051bc
 +            ?: stubSourcesMap.getOrPut(sourceKey) { runBlocking { createStubSource(sourceKey) } }
      }
  
-     override fun getAll() = sourcesMapFlow.value.values.toList()
-@@ -106,19 +147,32 @@ class AndroidSourceManager(
-     override fun getOnlineSources() = sourcesMapFlow.value.values.filterIsInstance<HttpSource>()
+-    override fun getAll() = sourcesMapFlow.value.values.toList()
++    override fun getAll() = sourcesMapFlow.value.values.distinctBy { it.id }
+ 
+-    override fun getOnlineSources() = sourcesMapFlow.value.values.filterIsInstance<HttpSource>()
++    override fun getOnlineSources() = getAll().filterIsInstance<HttpSource>()
  
      override fun getStubSources(): List<StubSource> {
 -        val onlineSourceIds = getOnlineSources().map { it.id }
-+        val onlineSourceIds = getOnlineSources().mapTo(HashSet()) { it.id }
++        val onlineSourceIds = sourcesMapFlow.value.keys
          return stubSourcesMap.values.filterNot { it.id in onlineSourceIds }
      }
  
@@ -120731,10 +120862,10 @@ index 0000000000000000000000000000000000000000..7c3c569f5cd78803cfd4fece69e09f37
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..2a96c1882259b724331e0de341da198bd9dacaa1
+index 0000000000000000000000000000000000000000..44f156e39a6e45a9c294ccb37557c5f5bbd405ab
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
-@@ -0,0 +1,1549 @@
+@@ -0,0 +1,1550 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -121274,7 +121405,8 @@ index 0000000000000000000000000000000000000000..2a96c1882259b724331e0de341da198b
 +        ) discover = false
 +        val recoveringLinkedChapter = foreground && manga.favorite && requestedChapter != null &&
 +            rootCatalog?.chapters.isNullOrEmpty() && identity?.matchesTitle(reference.title) == true
-+        val fullTitles = (listOf(recoveryTitle, reference.title) + identity?.titles.orEmpty())
++        val fullTitles = (listOf(recoveryTitle, reference.title) + identity?.titles.orEmpty() +
++            ReviewedLibraryTitles.relatedTitles(recoveryTitle))
 +            .filter { it.isNotBlank() }
 +            .distinctBy(SourceMatching::title)
 +        val fullTitleKeys = fullTitles.mapTo(hashSetOf(), SourceMatching::title)
@@ -122286,10 +122418,10 @@ index 0000000000000000000000000000000000000000..2a96c1882259b724331e0de341da198b
 +    language.substringBefore('-').substringBefore('_').equals("en", ignoreCase = true)
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndex.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndex.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..5578816617a83c88f59e4fd1e754f93079a47052
+index 0000000000000000000000000000000000000000..0a7e9c0e81f9f3e75d679527b1eb24ff4d994892
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/CatalogLibraryIndex.kt
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,98 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.tachiyomi.source.website.ASTRATOONS_SOURCE_ID
@@ -122326,6 +122458,9 @@ index 0000000000000000000000000000000000000000..5578816617a83c88f59e4fd1e754f930
 +            ReviewedLibraryTitles.find(SourceMatching.restoredSearchTitle(manga.title))?.id?.let {
 +                reviewed.getOrPut(it, ::mutableSetOf).add(root)
 +            }
++            ReviewedLibraryTitles.relatedTitles(manga.title).map(::catalogTitle).forEach {
++                reviewed.getOrPut(it, ::mutableSetOf).add(root)
++            }
 +            val identity = sources.identity
 +            if (identity?.matchesTitle(manga.title) == true) {
 +                identities.getOrPut(identity.catalogId, ::mutableSetOf).add(root)
@@ -122342,7 +122477,8 @@ index 0000000000000000000000000000000000000000..5578816617a83c88f59e4fd1e754f930
 +        if (LibraryWork.separated(manga.memo)) return null
 +        val identity = WorkSources.from(manga.memo).identity?.takeIf { it.matchesTitle(manga.title) }
 +        val reviewedId = ReviewedLibraryTitles.find(SourceMatching.restoredSearchTitle(manga.title))?.id
-+        val aliases = identities[identity?.catalogId].orEmpty() + reviewed[reviewedId].orEmpty()
++        val aliases = identities[identity?.catalogId].orEmpty() + reviewed[reviewedId].orEmpty() +
++            reviewed[catalogTitle(manga.title)].orEmpty()
 +        val creators = SourceMatching.people(manga.author, manga.artist)
 +        val sameTitle = titles[catalogTitle(manga.title)].orEmpty().filter { id ->
 +            val saved = byId.getValue(id).manga
@@ -122365,6 +122501,7 @@ index 0000000000000000000000000000000000000000..5578816617a83c88f59e4fd1e754f930
 +        val candidateId = WorkSources.from(candidate.memo).identity?.catalogId
 +        val savedId = WorkSources.from(saved.memo).identity?.catalogId
 +        if (candidateId != null && savedId != null && candidateId != savedId) return false
++        if (ReviewedLibraryTitles.sameReviewedWork(candidate.title, saved.title)) return true
 +        val actual = SourceMatching.people(candidate.author, candidate.artist)
 +        val known = SourceMatching.people(saved.author, saved.artist)
 +        return actual.isEmpty() || known.isEmpty() || actual.any { it in known }
@@ -122518,10 +122655,10 @@ index 0000000000000000000000000000000000000000..9e2f797e67578012e722a20be0c8913b
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibraryDuplicateReview.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibraryDuplicateReview.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..37e693061cc69a07c979979e5477ccf850676942
+index 0000000000000000000000000000000000000000..d48daeefd0adc469bb1721e490d0658619a1aa13
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/LibraryDuplicateReview.kt
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,65 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import tachiyomi.domain.manga.model.LibraryWork
@@ -122561,6 +122698,7 @@ index 0000000000000000000000000000000000000000..37e693061cc69a07c979979e5477ccf8
 +                    .flatMap { it.titles }
 +                val reviewed = ReviewedLibraryTitles.find(manga.title)
 +                val keys = (listOf(primary) + compound + aliases.map(WorkIdentityText::title) +
++                    ReviewedLibraryTitles.relatedTitles(manga.title).map(WorkIdentityText::title) +
 +                    listOfNotNull(reviewed?.id))
 +                    .filter(String::isNotBlank)
 +                    .distinct()
@@ -122866,10 +123004,10 @@ index 0000000000000000000000000000000000000000..5f26b8fbf3a39bba3df19e7135f10537
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..f6e38e258592f4bc71cf6381bbafdf40b4f6a9ac
+index 0000000000000000000000000000000000000000..100b9a149998c3fdbfbcba7b40217f4ee53c6af0
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,245 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.tachiyomi.source.model.SManga
@@ -122887,6 +123025,14 @@ index 0000000000000000000000000000000000000000..f6e38e258592f4bc71cf6381bbafdf40
 +        val legacyAuthors: Set<String> = emptySet(),
 +        val publicationStatus: Int? = null,
 +    )
++
++    fun relatedTitles(title: String): List<String> =
++        WorkIdentityText.reviewedEditions(title).ifEmpty {
++            find(title)?.let { it.portuguese + it.english }.orEmpty()
++        }
++
++    fun sameReviewedWork(first: String, second: String): Boolean =
++        relatedTitles(first).any { WorkIdentityText.title(it) == WorkIdentityText.title(second) }
 +
 +    private val entries = listOf(
 +        Entry(
@@ -123019,7 +123165,7 @@ index 0000000000000000000000000000000000000000..f6e38e258592f4bc71cf6381bbafdf40
 +        ),
 +        Entry(
 +            "0c3e20da-6f48-468f-bf92-755ee46e05ec",
-+            listOf("O Retorno do Herói da Classe Desastre"),
++            listOf("O Retorno do Herói da Classe Desastre", "O Retorno do Herói de Classe Desastre"),
 +            listOf("The Return of the Disaster-Class Hero", "Resurrection of the Catastrophic Hero"),
 +            coverFile = "a33c16eb-99bc-467a-8586-3c486283efb2.jpg",
 +            creators = listOf("REDICE Studio (레드아이스 스튜디오)", "SAN.G (산지직송)", "HEATS", "BGman (이범근)"),
@@ -123197,10 +123343,10 @@ index 0000000000000000000000000000000000000000..51c0e713ce9b210bd63773e0bafc89c6
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceMatching.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceMatching.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..daf80112c28a59ad53267cee0176bba6ac0743ba
+index 0000000000000000000000000000000000000000..f01ddf7b1c9e5568fa89a0dac8c1f96e77b186e9
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceMatching.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,128 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.tachiyomi.source.model.SManga
@@ -123314,6 +123460,9 @@ index 0000000000000000000000000000000000000000..daf80112c28a59ad53267cee0176bba6
 +    }
 +
 +    fun sameWork(reference: SManga, candidate: SManga, identity: WorkIdentity? = null): Boolean {
++        if (ReviewedLibraryTitles.sameReviewedWork(reference.title, candidate.title)) {
++            return identity == null || identity.matchesTitle(reference.title) && identity.matchesTitle(candidate.title)
++        }
 +        if (!titleMatches(reference.title, candidate.title, identity)) return false
 +        if (identity != null &&
 +            identity.recognizes(reference.title, reference.author, reference.artist, reference.description) &&
@@ -124086,10 +124235,10 @@ index 0000000000000000000000000000000000000000..29ef596691fc7246f4ac080f07cb6e61
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkSearchGrouping.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkSearchGrouping.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..4b9e4d1aec0bb6bc2ca8c7e1007714fb3c3cbf6f
+index 0000000000000000000000000000000000000000..f9490a622c5e35b6eed29cfdd9988a4a24b1e168
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/WorkSearchGrouping.kt
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,138 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import tachiyomi.domain.manga.model.Manga
@@ -124118,6 +124267,7 @@ index 0000000000000000000000000000000000000000..4b9e4d1aec0bb6bc2ca8c7e1007714fb
 +            val names: Set<String>,
 +            val creators: Set<String>,
 +            val ids: Set<String>,
++            val reviewedNames: Set<String>,
 +        )
 +        val catalogIndex = mutableMapOf<String, MutableList<WorkIdentity>>()
 +        identities.forEach { identity ->
@@ -124137,12 +124287,17 @@ index 0000000000000000000000000000000000000000..4b9e4d1aec0bb6bc2ca8c7e1007714fb
 +                            .flatMap { catalogIndex[it].orEmpty() }
 +                            .distinct()
 +                            .filter { it.recognizes(manga.title, manga.author, manga.artist, manga.description) }
++                    val reviewed = tachiyomi.domain.manga.model.WorkIdentityText.reviewedEditions(manga.title)
++                        .map(SourceMatching::title).toSet()
 +                    Signature(
-+                        (listOf(title) + supported.flatMap { it.titles.map(SourceMatching::title) })
++                        (listOf(title) + reviewed + supported.flatMap { it.titles.map(SourceMatching::title) })
 +                            .filter(String::isNotBlank)
 +                            .toSet(),
 +                        people,
-+                        supported.map { it.catalogId }.toSet(),
++                        (supported.map { it.catalogId } +
++                            listOfNotNull(tachiyomi.domain.manga.model.WorkSources.from(manga.memo).identity?.catalogId))
++                            .toSet(),
++                        reviewed,
 +                    )
 +                }
 +        fun compatible(a: WorkSearchHit, b: WorkSearchHit): Boolean {
@@ -124152,6 +124307,7 @@ index 0000000000000000000000000000000000000000..4b9e4d1aec0bb6bc2ca8c7e1007714fb
 +            val right = signatures.getValue(b.manga)
 +            if (left.ids.size > 1 || right.ids.size > 1) return false
 +            if (left.ids.isNotEmpty() && right.ids.isNotEmpty()) return left.ids == right.ids
++            if (left.reviewedNames.any { it in right.reviewedNames }) return true
 +            return a.manga.source != b.manga.source &&
 +                left.creators.any { it in right.creators } && left.names.any { it in right.names }
 +        }
@@ -124173,7 +124329,7 @@ index 0000000000000000000000000000000000000000..4b9e4d1aec0bb6bc2ca8c7e1007714fb
 +                groups[index] += hit
 +                nativeIndex[hit.manga.source to hit.manga.url] = index
 +                val signature = signatures.getValue(hit.manga)
-+                if (hit.isComic && (signature.creators.isNotEmpty() || signature.ids.isNotEmpty()))
++                if (hit.isComic && (signature.creators.isNotEmpty() || signature.ids.isNotEmpty() || signature.reviewedNames.isNotEmpty()))
 +                    signature.names.forEach { name ->
 +                        titleIndex.getOrPut(name) { mutableSetOf() } += index
 +                    }
@@ -124223,12 +124379,13 @@ index 0000000000000000000000000000000000000000..4b9e4d1aec0bb6bc2ca8c7e1007714fb
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b9aba5deb00ea8a418ca81945e95f2a1ac38043d
+index 0000000000000000000000000000000000000000..af681c49f7ff10d746070ec324d5ef9bdaead42c
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
-@@ -0,0 +1,306 @@
+@@ -0,0 +1,318 @@
 +package eu.kanade.tachiyomi.source.website
 +
++import eu.kanade.tachiyomi.source.selection.ReviewedLibraryTitles
 +import eu.kanade.tachiyomi.network.await
 +import eu.kanade.tachiyomi.source.model.FilterList
 +import eu.kanade.tachiyomi.source.model.MangasPage
@@ -124347,7 +124504,7 @@ index 0000000000000000000000000000000000000000..b9aba5deb00ea8a418ca81945e95f2a1
 +                val redirected = it.location().let(::publicWebsiteUrl)?.encodedPath != saved.encodedPath
 +                if (redirected) {
 +                    val title = it.selectFirst(profile.workTitle)?.text().orEmpty()
-+                    check(SourceMatching.restoredTitle(title) == SourceMatching.restoredTitle(manga.title))
++                    check(compatibleWorkTitle(title, manga.title))
 +                }
 +            }
 +        } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -124355,23 +124512,34 @@ index 0000000000000000000000000000000000000000..b9aba5deb00ea8a418ca81945e95f2a1
 +        } catch (error: Exception) {
 +            if (manga.title.isBlank()) throw error
 +            val reviewed = if (profile.repairAstratoons) astratoonsReviewedHint(manga.title) else null
-+            val match = findExactWork(manga.title) ?: reviewed?.let { hint ->
++            val match = findExactWork(manga.title, saved) ?: reviewed?.let { hint ->
 +                SManga.create().also { it.url = hint.path; it.title = manga.title }
 +            } ?: throw error
 +            val relocated = webUrl(match.url)
 +            if (relocated == saved) throw error
 +            document(relocated).also {
 +                val title = it.selectFirst(profile.workTitle)?.text().orEmpty()
-+                check(SourceMatching.restoredTitle(title) == SourceMatching.restoredTitle(match.title) ||
++                check(compatibleWorkTitle(title, match.title) ||
 +                    reviewed != null && reviewed == astratoonsReviewedHint(title))
 +            }
 +        }
 +    }
 +
-+    private suspend fun findExactWork(title: String): SManga? {
-+        val query = SourceMatching.restoredSearchTitle(title)
-+        val matches = getSearchManga(1, query, FilterList()).mangas
-+        return matches.singleOrNull { SourceMatching.restoredTitle(it.title) == SourceMatching.restoredTitle(query) }
++    private fun compatibleWorkTitle(actual: String, expected: String): Boolean =
++        SourceMatching.restoredTitle(actual) == SourceMatching.restoredTitle(expected) ||
++            profile.repairAstratoons && ReviewedLibraryTitles.sameReviewedWork(expected, actual)
++
++    private suspend fun findExactWork(title: String, saved: HttpUrl): SManga? {
++        val original = SourceMatching.restoredSearchTitle(title)
++        val aliases = if (profile.repairAstratoons) ReviewedLibraryTitles.relatedTitles(original) else emptyList()
++        for (query in (listOf(original) + aliases).distinctBy(SourceMatching::restoredTitle)) {
++            val matches = getSearchManga(1, query, FilterList()).mangas
++                .filter { compatibleWorkTitle(it.title, title) && webUrl(it.url) != saved }
++                .distinctBy { webUrl(it.url) }
++            val match = matches.singleOrNull() ?: continue
++            return match
++        }
++        return null
 +    }
 +
 +    private fun chapter(link: Element): SChapter? {
@@ -124535,10 +124703,10 @@ index 0000000000000000000000000000000000000000..b9aba5deb00ea8a418ca81945e95f2a1
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..5e68e49cdc4ee2b421c3ea9cecffda412903bcdd
+index 0000000000000000000000000000000000000000..6e6f771caa16e94bb393c0783d45a6787016dde5
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,131 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import kotlinx.serialization.Serializable
@@ -124643,6 +124811,12 @@ index 0000000000000000000000000000000000000000..5e68e49cdc4ee2b421c3ea9cecffda41
 +internal val websiteProfileJson = Json { prettyPrint = true }
 +internal const val WEBSITE_PROFILE_LIMIT = 12_000
 +internal const val ASTRATOONS_SOURCE_ID = 551908063793499841L
++
++internal fun eu.kanade.tachiyomi.source.Source.isAstratoons(): Boolean =
++    id == ASTRATOONS_SOURCE_ID ||
++        (this is eu.kanade.tachiyomi.source.online.HttpSource &&
++            name.equals("Astratoons", ignoreCase = true) && lang.lowercase().replace('_', '-') == "pt-br" &&
++            baseUrl.toHttpUrlOrNull()?.host in setOf("astratoons.com", "new.astratoons.com"))
 +
 +internal fun astratoonsReviewedHint(title: String): WorkSourceHint? =
 +    if (ReviewedLibraryTitles.find(SourceMatching.restoredSearchTitle(title))?.id == "94e6f5a4-a215-4f5b-ae82-febc560be66d") {
@@ -125918,8 +126092,20 @@ index 13cea082c9a6e0b103312f06d1225d6f9c513a02..8c691c4d490c709ca49c11cfa3464d6c
                  contentPadding = contentPadding,
                  onClickItem = { source, listing ->
                      navigator.push(BrowseSourceScreen(source.id, listing.query))
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceScreen.kt
+index f8fd1c21991628397260380f7bc2ca030700a772..1135ea32fbf5394a74b01a96632ac15d82ffce22 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceScreen.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceScreen.kt
+@@ -232,6 +232,7 @@ data class BrowseSourceScreen(
+                         val duplicates = viewModel.getDuplicateLibraryManga(manga)
+                         when {
+                             manga.favorite -> viewModel.setDialog(BrowseSourceViewModel.Dialog.RemoveManga(manga))
++                            viewModel.addConfirmedEdition(manga) -> Unit
+                             duplicates.isNotEmpty() -> viewModel.setDialog(
+                                 BrowseSourceViewModel.Dialog.AddDuplicateManga(manga, duplicates),
+                             )
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceViewModel.kt
-index bfbf9865c3581783c1e35d0c414ab9810f71c398..639358dc53e216e92ee6840a555554d06bab6227 100644
+index bfbf9865c3581783c1e35d0c414ab9810f71c398..cb4b998a6948f83dad088db75ee7b98615427825 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceViewModel.kt
 @@ -21,13 +21,18 @@ import eu.kanade.domain.source.interactor.GetIncognitoState
@@ -126156,7 +126342,23 @@ index bfbf9865c3581783c1e35d0c414ab9810f71c398..639358dc53e216e92ee6840a555554d0
  
              if (!new.favorite) {
                  new = new.removeCovers(coverCache)
-@@ -269,7 +298,7 @@ class BrowseSourceViewModel(
+@@ -241,6 +270,15 @@ class BrowseSourceViewModel(
+         }
+     }
+ 
++    suspend fun addConfirmedEdition(manga: Manga): Boolean {
++        val match = CatalogLibraryIndex(mangaRepository.getLibraryManga()).confirmed(manga)
++        if (match == null || match.id == manga.id) return false
++        if (updateManga.awaitUpdateFavorite(manga.id, true)) {
++            Injekt.get<eu.kanade.tachiyomi.source.selection.LibraryWorkConsolidator>().reconcile()
++        }
++        return true
++    }
++
+     fun addFavorite(manga: Manga) {
+         viewModelScope.launch {
+             val categories = getCategories()
+@@ -269,7 +307,7 @@ class BrowseSourceViewModel(
                          Dialog.ChangeMangaCategory(
                              manga,
                              categories.mapAsCheckboxState { it.id in preselectedIds },
@@ -126165,7 +126367,7 @@ index bfbf9865c3581783c1e35d0c414ab9810f71c398..639358dc53e216e92ee6840a555554d0
                      )
                  }
              }
-@@ -282,14 +311,12 @@ class BrowseSourceViewModel(
+@@ -282,14 +320,12 @@ class BrowseSourceViewModel(
       * @return List of categories, not including the default category
       */
      suspend fun getCategories(): List<Category> {
@@ -126183,7 +126385,7 @@ index bfbf9865c3581783c1e35d0c414ab9810f71c398..639358dc53e216e92ee6840a555554d0
      }
  
      private fun moveMangaToCategories(manga: Manga, vararg categories: Category) {
-@@ -298,10 +325,7 @@ class BrowseSourceViewModel(
+@@ -298,10 +334,7 @@ class BrowseSourceViewModel(
  
      fun moveMangaToCategories(manga: Manga, categoryIds: List<Long>) {
          viewModelScope.launchIO {
@@ -126195,7 +126397,7 @@ index bfbf9865c3581783c1e35d0c414ab9810f71c398..639358dc53e216e92ee6840a555554d0
          }
      }
  
-@@ -319,18 +343,19 @@ class BrowseSourceViewModel(
+@@ -319,18 +352,19 @@ class BrowseSourceViewModel(
  
      sealed class Listing(open val query: String?, open val filters: FilterList) {
          data object Popular : Listing(query = GetRemoteManga.QUERY_POPULAR, filters = FilterList())
@@ -126220,7 +126422,7 @@ index bfbf9865c3581783c1e35d0c414ab9810f71c398..639358dc53e216e92ee6840a555554d0
                  }
              }
          }
-@@ -338,12 +363,19 @@ class BrowseSourceViewModel(
+@@ -338,12 +372,19 @@ class BrowseSourceViewModel(
  
      sealed interface Dialog {
          data object Filter : Dialog
@@ -126241,7 +126443,7 @@ index bfbf9865c3581783c1e35d0c414ab9810f71c398..639358dc53e216e92ee6840a555554d0
          data class Migrate(val target: Manga, val current: Manga) : Dialog
      }
  
-@@ -354,6 +386,7 @@ class BrowseSourceViewModel(
+@@ -354,6 +395,7 @@ class BrowseSourceViewModel(
          val toolbarQuery: String? = null,
          val dialog: Dialog? = null,
      ) {
@@ -130850,7 +131052,7 @@ index 7cc22641309ac6d11955fb04b31fe925c1893110..73499da782500da2b9673eb0882cd7c2
          val manga = manga_ ?: return
          val source = source_ as? HttpSource ?: return
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
-index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef92ab75e7a 100644
+index 19de11d724be6ce50b652f1dedb799104e8ecc00..fea62fdca3c736caa9d10bb7421d91eef9c65aa4 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 @@ -12,9 +12,11 @@ import androidx.lifecycle.viewModelScope
@@ -131390,14 +131592,23 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                      }
                      withUIContext { onRemoved() }
                  }
-@@ -373,10 +527,13 @@ class MangaViewModel(
+@@ -373,10 +527,21 @@ class MangaViewModel(
                  // Add to library
                  // First, check if duplicate exists if callback is provided
                  if (checkDuplicate) {
 -                    val duplicates = getDuplicateLibraryManga(manga)
-+                    val duplicates = (CatalogLibraryIndex(mangaRepository.getLibraryManga()).duplicates(manga) +
-+                        getDuplicateLibraryManga(manga)).distinctBy { it.manga.id }
- 
+-
++                    val index = CatalogLibraryIndex(mangaRepository.getLibraryManga())
++                    val confirmed = index.confirmed(manga)
++                    val duplicates = (index.duplicates(manga) + getDuplicateLibraryManga(manga))
++                        .distinctBy { it.manga.id }
++
++                    if (confirmed != null && confirmed.id != manga.id) {
++                        if (updateManga.awaitUpdateFavorite(manga.id, true)) {
++                            Injekt.get<eu.kanade.tachiyomi.source.selection.LibraryWorkConsolidator>().reconcile()
++                        }
++                        return@launchIO
++                    }
                      if (duplicates.isNotEmpty()) {
 -                        updateSuccessState { it.copy(dialog = Dialog.DuplicateManga(manga, duplicates)) }
 +                        updateSuccessState {
@@ -131406,7 +131617,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                          return@launchIO
                      }
                  }
-@@ -417,10 +574,11 @@ class MangaViewModel(
+@@ -417,10 +582,11 @@ class MangaViewModel(
              val selection = getMangaCategoryIds(manga)
              updateSuccessState { successState ->
                  successState.copy(
@@ -131422,7 +131633,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                  )
              }
          }
-@@ -428,9 +586,7 @@ class MangaViewModel(
+@@ -428,9 +594,7 @@ class MangaViewModel(
  
      fun showSetFetchIntervalDialog() {
          val manga = successState?.manga ?: return
@@ -131433,7 +131644,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
      }
  
      fun setFetchInterval(manga: Manga, interval: Int) {
-@@ -438,7 +594,7 @@ class MangaViewModel(
+@@ -438,7 +602,7 @@ class MangaViewModel(
              if (
                  updateManga.awaitUpdateFetchInterval(
                      // Custom intervals are negative
@@ -131442,7 +131653,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                  )
              ) {
                  val updatedManga = mangaRepository.getMangaById(manga.id)
-@@ -447,20 +603,25 @@ class MangaViewModel(
+@@ -447,20 +611,25 @@ class MangaViewModel(
          }
      }
  
@@ -131476,7 +131687,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
      }
  
      /**
-@@ -473,23 +634,24 @@ class MangaViewModel(
+@@ -473,23 +642,24 @@ class MangaViewModel(
      }
  
      /**
@@ -131507,7 +131718,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
      }
  
      /**
-@@ -504,7 +666,9 @@ class MangaViewModel(
+@@ -504,7 +674,9 @@ class MangaViewModel(
  
      private fun moveMangaToCategory(categoryIds: List<Long>) {
          viewModelScope.launchIO {
@@ -131518,7 +131729,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
          }
      }
  
-@@ -523,48 +687,56 @@ class MangaViewModel(
+@@ -523,48 +695,56 @@ class MangaViewModel(
  
      private fun observeDownloads() {
          viewModelScope.launchIO {
@@ -131602,7 +131813,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                          state.copy(chapters = newChapters)
                      }
                  }
-@@ -576,37 +748,43 @@ class MangaViewModel(
+@@ -576,37 +756,43 @@ class MangaViewModel(
              val modifiedIndex = successState.chapters.indexOfFirst { it.id == download.chapter.id }
              if (modifiedIndex < 0) return@updateSuccessState successState
  
@@ -131663,7 +131874,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
              successState.copy(chapters = newChapters)
          }
      }
-@@ -614,41 +792,42 @@ class MangaViewModel(
+@@ -614,41 +800,42 @@ class MangaViewModel(
      private fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
          val isLocal = manga.isLocal()
          return map { chapter ->
@@ -131739,7 +131950,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
  
              ChapterList.Item(
                  chapter = chapter,
-@@ -661,16 +840,19 @@ class MangaViewModel(
+@@ -661,16 +848,19 @@ class MangaViewModel(
      }
  
      /**
@@ -131765,7 +131976,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
       */
      private fun executeChapterSwipeAction(
          chapterItem: ChapterList.Item,
-@@ -685,56 +867,58 @@ class MangaViewModel(
+@@ -685,56 +875,58 @@ class MangaViewModel(
                  bookmarkChapters(listOf(chapter), !chapter.bookmark)
              }
              LibraryPreferences.ChapterSwipeAction.Download -> {
@@ -131850,7 +132061,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
          val successState = successState ?: return
  
          viewModelScope.launchNonCancellable {
-@@ -750,14 +934,13 @@ class MangaViewModel(
+@@ -750,14 +942,13 @@ class MangaViewModel(
              }
  
              if (!isFavorited && !successState.hasPromptedToAddBefore) {
@@ -131872,7 +132083,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                  if (result == SnackbarResult.ActionPerformed && !isFavorited) {
                      toggleFavorite()
                  }
-@@ -765,10 +948,7 @@ class MangaViewModel(
+@@ -765,10 +956,7 @@ class MangaViewModel(
          }
      }
  
@@ -131884,7 +132095,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
          when (action) {
              ChapterDownloadAction.START -> {
                  startDownload(items.map { it.chapter }, false)
-@@ -781,8 +961,7 @@ class MangaViewModel(
+@@ -781,8 +969,7 @@ class MangaViewModel(
                  startDownload(listOf(chapter), true)
              }
              ChapterDownloadAction.CANCEL -> {
@@ -131894,7 +132105,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
              }
              ChapterDownloadAction.DELETE -> {
                  deleteChapters(items.map { it.chapter })
-@@ -790,14 +969,24 @@ class MangaViewModel(
+@@ -790,14 +977,24 @@ class MangaViewModel(
          }
      }
  
@@ -131925,7 +132136,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                  viewModelScope.launchNonCancellable {
                      translationManager.translateChapter(
                          manga,
-@@ -807,24 +996,39 @@ class MangaViewModel(
+@@ -807,24 +1004,39 @@ class MangaViewModel(
                  }
              }
              ChapterTranslationAction.CANCEL -> {
@@ -131975,7 +132186,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                                  currentState.copy(chapters = newChapters)
                              }
                          }
-@@ -837,37 +1041,54 @@ class MangaViewModel(
+@@ -837,37 +1049,54 @@ class MangaViewModel(
      }
  
      fun toggleAutomaticTranslation() {
@@ -132049,7 +132260,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
          if (chaptersToDownload.isNotEmpty()) {
              startDownload(chaptersToDownload, false)
          }
-@@ -889,19 +1110,31 @@ class MangaViewModel(
+@@ -889,19 +1118,31 @@ class MangaViewModel(
  
      /**
       * Mark the selected chapter list as read/unread.
@@ -132086,7 +132297,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                  return@launchIO
              }
  
-@@ -909,23 +1142,34 @@ class MangaViewModel(
+@@ -909,23 +1150,34 @@ class MangaViewModel(
  
              val tracks = getTracks.await(mangaId)
              val maxChapterNumber = chapters.maxOf { it.chapterNumber }
@@ -132129,7 +132340,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
  
              if (result == SnackbarResult.ActionPerformed) {
                  trackChapter.await(context, mangaId, maxChapterNumber)
-@@ -933,10 +1177,9 @@ class MangaViewModel(
+@@ -933,10 +1185,9 @@ class MangaViewModel(
          }
      }
  
@@ -132143,7 +132354,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
              .filter { it.first != null }
              .forEach { (track, e) ->
                  logcat(LogPriority.ERROR, e) {
-@@ -948,7 +1191,7 @@ class MangaViewModel(
+@@ -948,7 +1199,7 @@ class MangaViewModel(
                              MR.strings.track_error,
                              track!!.name,
                              e.message ?: "",
@@ -132152,7 +132363,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                      )
                  }
              }
-@@ -956,6 +1199,7 @@ class MangaViewModel(
+@@ -956,6 +1207,7 @@ class MangaViewModel(
  
      /**
       * Downloads the given list of chapters with the manager.
@@ -132160,7 +132371,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
       * @param chapters the list of chapters to download.
       */
      private fun downloadChapters(chapters: List<Chapter>) {
-@@ -966,9 +1210,11 @@ class MangaViewModel(
+@@ -966,9 +1218,11 @@ class MangaViewModel(
  
      /**
       * Bookmarks the given list of chapters.
@@ -132172,7 +132383,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
          viewModelScope.launchIO {
              chapters
                  .filterNot { it.bookmark == bookmarked }
-@@ -984,17 +1230,16 @@ class MangaViewModel(
+@@ -984,17 +1238,16 @@ class MangaViewModel(
       * @param chapters the list of chapters to delete.
       */
      fun deleteChapters(chapters: List<Chapter>) {
@@ -132195,7 +132406,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                      }
                  }
              } catch (e: Throwable) {
-@@ -1016,16 +1261,18 @@ class MangaViewModel(
+@@ -1016,16 +1269,18 @@ class MangaViewModel(
  
      /**
       * Sets the read filter and requests an UI update.
@@ -132219,7 +132430,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetUnreadFilter(manga, flag)
          }
-@@ -1033,16 +1280,18 @@ class MangaViewModel(
+@@ -1033,16 +1288,18 @@ class MangaViewModel(
  
      /**
       * Sets the download filter and requests an UI update.
@@ -132243,7 +132454,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetDownloadedFilter(manga, flag)
-@@ -1051,16 +1300,18 @@ class MangaViewModel(
+@@ -1051,16 +1308,18 @@ class MangaViewModel(
  
      /**
       * Sets the bookmark filter and requests an UI update.
@@ -132267,7 +132478,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetBookmarkFilter(manga, flag)
-@@ -1069,6 +1320,7 @@ class MangaViewModel(
+@@ -1069,6 +1328,7 @@ class MangaViewModel(
  
      /**
       * Sets the active display mode.
@@ -132275,7 +132486,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
       * @param mode the mode to set.
       */
      fun setDisplayMode(mode: Long) {
-@@ -1081,6 +1333,7 @@ class MangaViewModel(
+@@ -1081,6 +1341,7 @@ class MangaViewModel(
  
      /**
       * Sets the sorting method and requests an UI update.
@@ -132283,7 +132494,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
       * @param sort the sorting mode.
       */
      fun setSorting(sort: Long) {
-@@ -1098,86 +1351,96 @@ class MangaViewModel(
+@@ -1098,86 +1359,96 @@ class MangaViewModel(
              if (applyToExisting) {
                  setMangaDefaultChapterFlags.awaitAll()
              }
@@ -132436,7 +132647,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1186,10 +1449,13 @@ class MangaViewModel(
+@@ -1186,10 +1457,13 @@ class MangaViewModel(
  
      fun invertSelection() {
          updateSuccessState { successState ->
@@ -132454,7 +132665,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1205,15 +1471,19 @@ class MangaViewModel(
+@@ -1205,15 +1479,19 @@ class MangaViewModel(
  
          viewModelScope.launchIO {
              combine(
@@ -132483,7 +132694,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                  .distinctUntilChanged()
                  .collectLatest { (trackingCount, hasLoggedInTrackers) ->
                      updateSuccessState {
-@@ -1233,12 +1503,22 @@ class MangaViewModel(
+@@ -1233,12 +1511,22 @@ class MangaViewModel(
              val manga: Manga,
              val initialSelection: List<CheckboxState<Category>>,
          ) : Dialog
@@ -132507,7 +132718,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
          data object FullCover : Dialog
      }
  
-@@ -1250,6 +1530,43 @@ class MangaViewModel(
+@@ -1250,6 +1538,43 @@ class MangaViewModel(
          updateSuccessState { it.copy(dialog = Dialog.DeleteChapters(chapters)) }
      }
  
@@ -132551,7 +132762,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
      fun showSettingsDialog() {
          updateSuccessState { it.copy(dialog = Dialog.SettingsSheet) }
      }
-@@ -1268,14 +1585,11 @@ class MangaViewModel(
+@@ -1268,14 +1593,11 @@ class MangaViewModel(
      }
  
      fun setExcludedScanlators(excludedScanlators: Set<String>) {
@@ -132568,7 +132779,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
  
          @Immutable
          data class Success(
-@@ -1292,40 +1606,81 @@ class MangaViewModel(
+@@ -1292,40 +1614,81 @@ class MangaViewModel(
              val hasPromptedToAddBefore: Boolean = false,
              val hideMissingChapters: Boolean = false,
              val autoTranslateEnabled: Boolean = false,
@@ -132671,7 +132882,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
                                  count = missingCount,
                              )
                          }
-@@ -1339,24 +1694,35 @@ class MangaViewModel(
+@@ -1339,24 +1702,35 @@ class MangaViewModel(
                  get() = scanlatorFilterActive || manga.chaptersFiltered()
  
              val hasDownloadedChaptersToTranslate: Boolean
@@ -132712,7 +132923,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..25d44ff34fb7174f04e115bc9d692ef9
              }
          }
      }
-@@ -1364,11 +1730,7 @@ class MangaViewModel(
+@@ -1364,11 +1738,7 @@ class MangaViewModel(
  
  @Immutable
  sealed class ChapterList {
@@ -173925,10 +174136,10 @@ index 0000000000000000000000000000000000000000..7926788e58c1dfe6e10fac938b3e2bda
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..3b2fd979c4d8d579fa4ad4567ee94b62f2a7f15f
+index 0000000000000000000000000000000000000000..cfd40149aa0e51863b37c932b34e7da408192230
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
-@@ -0,0 +1,347 @@
+@@ -0,0 +1,369 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
@@ -173952,6 +174163,28 @@ index 0000000000000000000000000000000000000000..3b2fd979c4d8d579fa4ad4567ee94b62
 +
 +class DriveLibrarySyncSnapshotTest {
 +    private val snapshot = LibrarySyncSnapshot(categories = listOf("Lendo"), works = emptyList())
++
++    @Test
++    fun `older categories and read editions cannot undo explicit changes`() {
++        val oldProgress = LibrarySyncSnapshot.Progress("edition-a", "253", true, false, 9, 1, 1)
++        val original = LibrarySyncSnapshot.Work(
++            sourceKeys = setOf("source:work"), catalogId = "catalog:work", title = "Work",
++            favorite = true, favoriteChangedAt = null, categories = listOf("Lendo", "Finalizada"),
++            progress = listOf(oldProgress),
++        )
++        val changed = original.copy(
++            categories = listOf("Finalizada"),
++            categoriesChangedAt = 10,
++            progress = listOf(oldProgress.copy(editionKey = "edition-b", read = false, page = 0, readChangedAt = 10)),
++        )
++        val before = snapshot.copy(works = listOf(original))
++        val after = snapshot.copy(works = listOf(changed))
++        for (merged in listOf(before.mergeWithNewerDevice(after), after.mergeWithNewerDevice(before))) {
++            val result = merged.works.single()
++            assertEquals(listOf("Finalizada"), result.categories)
++            assertTrue(result.progress.all { !it.read && it.readChangedAt == 10L })
++        }
++    }
 +
 +    private fun store(statusCode: Int = 200, reply: (Request) -> String) =
 +        storeWithBody(statusCode) { reply(it).toResponseBody() }
@@ -182365,10 +182598,10 @@ index 0000000000000000000000000000000000000000..d0962aa80a1af9f0e2b0ce5bddb0741e
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkSearchGroupingTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkSearchGroupingTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd59c85de399804d109d3c0dfe9fdf0d814abe77
+index 0000000000000000000000000000000000000000..7d49e102eb6922bec577b3b0913cf5603adef380
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/WorkSearchGroupingTest.kt
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,282 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import kotlinx.serialization.json.*
@@ -182406,6 +182639,18 @@ index 0000000000000000000000000000000000000000..cd59c85de399804d109d3c0dfe9fdf0d
 +            "Source $source",
 +            language,
 +        )
++
++    @Test
++    fun `Portuguese aliases and existing entries from the same source share one work`() {
++        val asura = hit(195, "Pick Me Up, Infinite Gacha", author = null, favorite = true)
++        val older = hit(196, "Me Escolhe, Gacha Ilimitado!", author = null, language = "pt-BR",
++            favorite = true, url = "/old")
++        val newer = older.copy(manga = older.manga.copy(id = 287, title = "Me Escolha, Gacha Ilimitado!", url = "/new"))
++        val editions = WorkSearchGrouping.group(listOf(asura, older, newer)).single().editions
++        assertEquals(3, editions.size)
++        assertTrue(LibraryWork.compatible(editions.map { it.manga }))
++        assertTrue(LibraryWork.sharedIdentity(editions.map { it.manga }))
++    }
 +
 +    @Test
 +    fun `confirmed aliases yield one card and prefer Brazilian Portuguese for new work`() {
@@ -192672,10 +192917,17 @@ index fbd4317437a5d51e70703ce2317534864eed770e..5f5df79be11d10983d3c32355376a522
                              upsert(it)
                              if (store.index_url != it.indexUrl) {
 diff --git a/data/src/main/java/tachiyomi/data/chapter/ChapterRepositoryImpl.kt b/data/src/main/java/tachiyomi/data/chapter/ChapterRepositoryImpl.kt
-index 9f3397a6738c1faa1aad8debbe520c10af6fd002..57c9477ec777dac683471b7af7934c6fcc3ab837 100644
+index 9f3397a6738c1faa1aad8debbe520c10af6fd002..0e3c5d03c8ae7c7a985d729b495bcdd7710681a4 100644
 --- a/data/src/main/java/tachiyomi/data/chapter/ChapterRepositoryImpl.kt
 +++ b/data/src/main/java/tachiyomi/data/chapter/ChapterRepositoryImpl.kt
-@@ -10,37 +10,43 @@ import tachiyomi.core.common.util.lang.toLong
+@@ -5,42 +5,52 @@ import app.cash.sqldelight.async.coroutines.awaitAsOne
+ import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.longOrNull
+ import logcat.LogPriority
+ import tachiyomi.core.common.util.lang.toLong
  import tachiyomi.core.common.util.system.logcat
  import tachiyomi.data.Database
  import tachiyomi.data.MemoColumnAdapter
@@ -192685,7 +192937,9 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..57c9477ec777dac683471b7af7934c6f
 +import tachiyomi.domain.chapter.model.ChapterStorage
  import tachiyomi.domain.chapter.model.ChapterUpdate
 +import tachiyomi.domain.chapter.model.LogicalChapterCounts
++import tachiyomi.domain.chapter.model.ReadingPosition
  import tachiyomi.domain.chapter.repository.ChapterRepository
++import kotlin.time.Clock
  
 -class ChapterRepositoryImpl(
 -    private val database: Database,
@@ -192741,7 +192995,7 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..57c9477ec777dac683471b7af7934c6f
              }
          } catch (e: Exception) {
              logcat(LogPriority.ERROR, e)
-@@ -58,6 +64,20 @@ class ChapterRepositoryImpl(
+@@ -58,7 +68,32 @@ class ChapterRepositoryImpl(
  
      private suspend fun partialUpdate(vararg chapterUpdates: ChapterUpdate) {
          database.transaction {
@@ -192760,15 +193014,27 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..57c9477ec777dac683471b7af7934c6f
 +                    }
 +                    .toSet() + chapterUpdates.mapNotNull { it.mangaId }
              chapterUpdates.forEach { chapterUpdate ->
++                val key = "polaris.sync.read_changed_at"
++                val old = if (chapterUpdate.read != null) getChapterById(chapterUpdate.id) else null
++                val previous = (old?.memo?.get(key) as? JsonPrimitive)?.longOrNull ?: 0L
++                val memo = if (old != null && chapterUpdate.read != old.read &&
++                    ((chapterUpdate.memo?.get(key) as? JsonPrimitive)?.longOrNull ?: 0L) <= previous
++                ) {
++                    val changedAt = maxOf(Clock.System.now().toEpochMilliseconds(), previous + 1)
++                    val current = chapterUpdate.memo ?: old.memo
++                    val state = if (chapterUpdate.read == false) ReadingPosition.remove(current) else current
++                    JsonObject(state + (key to JsonPrimitive(changedAt)))
++                } else chapterUpdate.memo
                  database.chaptersQueries.update(
                      mangaId = chapterUpdate.mangaId,
-@@ -74,21 +94,51 @@ class ChapterRepositoryImpl(
+                     url = chapterUpdate.url,
+@@ -74,21 +109,51 @@ class ChapterRepositoryImpl(
                      chapterId = chapterUpdate.id,
                      version = chapterUpdate.version,
                      isSyncing = 0,
 -                    memo = chapterUpdate.memo?.let(MemoColumnAdapter::encode),
 +                    memo =
-+                        chapterUpdate.memo
++                        memo
 +                            ?.let(ChapterStorage::strip)
 +                            ?.let(MemoColumnAdapter::encode),
                  )
@@ -192817,7 +193083,7 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..57c9477ec777dac683471b7af7934c6f
          return database.chaptersQueries
              .getChaptersByMangaId(mangaId, applyScanlatorFilter.toLong(), ::mapChapter)
              .awaitAsList()
-@@ -113,12 +163,13 @@ class ChapterRepositoryImpl(
+@@ -113,12 +178,13 @@ class ChapterRepositoryImpl(
      }
  
      override suspend fun getChapterById(id: Long): Chapter? {
@@ -192835,7 +193101,7 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..57c9477ec777dac683471b7af7934c6f
          return database.chaptersQueries
              .getChaptersByMangaId(mangaId, applyScanlatorFilter.toLong(), ::mapChapter)
              .subscribeToList()
-@@ -148,21 +199,22 @@ class ChapterRepositoryImpl(
+@@ -148,21 +214,22 @@ class ChapterRepositoryImpl(
          version: Long,
          isSyncing: Long,
          memo: JsonObject,
@@ -193153,18 +193419,34 @@ index 0000000000000000000000000000000000000000..65042d92f452a7eae48c0dd0baab0495
 +    }
 +}
 diff --git a/data/src/main/java/tachiyomi/data/manga/MangaRepositoryImpl.kt b/data/src/main/java/tachiyomi/data/manga/MangaRepositoryImpl.kt
-index 74820f142c4cac2ec0b91d800bef202991c684ae..379869950afee054f52ccc5e19d0c950dfdcb1fc 100644
+index 74820f142c4cac2ec0b91d800bef202991c684ae..c1f78a38bb720b40e61a6bc8b62be292289ff5ba 100644
 --- a/data/src/main/java/tachiyomi/data/manga/MangaRepositoryImpl.kt
 +++ b/data/src/main/java/tachiyomi/data/manga/MangaRepositoryImpl.kt
-@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
+@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.Flow
  import kotlinx.datetime.TimeZone
  import kotlinx.datetime.atStartOfDayIn
  import kotlinx.datetime.toLocalDateTime
 +import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.longOrNull
  import logcat.LogPriority
  import tachiyomi.core.common.util.system.logcat
  import tachiyomi.data.Database
-@@ -182,6 +183,13 @@ class MangaRepositoryImpl(
+@@ -120,6 +123,13 @@ class MangaRepositoryImpl(
+ 
+     override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
+         database.transaction {
++            val current = database.categoriesQueries.getCategoriesByMangaId(mangaId).awaitAsList()
++            if (current.map { it.id }.toSet() == categoryIds.toSet()) return@transaction
++            val memo = getMangaById(mangaId).memo
++            val key = "polaris.sync.categories_changed_at"
++            val previous = (memo[key] as? JsonPrimitive)?.longOrNull ?: 0L
++            val changedAt = maxOf(Clock.System.now().toEpochMilliseconds(), previous + 1)
++            database.mangasQueries.updateMemo(JsonObject(memo + (key to JsonPrimitive(changedAt))), mangaId)
+             database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(mangaId)
+             categoryIds.forEach { categoryId ->
+                 database.mangas_categoriesQueries.insert(mangaId, categoryId)
+@@ -182,6 +192,13 @@ class MangaRepositoryImpl(
          }
      }
  
@@ -194269,10 +194551,10 @@ index 0000000000000000000000000000000000000000..1a4b64b63131e1a8c08396084dec0913
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b92e4a277392b577953d9c2dce5d8e89cd535f5a
+index 0000000000000000000000000000000000000000..28088ced4af8f4556e03491716c537239bc59538
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,234 @@
 +package tachiyomi.domain.chapter.model
 +
 +import java.math.BigDecimal
@@ -194348,6 +194630,7 @@ index 0000000000000000000000000000000000000000..b92e4a277392b577953d9c2dce5d8e89
 +                    .thenByDescending {
 +                        !preferredGroup.isNullOrBlank() && it.scanlator == preferredGroup
 +                    }
++                    .thenByDescending { origins[it.id]?.available != false || it.id in downloadedIds }
 +                    .thenBy { if (preferPortuguese) portugueseLanguagePriority(origins[it.id]?.language ?: rootLanguage) else 0 }
 +                    .thenByDescending { it.lastPageRead > 0 && !it.read }
 +                    .thenByDescending { it.id in downloadedIds }
@@ -195385,10 +195668,10 @@ index 0000000000000000000000000000000000000000..6881ef69337d40b6f1a9b4e079064dc5
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/LibraryWork.kt b/domain/src/main/java/tachiyomi/domain/manga/model/LibraryWork.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..15a844eff4ce8fc144a0e7c5a3eba13c8bfcedcc
+index 0000000000000000000000000000000000000000..1746c85beac48f5db521fdedd82e42e0a14b24bf
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/manga/model/LibraryWork.kt
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,117 @@
 +package tachiyomi.domain.manga.model
 +
 +import kotlinx.serialization.Serializable
@@ -195449,8 +195732,13 @@ index 0000000000000000000000000000000000000000..15a844eff4ce8fc144a0e7c5a3eba13c
 +
 +        private fun people(vararg values: String?) = WorkIdentityText.people(*values)
 +
-+        fun sharedIdentity(members: List<Manga>): Boolean =
-+            identityIds(members).let { ids -> ids.isNotEmpty() && ids.first().size == 1 && ids.all { it == ids.first() } }
++        fun sharedIdentity(members: List<Manga>): Boolean {
++            if (members.isEmpty()) return false
++            val ids = identityIds(members)
++            if (ids.first().size == 1 && ids.all { it == ids.first() }) return true
++            return ids.flatten().distinct().size <= 1 &&
++                members.all { WorkIdentityText.sameReviewedEdition(members.first().title, it.title) }
++        }
 +
 +        private fun identityIds(members: List<Manga>): List<Set<String>> {
 +            val identities = members.mapNotNull { WorkSources.from(it.memo).identity }
@@ -195469,6 +195757,7 @@ index 0000000000000000000000000000000000000000..15a844eff4ce8fc144a0e7c5a3eba13c
 +                    a == b || ids[a].size <= 1 && ids[b].size <= 1 &&
 +                        when {
 +                            ids[a].isNotEmpty() && ids[b].isNotEmpty() -> ids[a] == ids[b]
++                            WorkIdentityText.sameReviewedEdition(members[a].title, members[b].title) -> true
 +                            else -> members[a].source != members[b].source && names[a] == names[b] &&
 +                                creators[a].any { it in creators[b] }
 +                        }
@@ -195630,10 +195919,10 @@ index 0000000000000000000000000000000000000000..bf961fce9a4ad3776183d4d9dde56fb5
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/WorkIdentityText.kt b/domain/src/main/java/tachiyomi/domain/manga/model/WorkIdentityText.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..69eff95866022fac5e4dc3e863e157bcd0de735e
+index 0000000000000000000000000000000000000000..b43d4c6ec6e583208cbda2fc14706754673109f7
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/manga/model/WorkIdentityText.kt
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,85 @@
 +package tachiyomi.domain.manga.model
 +
 +import java.security.MessageDigest
@@ -195641,6 +195930,22 @@ index 0000000000000000000000000000000000000000..69eff95866022fac5e4dc3e863e157bc
 +
 +/** Shared conservative text normalization for discovery and persisted work associations. */
 +object WorkIdentityText {
++    private val reviewedEditions = listOf(
++        listOf("Pick Me Up, Infinite Gacha", "Me Escolhe, Gacha Ilimitado!", "Me Escolha, Gacha Ilimitado!"),
++        listOf("O Retorno do Herói da Classe Desastre", "O Retorno do Herói de Classe Desastre",
++            "The Return of the Disaster-Class Hero", "Resurrection of the Catastrophic Hero"),
++    )
++    private val reviewedEditionsByTitle = reviewedEditions.flatMap { aliases ->
++        aliases.map { title(it) to aliases }
++    }.toMap()
++
++    fun reviewedEditions(title: String): List<String> = reviewedEditionsByTitle[title(title)].orEmpty()
++
++    fun sameReviewedEdition(first: String, second: String): Boolean {
++        val aliases = reviewedEditions(first)
++        return aliases.isNotEmpty() && aliases === reviewedEditions(second)
++    }
++
 +    fun title(value: String): String =
 +        ChapterVersions.normalize(value)
 +            .replace(
@@ -196161,10 +196466,10 @@ index 0000000000000000000000000000000000000000..d738c7f0edcbf39f7fcf1adfcf9b6e91
 +}
 diff --git a/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt b/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..6c1e9fc052e3a3e288d1e47a688674d8b22d2ded
+index 0000000000000000000000000000000000000000..174838d0cb74b60761c91bb32e1c421133e51a88
 --- /dev/null
 +++ b/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,174 @@
 +package tachiyomi.domain.chapter.model
 +
 +import org.junit.jupiter.api.Assertions.assertEquals
@@ -196202,6 +196507,18 @@ index 0000000000000000000000000000000000000000..6c1e9fc052e3a3e288d1e47a688674d8
 +                preferPortuguese = true, downloadedOnly = true,
 +            ).map { it.chapter.id },
 +        )
++    }
++
++    @Test
++    fun `unavailable Portuguese falls back to a readable edition`() {
++        val english = chapter(1, "Chapter 1", 1.0)
++        val portuguese = chapter(2, "Capítulo 1", 1.0).let {
++            it.copy(memo = ChapterOrigin(2, "PT", "pt-BR", "/work", it.url, available = false).attach(it.memo))
++        }
++        val chapters = listOf(portuguese, english)
++        assertEquals(1L, ChapterVersions.sequence(chapters, 1, preferPortuguese = true).single().chapter.id)
++        assertEquals(2L, ChapterVersions.sequence(chapters, 1, downloadedIds = setOf(2), preferPortuguese = true)
++            .single().chapter.id)
 +    }
 +
 +    @Test fun `official and unofficial chapter zero are one logical chapter`() {
