@@ -169609,14 +169609,16 @@ index 34d97af11d5cd7cd633e3e8ecfb0dea1df640e2f..441f20422d0a5a34a4d960da1230eca6
          <item name="android:navigationBarColor">@android:color/transparent</item>
 diff --git a/app/src/test/java/eu/kanade/domain/chapter/interactor/SetReadStatusTest.kt b/app/src/test/java/eu/kanade/domain/chapter/interactor/SetReadStatusTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..23b918b0c4e844268ceb80787c75976afb170154
+index 0000000000000000000000000000000000000000..18408e9309b3d047ad20cf72eaf6b783666c0d34
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/domain/chapter/interactor/SetReadStatusTest.kt
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,67 @@
 +package eu.kanade.domain.chapter.interactor
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
++import eu.kanade.tachiyomi.data.sync.LibrarySyncSnapshot
 +import io.mockk.coEvery
++import io.mockk.coVerify
 +import io.mockk.coVerifyOrder
 +import io.mockk.mockk
 +import io.mockk.verify
@@ -169656,6 +169658,25 @@ index 0000000000000000000000000000000000000000..23b918b0c4e844268ceb80787c75976a
 +        preferences.removeAfterMarkedAsRead.set(false)
 +        assertEquals(SetReadStatus.Result.Success, setReadStatus.await(true, chapter))
 +
++        verify(exactly = 0) { downloads.removeRead(any(), any()) }
++    }
++
++    @Test
++    fun `marking a logical chapter unread records the same change on every edition`() = runTest {
++        val english = chapter.copy(read = true, name = "Chapter 253", chapterNumber = 253.0, lastPageRead = 7)
++        val portuguese = chapter.copy(id = 12, name = "Capítulo 253", chapterNumber = 253.0)
++        assertEquals(SetReadStatus.Result.Success, setReadStatus.await(false, english, portuguese))
++
++        coVerify(exactly = 1) {
++            chapterRepository.updateAll(match { updates ->
++                val times = updates.mapNotNull { it.memo }.map {
++                    LibrarySyncSnapshot.changeTime(it, LibrarySyncSnapshot.READ_CHANGED_AT)
++                }
++                updates.map { it.id }.toSet() == setOf(11L, 12L) &&
++                    updates.all { it.read == false && it.lastPageRead == 0L } &&
++                    times.size == 2 && times.distinct().singleOrNull()?.let { it > 0L } == true
++            })
++        }
 +        verify(exactly = 0) { downloads.removeRead(any(), any()) }
 +    }
 +}
