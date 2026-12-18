@@ -100067,10 +100067,10 @@ index 0000000000000000000000000000000000000000..da098dfcd733f9dc98bc86a8e4808bb2
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b0b881fd5a4bf3fc0f762d0d31c058191a7868fa
+index 0000000000000000000000000000000000000000..978e19c1d824d5aeaa3b5944fd93cade5f5ddd7e
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
-@@ -0,0 +1,521 @@
+@@ -0,0 +1,531 @@
 +package eu.kanade.presentation.more.settings.screen.data
 +
 +import android.app.Activity
@@ -100361,6 +100361,15 @@ index 0000000000000000000000000000000000000000..b0b881fd5a4bf3fc0f762d0d31c05819
 +                    }
 +                    if (status.pendingWorks > 0) {
 +                        Text(stringResource(ATMR.strings.polaris_sync_pending_favorites, status.pendingWorks))
++                        status.pendingWithoutRoute?.let { withoutRoute ->
++                            val conflicts = status.pendingWorks - withoutRoute
++                            if (withoutRoute > 0) {
++                                Text(stringResource(ATMR.strings.polaris_sync_pending_no_route, withoutRoute))
++                            }
++                            if (conflicts > 0) {
++                                Text(stringResource(ATMR.strings.polaris_sync_pending_identity, conflicts))
++                            }
++                        }
 +                    }
 +                    Text(stringResource(ATMR.strings.polaris_sync_auto_sources))
 +                    if (status.missingSources > 0) {
@@ -100556,6 +100565,7 @@ index 0000000000000000000000000000000000000000..b0b881fd5a4bf3fc0f762d0d31c05819
 +                                        preview.store.publishDevice(preview.deviceId, local.withAccountSources(preview.account))
 +                                        AutomaticLibrarySync.connect(
 +                                            context, owner, result.pendingWorks, preview.missingSources, preview.pendingSources,
++                                            pendingWithoutRoute = result.pendingWithoutRoute,
 +                                        )
 +                                        result
 +                                    }
@@ -112729,10 +112739,10 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d401dbdc8c39f2ad4483b2b73383bcd40691a61e
+index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a932f84fc52
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,344 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
@@ -112817,7 +112827,10 @@ index 0000000000000000000000000000000000000000..d401dbdc8c39f2ad4483b2b73383bcd4
 +                rememberPendingSources(context, expected, plan)
 +                stage = "publish_device"
 +                store.publishDevice(id, local.withAccountSources(remote))
-+                setOutcome(context, expected, Outcome.SUCCESS, change?.pendingWorks ?: 0, plan.pendingCount)
++                setOutcome(
++                    context, expected, Outcome.SUCCESS, change?.pendingWorks,
++                    plan.pendingCount, change?.pendingWithoutRoute,
++                )
 +                val retrySources = restoreSourcesWithLibrary(context, expected, plan)
 +                if (remote != null && change != null) {
 +                    AdvancedDiagnostics.record("sync_library_applied") {
@@ -112914,6 +112927,7 @@ index 0000000000000000000000000000000000000000..d401dbdc8c39f2ad4483b2b73383bcd4
 +        val lastSuccess: Long,
 +        val outcome: Outcome?,
 +        val pendingWorks: Int,
++        val pendingWithoutRoute: Int?,
 +        val missingSources: Int,
 +        val sourcesPending: Boolean,
 +        val legacySources: Boolean,
@@ -112921,6 +112935,7 @@ index 0000000000000000000000000000000000000000..d401dbdc8c39f2ad4483b2b73383bcd4
 +
 +    companion object {
 +        private const val PENDING_WORKS = "pending_works"
++        private const val PENDING_WITHOUT_ROUTE = "pending_without_route"
 +        private const val MISSING_SOURCES = "missing_sources"
 +        private const val LAST_SUCCESS = "last_success"
 +        private const val PENDING_SOURCES = "pending_sources_v1"
@@ -112951,6 +112966,7 @@ index 0000000000000000000000000000000000000000..d401dbdc8c39f2ad4483b2b73383bcd4
 +                lastSuccess = preferences.getLong(LAST_SUCCESS, 0L),
 +                outcome = Outcome.entries.firstOrNull { it.name == outcome },
 +                pendingWorks = preferences.getInt(PENDING_WORKS, 0),
++                pendingWithoutRoute = preferences.getInt(PENDING_WITHOUT_ROUTE, -1).takeIf { it >= 0 },
 +                missingSources = preferences.getInt(PENDING_EXTENSION_COUNT, 0),
 +                sourcesPending = preferences.contains(PENDING_SOURCES),
 +                legacySources = preferences.getBoolean(LEGACY_SOURCES, false),
@@ -112971,15 +112987,20 @@ index 0000000000000000000000000000000000000000..d401dbdc8c39f2ad4483b2b73383bcd4
 +            context: Context,
 +            account: String,
 +            outcome: Outcome,
-+            pendingWorks: Int = 0,
++            pendingWorks: Int? = null,
 +            missingSources: Int = 0,
++            pendingWithoutRoute: Int? = null,
 +        ) {
 +            if (connectedAccount(context) != account) return
 +            val editor = prefs(context).edit().putString(OUTCOME, outcome.name)
 +            if (outcome == Outcome.SUCCESS) {
 +                editor.putLong(LAST_SUCCESS, System.currentTimeMillis())
-+                    .putInt(PENDING_WORKS, pendingWorks)
 +                    .putInt(MISSING_SOURCES, missingSources)
++                if (pendingWorks != null) {
++                    editor.putInt(PENDING_WORKS, pendingWorks)
++                    if (pendingWithoutRoute != null) editor.putInt(PENDING_WITHOUT_ROUTE, pendingWithoutRoute)
++                    else editor.remove(PENDING_WITHOUT_ROUTE)
++                }
 +            }
 +            editor.apply()
 +            AdvancedDiagnostics.record("runtime_sync_outcome") {
@@ -112993,12 +113014,13 @@ index 0000000000000000000000000000000000000000..d401dbdc8c39f2ad4483b2b73383bcd4
 +            pendingWorks: Int = 0,
 +            missingSources: Int = 0,
 +            pendingSources: PendingSyncSources = PendingSyncSources(),
++            pendingWithoutRoute: Int? = null,
 +        ) {
 +            prefs(context).edit()
 +                .putString(ACCOUNT, account.permissionId)
 +                .putString(ACCOUNT_NAME, account.emailAddress)
 +                .apply()
-+            setOutcome(context, account.permissionId, Outcome.SUCCESS, pendingWorks, missingSources)
++            setOutcome(context, account.permissionId, Outcome.SUCCESS, pendingWorks, missingSources, pendingWithoutRoute)
 +            rememberPendingSources(context, account.permissionId, pendingSources)
 +            enqueue(context)
 +        }
@@ -180533,10 +180555,10 @@ index 0000000000000000000000000000000000000000..f10fe884f94a52535d25ab6fedbcfc97
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..0a4d7c9ca1cb75e97b490eb4b8d2fb2e9187bfff
+index 0000000000000000000000000000000000000000..b397346923a648c75be6248def7eebf880cea412
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
-@@ -0,0 +1,670 @@
+@@ -0,0 +1,704 @@
 +package eu.kanade.tachiyomi.data.backup.restore
 +
 +import android.content.ContentResolver
@@ -180830,6 +180852,40 @@ index 0000000000000000000000000000000000000000..0a4d7c9ca1cb75e97b490eb4b8d2fb2e
 +        assertEquals(cover, work.thumbnailUrl)
 +        assertFalse(pending.coverPending)
 +        assertTrue(pending.chaptersPending)
++    }
++
++    @Test
++    fun `Google alone restores six finished works and reports a private route separately`() = runTest {
++        val routes = listOf(
++            "/obra/um", "/obra/dois", "/obra/tres", "/obra/quatro",
++            "/obra/coração", "/obra/legi%C3%A3o",
++        )
++        val account = LibrarySyncSnapshot.fromBackup(Backup(
++            backupManga = (routes + "/obra/private?token=local").mapIndexed { index, route ->
++                entry(0).apply {
++                    url = route
++                    title = "Obra ${index + 1}"
++                    categories = listOf(5)
++                }
++            },
++            backupCategories = listOf(BackupCategory("Finalizado", order = 5, id = 15, flags = 0)),
++        ))
++        val sync = ApplyLibrarySync(
++            database, mangas, CategoryRepositoryImpl(database), ChapterRepositoryImpl(database),
++            HistoryRepositoryImpl(database),
++        )
++
++        val change = sync.apply(account)
++        assertEquals(6, change.libraryWorks)
++        assertEquals(1, change.pendingWorks)
++        assertEquals(1, change.pendingWithoutRoute)
++        val finished = mangas.getFavorites()
++        assertEquals(routes.toSet(), finished.map { it.url }.toSet())
++        for (work in finished) {
++            assertEquals(listOf("Finalizado"), categories.await(work.id).map { it.name })
++        }
++        assertEquals(0, sync.apply(account).libraryWorks)
++        assertEquals(6, mangas.getFavorites().size)
 +    }
 +
 +    @Test
@@ -205636,7 +205692,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..4edca706d6dcc61473829ac28bd391ff6740059e 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..67a7832318f632d5979f734a5ee5e4f701861d9a 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -205648,7 +205704,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..4edca706d6dcc61473829ac28bd391ff
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -54,4 +54,530 @@
+@@ -54,4 +54,532 @@
      <string name="translation_notification_text_progress">Translating the text from %1$d pages</string>
      <string name="translation_notification_chapter_progress">Chapter %1$d of %2$d</string>
      <string name="translation_notification_error">Could not finish the translation</string>
@@ -206094,6 +206150,8 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..4edca706d6dcc61473829ac28bd391ff
 +    <string name="polaris_sync_disconnect">Disconnect</string>
 +    <string name="polaris_sync_last_success_label">Last sync</string>
 +    <string name="polaris_sync_pending_favorites">Pending favorites: %1$d</string>
++    <string name="polaris_sync_pending_no_route">Without a confirmed source: %1$d</string>
++    <string name="polaris_sync_pending_identity">Work identity needs confirmation: %1$d</string>
 +    <string name="polaris_sync_missing_sources">Extensions pending on this device: %1$d</string>
 +    <string name="polaris_sync_close">Close</string>
 +    <string name="polaris_update_cover_pending">Cover awaiting a readable image</string>
@@ -206180,7 +206238,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..4edca706d6dcc61473829ac28bd391ff
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..88ab052736a44fdbfd07d4e40ea626320e66df2b 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..0e532ab5f9be4e60a2e39fbe58781a7a3601b557 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -206192,7 +206250,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..88ab052736a44fdbfd07d4e40ea62632
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -54,4 +54,530 @@
+@@ -54,4 +54,532 @@
      <string name="translation_notification_text_progress">Traduzindo os textos de %1$d páginas</string>
      <string name="translation_notification_chapter_progress">Capítulo %1$d de %2$d</string>
      <string name="translation_notification_error">Não foi possível concluir a tradução</string>
@@ -206638,6 +206696,8 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..88ab052736a44fdbfd07d4e40ea62632
 +    <string name="polaris_sync_disconnect">Desconectar</string>
 +    <string name="polaris_sync_last_success_label">Última sincronização</string>
 +    <string name="polaris_sync_pending_favorites">Favoritos pendentes: %1$d</string>
++    <string name="polaris_sync_pending_no_route">Sem fonte confirmada: %1$d</string>
++    <string name="polaris_sync_pending_identity">Obras que precisam de confirmação: %1$d</string>
 +    <string name="polaris_sync_missing_sources">Extensões pendentes neste aparelho: %1$d</string>
 +    <string name="polaris_sync_close">Fechar</string>
 +    <string name="polaris_update_cover_pending">Capa aguardando uma imagem válida</string>
