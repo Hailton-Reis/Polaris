@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply document support after the reviewed Spike001/debug/reader overlays."""
+"""Apply the cumulative Polaris overlay to the pinned Yomotsu checkout."""
 import argparse
 import hashlib
 import json
@@ -17,8 +17,6 @@ def apply(root: Path) -> dict:
         raise ValueError('Document support requires the pinned Yomotsu checkout')
     if (root / 'data/src/main/sqldelight/tachiyomi/migrations/15.sqm').exists():
         raise ValueError('Migration15 is outside document support')
-    if not (root / 'app/src/main/java/eu/kanade/translation/presentation/TranslationImageCrop.kt').exists():
-        raise ValueError('Apply the current reader translation overlay first')
     command = ['git', '-C', str(root), 'apply', '--whitespace=error']
     check = subprocess.run(command + ['--check', str(PATCH)], capture_output=True, text=True)
     if check.returncode == 0:

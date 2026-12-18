@@ -1,14 +1,15 @@
 diff --git a/.gitattributes b/.gitattributes
-index 11bdccff34f822ceeece09f9cecba87088899c82..443b6685bb73335244ac62cfdce085229c3417ee 100644
+index 11bdccff34f822ceeece09f9cecba87088899c82..cd2ab08bceb9a07cb64ca55804a95b56626e7b0f 100644
 --- a/.gitattributes
 +++ b/.gitattributes
-@@ -24,3 +24,6 @@
+@@ -24,3 +24,7 @@
  *.woff binary
  *.pyc binary
  *.swp binary
 +
-+# Android test fixtures must preserve ZIP/DEX bytes.
++# APK and PDF fixtures must preserve their original bytes.
 +*.apk binary
++*.pdf binary
 diff --git a/.gitignore b/.gitignore
 index 79aff85dd22101cdb08c2fa44ebf59371857b472..c2e70c665984463bd6d07c3155969ef8d9966081 100644
 --- a/.gitignore
@@ -101060,10 +101061,10 @@ index 0000000000000000000000000000000000000000..e64cdd1ec627843bf72fa4aaca3f679e
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/widget/AppThemePreferenceWidget.kt b/app/src/main/java/eu/kanade/presentation/more/settings/widget/AppThemePreferenceWidget.kt
-index 5e3f76efe6e106e108eb7bf1598d78a52a41c07b..2b572578e45d8b2eddb042371aa73ac0ef31b7d6 100644
+index 5e3f76efe6e106e108eb7bf1598d78a52a41c07b..8c58d0f85e047619b9f4ac5ec5904653f66fd327 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/widget/AppThemePreferenceWidget.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/widget/AppThemePreferenceWidget.kt
-@@ -52,6 +52,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
+@@ -52,9 +52,11 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
  import tachiyomi.i18n.MR
  import tachiyomi.presentation.core.components.material.padding
  import tachiyomi.presentation.core.i18n.stringResource
@@ -101071,7 +101072,11 @@ index 5e3f76efe6e106e108eb7bf1598d78a52a41c07b..2b572578e45d8b2eddb042371aa73ac0
  import tachiyomi.presentation.core.util.secondaryItemAlpha
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.fullType
-@@ -80,8 +81,11 @@ private fun AppThemesList(
++import uy.kohesive.injekt.api.get
+ 
+ @Composable
+ internal fun AppThemePreferenceWidget(
+@@ -80,8 +82,11 @@ private fun AppThemesList(
      onItemClick: (AppTheme) -> Unit,
  ) {
      val context = LocalContext.current
@@ -108584,7 +108589,7 @@ index cd4d81a88bf54e0854559e7e7fb0069d3779c2f0..f4198447ed11927c2204c7f43deb53e7
      }
  
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
-index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e80bd8551e 100644
+index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c3892e0f5 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
 @@ -2,8 +2,9 @@ package eu.kanade.tachiyomi.data.download
@@ -108602,7 +108607,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
  import eu.kanade.tachiyomi.source.UnmeteredSource
  import eu.kanade.tachiyomi.source.model.Page
  import eu.kanade.tachiyomi.source.online.HttpSource
-+import eu.kanade.tachiyomi.source.website.WebsiteSource
++import eu.kanade.tachiyomi.source.website.loadWorkPages
  import eu.kanade.tachiyomi.util.storage.DiskUtil
  import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
  import eu.kanade.tachiyomi.util.storage.saveTo
@@ -109091,25 +109096,14 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
              download.status = Download.State.ERROR
              notifier.onError(
                  context.stringResource(MR.strings.download_insufficient_space),
-@@ -374,39 +443,54 @@ class Downloader(
+@@ -374,39 +443,52 @@ class Downloader(
  
          try {
              // If the page list already exists, start from the file
 -            val pageList = download.pages ?: run {
 -                // Otherwise, pull page list from network and add them to download object
 -                val pages = download.source.getPageList(download.chapter.toSChapter())
-+            val pageList =
-+                download.pages
-+                    ?: run {
-+                        // Otherwise, pull page list from network and add them to download object
-+                        val source = networkSource(download)
-+                        val chapter = download.chapter.toRemoteSChapter()
-+                        val pages = if (source is WebsiteSource) {
-+                            source.getPageListForWork(chapter, download.manga.title)
-+                        } else {
-+                            source.getPageList(chapter)
-+                        }
- 
+-
 -                if (pages.isEmpty()) {
 -                    throw Exception(context.stringResource(MR.strings.page_list_empty_error))
 -                }
@@ -109118,6 +109112,14 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
 -                download.pages = reIndexedPages
 -                reIndexedPages
 -            }
++            val pageList =
++                download.pages
++                    ?: run {
++                        // Otherwise, pull page list from network and add them to download object
++                        val source = networkSource(download)
++                        val chapter = download.chapter.toRemoteSChapter()
++                        val (provider, pages) = source.loadWorkPages(chapter, download.manga.title)
++
 +                        if (pages.isEmpty()) {
 +                            throw Exception(
 +                                context.stringResource(MR.strings.page_list_empty_error)
@@ -109128,10 +109130,12 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
 +                            pages.mapIndexed { index, page ->
 +                                Page(index, page.url, page.imageUrl, page.uri)
 +                            }
++                        download.pageSource = provider
 +                        download.pages = reIndexedPages
 +                        reIndexedPages
 +                    }
  
++            val pageSource = download.pageSource ?: networkSource(download)
              download.status = Download.State.DOWNLOADING
  
              // Start downloading images, consider we can have downloaded images already
@@ -109152,13 +109156,13 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
 +                            if (page.imageUrl.isNullOrEmpty()) {
 +                                page.status = Page.State.LoadPage
 +                                try {
-+                                    page.imageUrl = networkSource(download).getImageUrl(page)
++                                    page.imageUrl = pageSource.getImageUrl(page)
 +                                } catch (e: Throwable) {
 +                                    page.status = Page.State.Error(e)
 +                                }
 +                            }
 +
-+                            withIOContext { getOrDownloadImage(page, download, tmpDir) }
++                            withIOContext { getOrDownloadImage(page, download, tmpDir, pageSource) }
 +                            emit(page)
                          }
 -                    }
@@ -109172,7 +109176,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
                  .collect {
                      // Do when page is downloaded.
                      notifier.onProgressChange(download)
-@@ -419,12 +503,7 @@ class Downloader(
+@@ -419,12 +501,7 @@ class Downloader(
                  return
              }
  
@@ -109186,7 +109190,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
  
              // Only rename the directory if it's downloaded
              if (downloadPreferences.saveChaptersAsCBZ.get()) {
-@@ -439,33 +518,40 @@ class Downloader(
+@@ -439,33 +516,40 @@ class Downloader(
              DiskUtil.createNoMediaFile(mangaDir, context)
              DiskUtil.createNoMediaFile(tmpDir, context)
  
@@ -109241,7 +109245,16 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
          }
      }
  
-@@ -486,19 +572,24 @@ class Downloader(
+@@ -476,7 +560,7 @@ class Downloader(
+      * @param download the download of the page.
+      * @param tmpDir the temporary directory of the download.
+      */
+-    private suspend fun getOrDownloadImage(page: Page, download: Download, tmpDir: UniFile) {
++    private suspend fun getOrDownloadImage(page: Page, download: Download, tmpDir: UniFile, pageSource: HttpSource) {
+         // If the image URL is empty, do nothing
+         if (page.imageUrl == null) {
+             return
+@@ -486,19 +570,24 @@ class Downloader(
          val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.number)
  
          // Try to find the image file
@@ -109271,12 +109284,12 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
 +                            tmpDir,
 +                            filename,
 +                        )
-+                    else -> downloadImage(page, networkSource(download), tmpDir, filename)
++                    else -> downloadImage(page, pageSource, tmpDir, filename)
 +                }
  
              // When the page is ready, set page path, progress (just in case) and status
              splitTallImageIfNeeded(page, tmpDir)
-@@ -511,7 +602,12 @@ class Downloader(
+@@ -511,7 +600,12 @@ class Downloader(
              // Mark this page as error and allow to download the remaining
              page.progress = 0
              page.status = Page.State.Error(e)
@@ -109290,7 +109303,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
          }
      }
  
-@@ -523,41 +619,40 @@ class Downloader(
+@@ -523,41 +617,40 @@ class Downloader(
       * @param tmpDir the temporary directory of the download.
       * @param filename the filename of the image.
       */
@@ -109361,7 +109374,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
              .first()
      }
  
-@@ -573,9 +668,7 @@ class Downloader(
+@@ -573,9 +666,7 @@ class Downloader(
          tmpDir.findFile("$filename.tmp")?.delete()
          val tmpFile = tmpDir.createFile("$filename.tmp")!!
          cacheFile.inputStream().use { input ->
@@ -109372,7 +109385,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
          }
          val extension = ImageUtil.findImageType(cacheFile.inputStream()) ?: return tmpFile
          tmpFile.renameTo("$filename.${extension.extension}")
-@@ -591,7 +684,8 @@ class Downloader(
+@@ -591,7 +682,8 @@ class Downloader(
       * @param file the file where the image is already downloaded.
       */
      private fun getImageExtension(response: Response, file: UniFile): String {
@@ -109382,7 +109395,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
          return ImageUtil.getExtensionFromMimeType(mime) { file.openInputStream() }
      }
  
-@@ -600,8 +694,14 @@ class Downloader(
+@@ -600,8 +692,14 @@ class Downloader(
  
          try {
              val filenamePrefix = "%03d".format(Locale.ENGLISH, page.number)
@@ -109399,7 +109412,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
  
              // If the original page was previously split, then skip
              if (imageFile.name.orEmpty().startsWith("${filenamePrefix}__")) return
-@@ -618,10 +718,7 @@ class Downloader(
+@@ -618,10 +716,7 @@ class Downloader(
       * @param download the download to check.
       * @param tmpDir the directory where the download is currently stored.
       */
@@ -109411,7 +109424,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
          // Page list hasn't been initialized
          val downloadPageCount = download.pages?.size ?: return false
  
-@@ -631,16 +728,17 @@ class Downloader(
+@@ -631,16 +726,17 @@ class Downloader(
          }
  
          // Ensure that the chapter folder has all the pages
@@ -109438,7 +109451,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
          return downloadedImagesCount == downloadPageCount
      }
  
-@@ -651,53 +749,38 @@ class Downloader(
+@@ -651,53 +747,38 @@ class Downloader(
       * @param pagePrefix Expected page prefix (e.g., "001")
       */
      private fun isDownloadedPageImage(fileName: String, pagePrefix: String): Boolean =
@@ -109510,7 +109523,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
  
          // Remove the old file
          dir.findFile(COMIC_INFO_FILE)?.delete()
-@@ -707,67 +790,82 @@ class Downloader(
+@@ -707,67 +788,82 @@ class Downloader(
          }
      }
  
@@ -109623,7 +109636,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
      fun updateQueue(downloads: List<Download>) {
          val wasRunning = isRunning
  
-@@ -778,14 +876,21 @@ class Downloader(
+@@ -778,14 +874,21 @@ class Downloader(
          }
  
          pause()
@@ -109648,7 +109661,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e8
          const val TMP_DIR_SUFFIX = "_tmp"
          const val WARNING_NOTIF_TIMEOUT_MS = 30_000L
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/model/Download.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/model/Download.kt
-index de591386569347f1fc3977938f7c7c048b997c42..c3b54a7108bd4138c15a340132a34853c967a824 100644
+index de591386569347f1fc3977938f7c7c048b997c42..d3f3c7437a16dc5f52491a49a4f5b69ff7090be8 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/model/Download.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/model/Download.kt
 @@ -1,7 +1,10 @@
@@ -109662,7 +109675,7 @@ index de591386569347f1fc3977938f7c7c048b997c42..c3b54a7108bd4138c15a340132a34853
  import kotlinx.coroutines.delay
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.asStateFlow
-@@ -17,12 +20,12 @@ import tachiyomi.domain.manga.model.Manga
+@@ -17,14 +20,15 @@ import tachiyomi.domain.manga.model.Manga
  import tachiyomi.domain.source.service.SourceManager
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
@@ -109675,8 +109688,11 @@ index de591386569347f1fc3977938f7c7c048b997c42..c3b54a7108bd4138c15a340132a34853
 +    val storageSource: Source = source,
  ) {
      var pages: List<Page>? = null
++    internal var pageSource: HttpSource? = null
  
-@@ -32,31 +35,40 @@ data class Download(
+     val totalProgress: Int
+         get() = pages?.sumOf(Page::progress) ?: 0
+@@ -32,31 +36,40 @@ data class Download(
      val downloadedImages: Int
          get() = pages?.count { it.status == Page.State.Ready } ?: 0
  
@@ -109733,7 +109749,7 @@ index de591386569347f1fc3977938f7c7c048b997c42..c3b54a7108bd4138c15a340132a34853
  
      val progress: Int
          get() {
-@@ -73,6 +85,13 @@ data class Download(
+@@ -73,6 +86,13 @@ data class Download(
      }
  
      companion object {
@@ -109747,7 +109763,7 @@ index de591386569347f1fc3977938f7c7c048b997c42..c3b54a7108bd4138c15a340132a34853
          suspend fun fromChapterId(
              chapterId: Long,
              getChapter: GetChapter = Injekt.get(),
-@@ -81,9 +100,7 @@ data class Download(
+@@ -81,9 +101,7 @@ data class Download(
          ): Download? {
              val chapter = getChapter.await(chapterId) ?: return null
              val manga = getManga.await(chapter.mangaId) ?: return null
@@ -112182,10 +112198,10 @@ index 5604f71897208a33abadd414e45fa300b5778943..00000000000000000000000000000000
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..27875e65a60552f95bb4637be98d8422187cd54c
+index 0000000000000000000000000000000000000000..1c159cbe7ec6d5e09537d6c75b37817e8f8fad9c
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,107 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import tachiyomi.domain.manga.model.CategoryMembership
@@ -112215,7 +112231,14 @@ index 0000000000000000000000000000000000000000..27875e65a60552f95bb4637be98d8422
 +        (older.favoriteChangedAt ?: Long.MIN_VALUE) > (newer.favoriteChangedAt ?: Long.MIN_VALUE) -> older.favorite
 +        else -> newer.favorite
 +    }
-+    val categoryChanges = CategoryMembership.merge(older.categoryChanges, newer.categoryChanges)
++    val categoryChanges = if (older.categoryChanges.isEmpty() && newer.categoryChanges.isEmpty()) {
++        emptyMap()
++    } else {
++        CategoryMembership.mergeSnapshots(
++            older.categories, older.categoriesChangedAt, older.categoryChanges,
++            newer.categories, newer.categoriesChangedAt, newer.categoryChanges,
++        )
++    }
 +    return newer.copy(
 +        title = newer.title.ifBlank { older.title },
 +        sourceKeys = older.sourceKeys + newer.sourceKeys,
@@ -112225,7 +112248,7 @@ index 0000000000000000000000000000000000000000..27875e65a60552f95bb4637be98d8422
 +        favoriteChangedAt = listOfNotNull(older.favoriteChangedAt, newer.favoriteChangedAt).maxOrNull(),
 +        categories = when {
 +            categoryChanges.isNotEmpty() ->
-+                CategoryMembership.apply(older.categories + newer.categories, categoryChanges).toList(),
++                CategoryMembership.apply(older.categories + newer.categories, categoryChanges).toList()
 +            older.categoriesChangedAt > newer.categoriesChangedAt -> older.categories
 +            newer.categoriesChangedAt > 0L -> newer.categories
 +            else -> (older.categories + newer.categories).distinct()
@@ -112288,10 +112311,10 @@ index 0000000000000000000000000000000000000000..27875e65a60552f95bb4637be98d8422
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd6515c102ca370414eb6af81e05a9597977c19e
+index 0000000000000000000000000000000000000000..fff931dd4dccb16b627b7926c799f27d4b4e1598
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,380 @@
+@@ -0,0 +1,384 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
@@ -112435,8 +112458,12 @@ index 0000000000000000000000000000000000000000..cd6515c102ca370414eb6af81e05a959
 +                    (local.categoryChanges.isNotEmpty() || remote.categoryChanges.isNotEmpty())
 +                ) {
 +                    val current = categories.getCategoriesByMangaId(manga.id)
-+                    val changes = CategoryMembership.merge(local.categoryChanges, remote.categoryChanges)
-+                    val desired = CategoryMembership.apply(current.map { it.name } + names, changes)
++                    val currentNames = current.mapTo(hashSetOf()) { it.name }
++                    val changes = CategoryMembership.mergeSnapshots(
++                        currentNames, localCategoryTime, local.categoryChanges,
++                        remote.categories, remote.categoriesChangedAt, remote.categoryChanges,
++                    ).filterKeys { it in currentNames || it in declaredCategories || it in local.categoryChanges }
++                    val desired = CategoryMembership.apply(currentNames + names, changes)
 +                    val currentIds = current.mapTo(hashSetOf()) { it.id }
 +                    val desiredIds = current.filter { it.name in desired }.mapTo(hashSetOf()) { it.id }
 +                    desired.mapNotNullTo(desiredIds) { categoriesByName[it]?.singleOrNull()?.id }
@@ -117384,7 +117411,7 @@ index 0000000000000000000000000000000000000000..297e0d47fe745089fdd8e374fa26223f
 +    false
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8ff53db4c 100644
+index 699e074634d5f0745e3c71bcf2fddd4f0625b257..6d5a96ed82776403a8ca8194cc7d6f04cf60af6b 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 @@ -1,18 +1,33 @@
@@ -117450,7 +117477,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8
  
  /**
   * The manager of extensions installed as another apk which extend the available sources. It handles
-@@ -45,119 +68,305 @@ class ExtensionManager(
+@@ -45,119 +68,307 @@ class ExtensionManager(
      private val trustExtension: TrustExtension = Injekt.get(),
  ) {
  
@@ -117507,8 +117534,10 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8
 +    }
 +
 +    internal fun approvedAstratoons(extension: Extension.Installed): HttpSource? {
-+        if (extension.isShared || extension.securityDigest.isNullOrBlank() ||
-+            astratoonsApproval.getString(extension.pkgName, null) != extension.securityDigest
++        val digest = extension.securityDigest?.takeIf { it.isNotBlank() } ?: return null
++        if (extension.isShared ||
++            (!astratoonsApproval.getBoolean("verified.${extension.pkgName}.$digest", false) &&
++                astratoonsApproval.getString(extension.pkgName, null) != digest)
 +        ) return null
 +        return extension.sources.filterIsInstance<HttpSource>()
 +            .singleOrNull { it.id == ASTRATOONS_SOURCE_ID && it.isAstratoons() }
@@ -117815,7 +117844,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8
       */
      private fun enableAdditionalSubLanguages(extensions: List<Extension.Available>) {
          if (subLanguagesEnabledOnFirstRun || extensions.isEmpty()) {
-@@ -165,16 +374,16 @@ class ExtensionManager(
+@@ -165,16 +376,16 @@ class ExtensionManager(
          }
  
          // Use the source lang as some aren't present on the extension level.
@@ -117839,7 +117868,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8
  
          preferences.enabledLanguages.set(defaultLanguages + languagesToEnable)
          subLanguagesEnabledOnFirstRun = true
-@@ -185,63 +394,72 @@ class ExtensionManager(
+@@ -185,63 +396,72 @@ class ExtensionManager(
       *
       * @param availableExtensions The list of extensions given by the [api].
       */
@@ -117951,7 +117980,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8
      }
  
      fun cancelInstallUpdateExtension(extension: Extension) {
-@@ -267,7 +485,7 @@ class ExtensionManager(
+@@ -267,7 +487,7 @@ class ExtensionManager(
       * @param extension The extension to uninstall.
       */
      fun uninstallExtension(extension: Extension) {
@@ -117960,7 +117989,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8
      }
  
      /**
-@@ -277,92 +495,137 @@ class ExtensionManager(
+@@ -277,92 +497,137 @@ class ExtensionManager(
       * @param extension the extension to trust
       */
      suspend fun trust(extension: Extension.Untrusted) {
@@ -118116,7 +118145,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8
 +                            if (source !is HttpSource || !checkAstratoonsCandidate(source)) return@withLock false
 +                        }
 +                        if (canPromote && !astratoonsApproval.edit()
-+                                .putString(candidate.pkgName, candidate.securityDigest).commit()
++                                .putBoolean("verified.${candidate.pkgName}.${candidate.securityDigest}", true).commit()
 +                        ) return@withLock false
 +                    }
 +                    if (reviewed != null) {
@@ -118170,7 +118199,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8
      }
  
      private fun updatePendingUpdatesCount() {
-@@ -373,9 +636,13 @@ class ExtensionManager(
+@@ -373,9 +638,13 @@ class ExtensionManager(
          }
      }
  
@@ -119515,7 +119544,7 @@ index ff8acf43c4bd0134033fd6cd04f7a4862d2070b0..4ff1240c874febea7eb40d4496c722c0
              notify(context, pkgName, ACTION_EXTENSION_REPLACED)
          }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
-index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e137ccd10c5 100644
+index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..8d1f3ecac22aa6a820069dc38ff9c133d9d7f98f 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
 @@ -2,22 +2,30 @@ package eu.kanade.tachiyomi.extension.util
@@ -119589,7 +119618,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e13
  
      /**
       * Adds the given extension to the downloads queue and returns an observable containing its
-@@ -49,116 +67,146 @@ internal class ExtensionInstaller(
+@@ -49,116 +67,149 @@ internal class ExtensionInstaller(
       *
       * @param url The url of the apk.
       * @param extension The extension to install.
@@ -119761,7 +119790,10 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e13
 +                            context, tempFile, identity, onRejected,
 +                        ) { coroutineContext.ensureActive() }
 +                    }
-+                    accepted = replaced && onPrivateInstalled(extension)
++                    if (replaced && onPrivateInstalled(extension)) {
++                        java.nio.file.Files.delete(previous.toPath())
++                        accepted = true
++                    }
 +                    when {
 +                        !replaced -> rejection
 +                        accepted -> InstallStep.Installed
@@ -119773,8 +119805,8 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e13
 +                            PrivateExtensionFiles.restore(target, previous)
 +                            onPrivateRestored(extension.pkgName)
 +                        }
-+                    } else {
-+                        previous?.delete()
++                    } else if (!replaced) {
++                        java.nio.file.Files.deleteIfExists(previous.toPath())
 +                    }
 +                }
              }
@@ -119808,7 +119840,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e13
      }
  
      /**
-@@ -166,15 +214,17 @@ internal class ExtensionInstaller(
+@@ -166,15 +217,17 @@ internal class ExtensionInstaller(
       *
       * @param pkgName The package name of the extension to uninstall
       */
@@ -119830,7 +119862,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e13
          }
      }
  
-@@ -189,6 +239,7 @@ internal class ExtensionInstaller(
+@@ -189,6 +242,7 @@ internal class ExtensionInstaller(
      }
  
      companion object {
@@ -119839,7 +119871,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e13
          const val EXTRA_DOWNLOAD_ID = "ExtensionInstaller.extra.DOWNLOAD_ID"
      }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
-index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd031c53143f 100644
+index 962fafa5bec068eaaff7e9703dce2a81098731c2..fee986d1c406f288489169acd00364e77e711e54 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
 @@ -1,5 +1,6 @@
@@ -119903,7 +119935,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
  
      private const val EXTENSION_FEATURE = "tachiyomi.extension"
      private const val METADATA_SOURCE_CLASS = "tachiyomi.extension.class"
-@@ -54,120 +50,198 @@ internal object ExtensionLoader {
+@@ -54,120 +50,201 @@ internal object ExtensionLoader {
      private const val METADATA_EXTENSION_LIB = "tachiyomix.extensionLib"
      private const val METADATA_CONTENT_WARNING = "tachiyomix.contentWarning"
  
@@ -120084,13 +120116,16 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
 -    fun loadExtensions(context: Context): List<LoadResult> {
 +    suspend fun loadExtensions(context: Context): List<LoadResult> = withContext(Dispatchers.IO) {
          val pkgManager = context.packageManager
- 
+-
 -        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
 -            pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
 -        } else {
 -            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
--        }
--
++        val privateDirectory = getPrivateExtensionDir(context)
++        val blockedPrivateFiles = PrivateExtensionFiles.recover(privateDirectory, PRIVATE_EXTENSION_EXTENSION) { file, error ->
++            logcat(LogPriority.ERROR, error) { "Could not restore interrupted update for ${file.name}" }
+         }
+ 
 -        val sharedExtPkgs = installedPkgs
 -            .asSequence()
 -            .filter { isPackageAnExtension(it) }
@@ -120141,10 +120176,9 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
 +
 +        val loaderContext = coroutineContext
 +        val privateExtPkgs =
-+            getPrivateExtensionDir(context)
-+                .listFiles()
++            privateDirectory.listFiles()
 +                ?.asSequence()
-+                ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
++                ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION && it.name !in blockedPrivateFiles }
 +                ?.mapNotNull {
 +                    loaderContext.ensureActive()
 +                    // Just in case, since Android 14+ requires them to be read-only
@@ -120185,7 +120219,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
          }
      }
  
-@@ -175,13 +249,17 @@ internal object ExtensionLoader {
+@@ -175,13 +252,17 @@ internal object ExtensionLoader {
       * Attempts to load an extension from the given package name. It checks if the extension
       * contains the required feature flag before trying to load it.
       */
@@ -120205,7 +120239,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
      }
  
      fun getExtensionPackageInfoFromPkgName(context: Context, pkgName: String): PackageInfo? {
-@@ -189,33 +267,30 @@ internal object ExtensionLoader {
+@@ -189,33 +270,30 @@ internal object ExtensionLoader {
      }
  
      private fun getExtensionInfoFromPkgName(context: Context, pkgName: String): ExtensionInfo? {
@@ -120262,7 +120296,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
  
          return selectExtensionPackage(sharedPkg, privatePkg)
      }
-@@ -226,14 +301,19 @@ internal object ExtensionLoader {
+@@ -226,14 +304,19 @@ internal object ExtensionLoader {
       * @param context The application context.
       * @param extensionInfo The extension to load.
       */
@@ -120285,7 +120319,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
          val versionName = pkgInfo.versionName
          val versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo)
  
-@@ -243,11 +323,7 @@ internal object ExtensionLoader {
+@@ -243,11 +326,7 @@ internal object ExtensionLoader {
          }
  
          // Validate lib version
@@ -120298,7 +120332,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
          if (libVersion == null || libVersion !in SUPPORTED_LIB_VERSIONS) {
              logcat(LogPriority.WARN) {
                  "Lib version is $libVersion, while only version(s) ${SUPPORTED_LIB_VERSIONS.joinToString()} are supported"
-@@ -255,80 +331,137 @@ internal object ExtensionLoader {
+@@ -255,80 +334,137 @@ internal object ExtensionLoader {
              return LoadResult.Error
          }
  
@@ -120492,7 +120526,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
          return LoadResult.Success(extension)
      }
  
-@@ -338,27 +471,24 @@ internal object ExtensionLoader {
+@@ -338,27 +474,24 @@ internal object ExtensionLoader {
       * @param shared extension installed to system
       * @param private extension installed to data directory
       */
@@ -120532,7 +120566,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
      private fun isPackageAnExtension(pkgInfo: PackageInfo): Boolean {
          return pkgInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE }
      }
-@@ -371,23 +501,22 @@ internal object ExtensionLoader {
+@@ -371,23 +504,22 @@ internal object ExtensionLoader {
       */
      private fun getSignatures(pkgInfo: PackageInfo): List<String>? {
          return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -120565,7 +120599,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd03
       */
      private fun ApplicationInfo.fixBasePaths(apkPath: String) {
          if (sourceDir == null) {
-@@ -398,8 +527,5 @@ internal object ExtensionLoader {
+@@ -398,8 +530,5 @@ internal object ExtensionLoader {
          }
      }
  
@@ -120782,10 +120816,10 @@ index 0000000000000000000000000000000000000000..e1c1b758e7eeae0c52101f9ddd7e9691
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/util/PrivateExtensionFiles.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/util/PrivateExtensionFiles.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..f90cdc6856ecaf6f067fe66e351b5b43e369ac42
+index 0000000000000000000000000000000000000000..c3adde9051dae3b774cade0a2f37743e3be4c185
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/util/PrivateExtensionFiles.kt
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,89 @@
 +package eu.kanade.tachiyomi.extension.util
 +
 +import java.io.File
@@ -120832,25 +120866,44 @@ index 0000000000000000000000000000000000000000..f90cdc6856ecaf6f067fe66e351b5b43
 +        }
 +    }
 +
-+    fun preserve(target: File): File? {
-+        if (!target.isFile) return null
-+        val saved = File.createTempFile(".${target.name}.", ".rollback", target.parentFile)
-+        try {
-+            Files.copy(target.toPath(), saved.toPath(), StandardCopyOption.REPLACE_EXISTING)
-+            if (!saved.setReadOnly()) throw IOException("Cannot protect previous extension")
-+            return saved
-+        } catch (error: Exception) {
-+            saved.delete()
-+            throw error
++    @Synchronized
++    fun preserve(target: File): File {
++        val folder = requireNotNull(target.parentFile)
++        check(folder.isDirectory || folder.mkdirs()) { "Cannot create private extension directory" }
++        val backup = File(folder, "${target.name}.rollback")
++        check(!backup.exists()) { "Private extension recovery is pending" }
++        if (target.isFile) {
++            replace(target, backup) {}
++        } else {
++            Files.createFile(backup.toPath())
++        }
++        return backup
++    }
++
++    @Synchronized
++    fun restore(target: File, backup: File) {
++        if (backup.length() == 0L) {
++            Files.deleteIfExists(target.toPath())
++            Files.delete(backup.toPath())
++        } else {
++            Files.move(backup.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
 +        }
 +    }
 +
-+    fun restore(target: File, previous: File?) {
-+        if (previous == null) {
-+            Files.deleteIfExists(target.toPath())
-+        } else {
-+            Files.move(previous.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
++    @Synchronized
++    fun recover(folder: File, extension: String, onFailure: (File, IOException) -> Unit = { _, error -> throw error }): Set<String> {
++        val suffix = ".$extension.rollback"
++        val blocked = mutableSetOf<String>()
++        folder.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(suffix) }.forEach { backup ->
++            val target = File(folder, backup.name.removeSuffix(".rollback"))
++            try {
++                restore(target, backup)
++            } catch (error: IOException) {
++                blocked += target.name
++                onFailure(target, error)
++            }
 +        }
++        return blocked
 +    }
 +
 +    @Synchronized
@@ -124845,10 +124898,10 @@ index 0000000000000000000000000000000000000000..f9490a622c5e35b6eed29cfdd9988a4a
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d62228457cbacd9bab55821441ccd6cf31a546d7
+index 0000000000000000000000000000000000000000..d7f4e4f026818b83c3d5d3a13f5ed275b08bb190
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,399 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import eu.kanade.tachiyomi.source.selection.ReviewedLibraryTitles
@@ -124861,6 +124914,7 @@ index 0000000000000000000000000000000000000000..d62228457cbacd9bab55821441ccd6cf
 +import eu.kanade.tachiyomi.source.model.SMangaUpdate
 +import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.source.selection.SourceMatching
++import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import okhttp3.Dns
@@ -124878,6 +124932,44 @@ index 0000000000000000000000000000000000000000..d62228457cbacd9bab55821441ccd6cf
 +import java.time.format.DateTimeFormatter
 +import java.time.format.ResolverStyle
 +import java.util.concurrent.TimeUnit
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
++
++internal suspend fun HttpSource.loadWorkPages(
++    chapter: SChapter,
++    title: String?,
++    repairProvider: () -> HttpSource? = {
++        Injekt.get<WebsiteSourceStore>().profiles.value.singleOrNull { it.repairAstratoons }?.let(::WebsiteSource)
++    },
++): Pair<HttpSource, List<Page>> {
++    if (this is WebsiteSource) return this to getPageListForWork(chapter, title)
++    if (!isAstratoons()) return this to getPageList(chapter)
++
++    var originalError: Exception? = null
++    try {
++        val pages = getPageList(chapter)
++        if (pages.isNotEmpty()) return this to pages
++    } catch (cancelled: CancellationException) {
++        throw cancelled
++    } catch (error: Exception) {
++        originalError = error
++    }
++
++    val repair = repairProvider()
++    if (repair == null) {
++        originalError?.let { throw it }
++        return this to emptyList()
++    }
++    val pages = try {
++        if (repair is WebsiteSource) repair.getPageListForWork(chapter, title) else repair.getPageList(chapter)
++    } catch (cancelled: CancellationException) {
++        throw cancelled
++    } catch (error: Exception) {
++        originalError?.takeUnless { it === error }?.let(error::addSuppressed)
++        throw error
++    }
++    return repair to pages
++}
 +
 +internal class WebsiteSource(profile: WebsiteSourceProfile) : HttpSource() {
 +    private val profile = profile.checked()
@@ -125080,10 +125172,15 @@ index 0000000000000000000000000000000000000000..d62228457cbacd9bab55821441ccd6cf
 +                else astratoonsReviewedHint(title) == reviewed
 +            check(matches) { "O leitor redirecionou para outra obra." }
 +        }
-+        if (profile.repairAstratoons && canonicalAstratoonsChapterPath(url.encodedPath) != null) {
++        val requested = if (profile.repairAstratoons) canonicalAstratoonsChapterPath(url.encodedPath) else null
++        if (requested != null) {
 +            val actual = publicWebsiteUrl(document.location())?.encodedPath
-+            check(actual != null && astratoonsReplacementChapter(url.encodedPath, listOf(actual)) != null) {
-+                "O leitor redirecionou para outro capítulo."
++            val loaded = actual?.let { canonicalAstratoonsChapterPath(it) }
++            val sameWork = loaded?.substringBefore("/capitulo/") == requested.substringBefore("/capitulo/")
++            check(actual != null && (sameWork || reviewed != null || expectedWork != null) &&
++                astratoonsReplacementChapter(url.encodedPath, listOf(actual)) != null
++            ) {
++                "O leitor redirecionou para outra obra ou outro capítulo."
 +            }
 +        }
 +        return pages.asSequence().filter { section == null || it.closest("[data-capitulo]") == section }
@@ -136271,10 +136368,10 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..36fe24f61dcd20b89b4ebe911b9dd6a9
  
      override suspend fun loadPage(page: ReaderPage) {
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
-index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40c112778e 100644
+index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a2535c5cd 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
-@@ -1,11 +1,19 @@
+@@ -1,11 +1,21 @@
  package eu.kanade.tachiyomi.ui.reader.loader
  
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -136284,6 +136381,8 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
  import eu.kanade.tachiyomi.source.model.Page
  import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.source.website.WebsiteSource
++import eu.kanade.tachiyomi.source.website.isAstratoons
++import eu.kanade.tachiyomi.source.website.loadWorkPages
  import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
  import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 +import java.util.concurrent.PriorityBlockingQueue
@@ -136294,7 +136393,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
  import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
-@@ -15,30 +23,38 @@ import kotlinx.coroutines.flow.filter
+@@ -15,30 +25,40 @@ import kotlinx.coroutines.flow.filter
  import kotlinx.coroutines.flow.flow
  import kotlinx.coroutines.runInterruptible
  import kotlinx.coroutines.suspendCancellableCoroutine
@@ -136323,6 +136422,8 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
  
      private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 +    private val imageLock = kotlinx.coroutines.sync.Mutex()
++    private val cachePageList = source !is WebsiteSource && !source.isAstratoons()
++    private var pageSource = source
 +    private var sourcePages: List<Page>? = null
 +    private var usingCachedPages = false
 +    private var nextPageListRefreshAt = 0L
@@ -136344,7 +136445,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
      private val queue = PriorityBlockingQueue<PriorityPage>()
  
      private val preloadSize = 4
-@@ -46,16 +62,13 @@ internal class HttpPageLoader(
+@@ -46,16 +66,13 @@ internal class HttpPageLoader(
      init {
          scope.launchIO {
              flow {
@@ -136365,7 +136466,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
                  }
          }
      }
-@@ -67,14 +80,19 @@ internal class HttpPageLoader(
+@@ -67,14 +84,20 @@ internal class HttpPageLoader(
       * otherwise fallbacks to network.
       */
      override suspend fun getPages(): List<ReaderPage> {
@@ -136375,8 +136476,8 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
 -            if (e is CancellationException) {
 -                throw e
 +        val remote = chapter.chapter.toDomainChapter()!!.toRemoteSChapter()
-+        val pages = if (source is WebsiteSource) source.getPageListForWork(remote, workTitle) else {
-+            val cached = try {
++        val cached = if (!cachePageList) emptyList() else {
++            try {
 +                withIOContext { chapterCache.getPageListFromCache(chapter.chapter.toDomainChapter()!!) }
 +            } catch (cancelled: CancellationException) {
 +                throw cancelled
@@ -136384,14 +136485,15 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
 +                emptyList()
              }
 -            source.getPageList(chapter.chapter)
-+            usingCachedPages = cached.isNotEmpty()
-+            cached.ifEmpty { source.getPageList(remote) }
          }
++        usingCachedPages = cached.isNotEmpty()
++        val (provider, pages) = if (usingCachedPages) source to cached else source.loadWorkPages(remote, workTitle)
++        pageSource = provider
 +        sourcePages = pages
          return pages.mapIndexed { index, page ->
              // Don't trust sources and use our own indexing
              ReaderPage(index, page.url, page.imageUrl)
-@@ -82,13 +100,18 @@ internal class HttpPageLoader(
+@@ -82,13 +105,18 @@ internal class HttpPageLoader(
      }
  
      /**
@@ -136412,7 +136514,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
              page.status = Page.State.Queue
          }
  
-@@ -114,9 +137,7 @@ internal class HttpPageLoader(
+@@ -114,9 +142,7 @@ internal class HttpPageLoader(
          }
      }
  
@@ -136423,12 +136525,12 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
      override fun retryPage(page: ReaderPage) {
          if (page.status is Page.State.Error) {
              page.status = Page.State.Queue
-@@ -130,12 +151,16 @@ internal class HttpPageLoader(
+@@ -130,12 +156,16 @@ internal class HttpPageLoader(
          queue.clear()
  
          // Cache current page list progress for online chapters to allow a faster reopen
 -        chapter.pages?.let { pages ->
-+        chapter.pages?.takeUnless { source is WebsiteSource }?.let { pages ->
++        chapter.pages?.takeIf { cachePageList }?.let { pages ->
 +            val latest = sourcePages ?: pages
              launchIO {
                  try {
@@ -136443,7 +136545,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
                  } catch (e: Throwable) {
                      if (e is CancellationException) {
                          throw e
-@@ -155,56 +180,109 @@ internal class HttpPageLoader(
+@@ -155,56 +185,114 @@ internal class HttpPageLoader(
          val pages = currentPage.chapter.pages ?: return emptyList()
          if (pageIndex == pages.lastIndex) return emptyList()
  
@@ -136482,7 +136584,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
                  page.status = Page.State.LoadPage
 -                page.imageUrl = source.getImageUrl(page)
 +                try {
-+                    current.imageUrl = source.getImageUrl(current)
++                    current.imageUrl = pageSource.getImageUrl(current)
 +                } catch (failure: Exception) {
 +                    current = recoverPage(page.index, failure)
 +                }
@@ -136517,8 +136619,8 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
 +            onImageFailure(chapter, page, e)
 +        } finally {
 +            imageLock.unlock()
-         }
-     }
++        }
++    }
 +
 +    private suspend fun recoverPage(index: Int, failure: Exception): Page {
 +        if (failure !is java.io.IOException && (failure !is HttpException || failure.code == 429)) throw failure
@@ -136533,8 +136635,8 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
 +                }
 +            }
 +        }
-+        val response = source.getImage(requestPage)
-+        if (source is WebsiteSource) {
++        val response = pageSource.getImage(requestPage)
++        if (pageSource is WebsiteSource) {
 +            try {
 +                if (ImageUtil.findImageType(response.peekBody(4096).byteStream()) == null) {
 +                    throw java.io.IOException("A fonte não entregou uma imagem válida.")
@@ -136548,18 +136650,23 @@ index 81530afa36ad08b037af44275777d37da608faaf..1c6a17726ff6efd0b0279cd292d37e40
 +    }
 +
 +    private suspend fun refreshPageList(index: Int): Page? {
-+        if (!usingCachedPages && source !is WebsiteSource) return null
++        if (!usingCachedPages && pageSource !is WebsiteSource) return null
 +        val now = android.os.SystemClock.elapsedRealtime()
 +        if (now < nextPageListRefreshAt) return null
 +        nextPageListRefreshAt = now + 30_000L
 +        val previous = sourcePages ?: return null
 +        val remote = chapter.chapter.toDomainChapter()!!.toRemoteSChapter()
-+        val refreshed = if (source is WebsiteSource) source.getPageListForWork(remote, workTitle) else source.getPageList(remote)
++        val provider = pageSource
++        val refreshed = if (provider is WebsiteSource) {
++            provider.getPageListForWork(remote, workTitle)
++        } else {
++            provider.getPageList(remote)
+         }
 +        if (refreshed.size != previous.size) return null
 +        sourcePages = refreshed
 +        usingCachedPages = false
-+        return refreshed.getOrNull(index)?.also { if (it.imageUrl.isNullOrBlank()) it.imageUrl = source.getImageUrl(it) }
-+    }
++        return refreshed.getOrNull(index)?.also { if (it.imageUrl.isNullOrBlank()) it.imageUrl = pageSource.getImageUrl(it) }
+     }
  }
  
 -/**
@@ -182025,10 +182132,10 @@ index 0000000000000000000000000000000000000000..7926788e58c1dfe6e10fac938b3e2bda
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..cfd40149aa0e51863b37c932b34e7da408192230
+index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781db122518f
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,389 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
@@ -182072,6 +182179,26 @@ index 0000000000000000000000000000000000000000..cfd40149aa0e51863b37c932b34e7da4
 +            val result = merged.works.single()
 +            assertEquals(listOf("Finalizada"), result.categories)
 +            assertTrue(result.progress.all { !it.read && it.readChangedAt == 10L })
++        }
++    }
++
++    @Test
++    fun `category removed by a legacy device stays removed after an unrelated change`() {
++        val work = LibrarySyncSnapshot.Work(
++            sourceKeys = setOf("source:work"), catalogId = "catalog:work", title = "Work",
++            favorite = true, favoriteChangedAt = null, categories = listOf("Finalizada"), progress = emptyList(),
++            categoriesChangedAt = 20L,
++        )
++        val legacy = snapshot.copy(works = listOf(work))
++        val modern = snapshot.copy(works = listOf(work.copy(
++            categories = listOf("Lendo", "Finalizada", "Releitura"),
++            categoriesChangedAt = 21L,
++            categoryChanges = mapOf("Releitura" to 21L),
++        )))
++        for (merged in listOf(legacy.mergeWithNewerDevice(modern), modern.mergeWithNewerDevice(legacy))) {
++            val result = merged.works.single()
++            assertEquals(setOf("Finalizada", "Releitura"), result.categories.toSet())
++            assertEquals(-20L, result.categoryChanges["Lendo"])
 +        }
 +    }
 +
@@ -185423,10 +185550,10 @@ index 0000000000000000000000000000000000000000..4a90cce1d0cbb4f3ab291d50e74710d7
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/extension/util/PrivateExtensionFilesTest.kt b/app/src/test/java/eu/kanade/tachiyomi/extension/util/PrivateExtensionFilesTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..5b8194d380cbd8e0cf50d76bdec9181bfb5eef68
+index 0000000000000000000000000000000000000000..6a5b580da6d37dfd62327c84e04e74ab6d13ae62
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/extension/util/PrivateExtensionFilesTest.kt
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,156 @@
 +package eu.kanade.tachiyomi.extension.util
 +
 +import kotlinx.coroutines.CancellationException
@@ -185525,6 +185652,28 @@ index 0000000000000000000000000000000000000000..5b8194d380cbd8e0cf50d76bdec9181b
 +        }
 +        assertFalse(target.exists())
 +        noPending()
++    }
++
++    @Test fun `startup restores an interrupted update and removes an interrupted fresh install`() {
++        val existing = target()
++        val fresh = File(folder, "fresh.ext")
++        val committed = File(folder, "committed.ext")
++        val download = source()
++        PrivateExtensionFiles.preserve(existing)
++        PrivateExtensionFiles.preserve(fresh)
++        val committedJournal = PrivateExtensionFiles.preserve(committed)
++        for (destination in listOf(existing, fresh, committed)) {
++            PrivateExtensionFiles.replace(download, destination) {}
++        }
++        Files.delete(committedJournal.toPath())
++
++        repeat(2) { PrivateExtensionFiles.recover(folder, "ext") }
++
++        assertArrayEquals(original, existing.readBytes())
++        assertReadOnly(existing)
++        assertFalse(fresh.exists())
++        assertArrayEquals(replacement, committed.readBytes())
++        assertTrue(folder.listFiles()!!.none { it.name.endsWith(".rollback") })
 +    }
 +
 +    @Test fun `deletion waits for an ongoing replacement and cannot be undone by that copy`() {
@@ -190830,13 +190979,18 @@ index 0000000000000000000000000000000000000000..7d49e102eb6922bec577b3b0913cf560
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..874724b9ca08323246b951b63c6e6ace464ed467
+index 0000000000000000000000000000000000000000..0201ece9ce74aa62cf7b09fb8fcd76ff93113978
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,175 @@
 +package eu.kanade.tachiyomi.source.website
 +
++import eu.kanade.tachiyomi.source.model.Page
 +import eu.kanade.tachiyomi.source.model.SChapter
++import eu.kanade.tachiyomi.source.online.HttpSource
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.test.runTest
++import java.io.IOException
 +import org.junit.jupiter.api.Assertions.assertEquals
 +import org.junit.jupiter.api.Assertions.assertNotEquals
 +import org.junit.jupiter.api.Assertions.assertNull
@@ -190846,6 +191000,49 @@ index 0000000000000000000000000000000000000000..874724b9ca08323246b951b63c6e6ace
 +import org.jsoup.Jsoup
 +
 +class WebsiteSourceProfileTest {
++    private fun pageProvider(sourceId: Long, load: suspend (SChapter) -> List<Page>): HttpSource =
++        object : HttpSource() {
++            override val id = sourceId
++            override val name = "Test provider"
++            override val lang = "pt-BR"
++            override val baseUrl = "https://example.invalid"
++            override val supportsLatest = false
++            override suspend fun getPageList(chapter: SChapter) = load(chapter)
++        }
++
++    @Test
++    fun `broken Astratoons route switches both page list and image provider`() = runTest {
++        val legacy = SChapter.create().apply { url = "/old-title/capitulo-253/" }
++        val images = listOf(Page(0, "/manga/current-title/capitulo/253/"))
++        val repaired = pageProvider(2L) { chapter ->
++            assertEquals(legacy.url, chapter.url)
++            images
++        }
++        val broken = pageProvider(ASTRATOONS_SOURCE_ID) { throw IOException("Old route") }
++        val empty = pageProvider(ASTRATOONS_SOURCE_ID) { emptyList() }
++
++        assertEquals(repaired to images, broken.loadWorkPages(legacy, "Title") { repaired })
++        assertEquals(repaired to images, empty.loadWorkPages(legacy, "Title") { repaired })
++        val healthy = pageProvider(ASTRATOONS_SOURCE_ID) { images }
++        assertEquals(healthy to images, healthy.loadWorkPages(legacy, "Title") { error("Unexpected fallback") })
++    }
++
++    @Test
++    fun `cancellation and a failing unrelated source do not try the Astratoons repair`() = runTest {
++        val chapter = SChapter.create()
++        val unrelated = pageProvider(2L) { throw IOException("Other source") }
++        val cancelled = pageProvider(ASTRATOONS_SOURCE_ID) { throw CancellationException() }
++
++        val unrelatedFailure = runCatching {
++            unrelated.loadWorkPages(chapter, null) { error("Unexpected fallback") }
++        }.exceptionOrNull()
++        val cancellation = runCatching {
++            cancelled.loadWorkPages(chapter, null) { error("Unexpected fallback") }
++        }.exceptionOrNull()
++        assertTrue(unrelatedFailure is IOException)
++        assertTrue(cancellation is CancellationException)
++    }
++
 +    @Test
 +    fun `the built-in repair is available before a profile is manually saved`() {
 +        assertEquals(listOf(WebsiteSourceProfile.astratoons), effectiveWebsiteProfiles(emptyList(), true))
@@ -203658,10 +203855,10 @@ index 0000000000000000000000000000000000000000..6881ef69337d40b6f1a9b4e079064dc5
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/CategoryMembership.kt b/domain/src/main/java/tachiyomi/domain/manga/model/CategoryMembership.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..bec94f54ae11e8ee162a5404123ac246a17157ba
+index 0000000000000000000000000000000000000000..1e91cb0619f960b536a247b3a9b4ae1d9802be3c
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/manga/model/CategoryMembership.kt
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,55 @@
 +package tachiyomi.domain.manga.model
 +
 +import kotlinx.serialization.json.JsonObject
@@ -203693,6 +203890,26 @@ index 0000000000000000000000000000000000000000..bec94f54ae11e8ee162a5404123ac246
 +                else -> minOf(a, b)
 +            }
 +        }
++
++    fun mergeSnapshots(
++        firstNames: Collection<String>,
++        firstTime: Long,
++        firstChanges: Map<String, Long>,
++        secondNames: Collection<String>,
++        secondTime: Long,
++        secondChanges: Map<String, Long>,
++    ): Map<String, Long> {
++        val knownNames = firstNames + secondNames + firstChanges.keys + secondChanges.keys
++        fun operations(names: Collection<String>, time: Long, changes: Map<String, Long>): Map<String, Long> {
++            if (time <= 0L || changes.isNotEmpty()) return changes
++            val membership = names.toSet()
++            return knownNames.associateWith { if (it in membership) time else -time }
++        }
++        return merge(
++            operations(firstNames, firstTime, firstChanges),
++            operations(secondNames, secondTime, secondChanges),
++        )
++    }
 +
 +    fun apply(names: Collection<String>, changes: Map<String, Long>): Set<String> =
 +        (names + changes.filterValues { it > 0 }.keys).filterTo(linkedSetOf()) { (changes[it] ?: 0L) >= 0L }
@@ -204979,10 +205196,10 @@ index 7d204aa1b72e3cac44982ec8823e14854a093d49..e086b831e37ab32928aa61fc28515988
          return chapter.copy(dateFetch = newTime, dateUpload = newTime)
 diff --git a/domain/src/test/java/tachiyomi/domain/manga/model/CategoryMembershipTest.kt b/domain/src/test/java/tachiyomi/domain/manga/model/CategoryMembershipTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..a679314de7470cfd971c2adf9d8b53bbc27cf9c2
+index 0000000000000000000000000000000000000000..82bcbdb533884d9531199f6bcc742db0ff9260c5
 --- /dev/null
 +++ b/domain/src/test/java/tachiyomi/domain/manga/model/CategoryMembershipTest.kt
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,41 @@
 +package tachiyomi.domain.manga.model
 +
 +import kotlinx.serialization.json.JsonObject
@@ -204998,6 +205215,22 @@ index 0000000000000000000000000000000000000000..a679314de7470cfd971c2adf9d8b53bb
 +        val expected = setOf("Finalizada", "Releitura")
 +        assertEquals(expected, CategoryMembership.apply(original, CategoryMembership.merge(a, b)))
 +        assertEquals(expected, CategoryMembership.apply(original, CategoryMembership.merge(b, a)))
++    }
++
++    @Test
++    fun `older snapshot format preserves a removal alongside individual changes`() {
++        val legacy = listOf("Finalizada")
++        val modern = listOf("Finalizada", "Lendo", "Releitura")
++        val operations = mapOf("Releitura" to 21L)
++        val merged = CategoryMembership.mergeSnapshots(legacy, 20L, emptyMap(), modern, 21L, operations)
++        val reversed = CategoryMembership.mergeSnapshots(modern, 21L, operations, legacy, 20L, emptyMap())
++        assertEquals(merged, reversed)
++        assertEquals(-20L, merged["Lendo"])
++        assertEquals(setOf("Finalizada", "Releitura"), CategoryMembership.apply(legacy + modern, merged))
++        assertEquals(
++            setOf("Finalizada", "Lendo", "Releitura"),
++            CategoryMembership.apply(legacy + modern, CategoryMembership.merge(merged, mapOf("Lendo" to 22L))),
++        )
 +    }
 +
 +    @Test

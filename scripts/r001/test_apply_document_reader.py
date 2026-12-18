@@ -4,9 +4,9 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
-import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from apply_document_reader import PIN, apply
 
@@ -26,12 +26,6 @@ class DocumentOverlayTests(unittest.TestCase):
         subprocess.run(['git', '-C', SOURCE, 'worktree', 'remove', '--force', str(self.root)],
                        check=True, capture_output=True)
         self.temp.cleanup()
-
-    def prepare(self):
-        for script in ['spikes/spike001/apply_spike001.py', 'scripts/r001/apply_debug_hook.py',
-                       'scripts/r001/apply_reader_translation_ux.py']:
-            subprocess.run([sys.executable, str(PROJECT / script), str(self.root)],
-                           check=True, capture_output=True)
 
     def verify_sandbox_removed(self):
         import xml.etree.ElementTree as ET
@@ -61,7 +55,6 @@ class DocumentOverlayTests(unittest.TestCase):
             self.assertFalse(resource.with_suffix('.xml').exists())
 
     def test_full_stack_application_and_idempotence(self):
-        self.prepare()
         self.assertEqual(apply(self.root)['status'], 'APPLIED')
         subprocess.run(['git', '-C', str(self.root), 'add', '-N', '.'], check=True)
         first = subprocess.check_output(['git', '-C', str(self.root), 'diff', '--binary'])
@@ -87,7 +80,6 @@ class DocumentOverlayTests(unittest.TestCase):
         self.assertTrue((self.root / 'app/src/main/java/eu/kanade/tachiyomi/ui/documents/DocumentOrganization.kt').exists())
 
     def test_drift_is_rejected_without_partial_application(self):
-        self.prepare()
         path = self.root / 'source-local/src/main/kotlin/tachiyomi/source/local/io/Format.kt'
         text = path.read_text().replace('data class Epub', 'data class CustomEpub')
         path.write_text(text)
@@ -97,19 +89,19 @@ class DocumentOverlayTests(unittest.TestCase):
         self.assertFalse((self.root / 'app/src/main/java/eu/kanade/tachiyomi/ui/documents/DocumentSearch.kt').exists())
 
     def test_crlf_stack(self):
-        subprocess.run(['git', '-C', str(self.root), 'config', 'core.autocrlf', 'true'], check=True)
-        subprocess.run(['git', '-C', str(self.root), 'checkout-index', '--all', '--force'],
-                       check=True, capture_output=True)
-        self.prepare()
-        self.assertEqual(apply(self.root)['status'], 'APPLIED')
-        self.assertEqual(apply(self.root)['status'], 'ALREADY_APPLIED')
+        with patch.dict(os.environ, {
+            'GIT_CONFIG_COUNT': '1',
+            'GIT_CONFIG_KEY_0': 'core.autocrlf',
+            'GIT_CONFIG_VALUE_0': 'true',
+        }):
+            subprocess.run(['git', '-C', str(self.root), 'checkout-index', '--all', '--force'],
+                           check=True, capture_output=True)
+            self.assertEqual(apply(self.root)['status'], 'APPLIED')
+            self.assertEqual(apply(self.root)['status'], 'ALREADY_APPLIED')
         self.verify_sandbox_removed()
         self.verify_generated_icons()
 
-    def test_prerequisite_and_migration_gate(self):
-        with self.assertRaisesRegex(ValueError, 'reader translation overlay'):
-            apply(self.root)
-        self.prepare()
+    def test_migration_gate(self):
         (self.root / 'data/src/main/sqldelight/tachiyomi/migrations/15.sqm').write_text('-- gate fixture\n')
         with self.assertRaisesRegex(ValueError, 'Migration15'):
             apply(self.root)
