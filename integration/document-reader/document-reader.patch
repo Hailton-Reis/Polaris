@@ -111596,10 +111596,10 @@ index 537b7aec80ca26bebf029da35bc59f0b82214286..00000000000000000000000000000000
 -    }
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/profile/ProfilePreferences.kt b/app/src/main/java/eu/kanade/tachiyomi/data/profile/ProfilePreferences.kt
-index 0aa98a662d0c4dd066177f0124d9bab406b76984..41114d7f64d1ed7a063b02e41f2afea2c43137e9 100644
+index 0aa98a662d0c4dd066177f0124d9bab406b76984..2b99ed2e2e3e1bb430266346c617c71b60cced2b 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/profile/ProfilePreferences.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/profile/ProfilePreferences.kt
-@@ -2,22 +2,82 @@ package eu.kanade.tachiyomi.data.profile
+@@ -2,22 +2,97 @@ package eu.kanade.tachiyomi.data.profile
  
  import android.app.Application
  import android.content.Context
@@ -111621,6 +111621,7 @@ index 0aa98a662d0c4dd066177f0124d9bab406b76984..41114d7f64d1ed7a063b02e41f2afea2
 +    private val name = store.getString("polaris_profile_name")
 +    private val title = store.getString("polaris_profile_title")
 +    private val progress = store.getString("polaris_profile_progress_v1")
++    private val cachedSnapshot = store.getString(Preference.appStateKey("polaris_profile_snapshot_v1"))
 +    private val avatar = store.getString(Preference.appStateKey("polaris_profile_avatar"))
 +    private val banner = store.getString(Preference.appStateKey("polaris_profile_banner"))
 +    private val codec = Json { ignoreUnknownKeys = true }
@@ -111656,17 +111657,13 @@ index 0aa98a662d0c4dd066177f0124d9bab406b76984..41114d7f64d1ed7a063b02e41f2afea2
 +    fun getAvatarUri(): String? = avatar.get().ifBlank { null }
 +
 +    fun setAvatarUri(value: String?): Boolean = commitImage(avatar, value)
++
++    fun getBannerUri(): String? = banner.get().ifBlank { null }
++
++    fun setBannerUri(value: String?): Boolean = commitImage(banner, value)
  
 -class ProfilePreferences(context: Application = Injekt.get()) {
 -    private val prefs: SharedPreferences = context.getSharedPreferences("yomotsu_profile_prefs", Context.MODE_PRIVATE)
-+    fun getBannerUri(): String? = banner.get().ifBlank { null }
- 
--    fun getUsername(): String = prefs.getString("username", "Veterano Yomotsu") ?: "Veterano Yomotsu"
--    fun setUsername(name: String) = prefs.edit().putString("username", name).apply()
-+    fun setBannerUri(value: String?): Boolean = commitImage(banner, value)
- 
--    fun getEquippedTitleId(): String? = prefs.getString("equipped_title_id", null)
--    fun setEquippedTitleId(id: String) = prefs.edit().putString("equipped_title_id", id).apply()
 +    private fun commitImage(preference: Preference<String>, value: String?): Boolean {
 +        val previous = preference.get()
 +        val saved = value.orEmpty()
@@ -111678,8 +111675,8 @@ index 0aa98a662d0c4dd066177f0124d9bab406b76984..41114d7f64d1ed7a063b02e41f2afea2
 +        return true
 +    }
  
--    fun getBannerUri(): String? = prefs.getString("banner_uri", null)
--    fun setBannerUri(uri: String?) = prefs.edit().putString("banner_uri", uri).apply()
+-    fun getUsername(): String = prefs.getString("username", "Veterano Yomotsu") ?: "Veterano Yomotsu"
+-    fun setUsername(name: String) = prefs.edit().putString("username", name).apply()
 +    fun getProgress(): ProfileProgress? =
 +        runCatching {
 +                val value = progress.get()
@@ -111687,6 +111684,24 @@ index 0aa98a662d0c4dd066177f0124d9bab406b76984..41114d7f64d1ed7a063b02e41f2afea2
 +                codec.decodeFromString(ProfileProgress.serializer(), value)
 +            }
 +            .getOrNull()
+ 
+-    fun getEquippedTitleId(): String? = prefs.getString("equipped_title_id", null)
+-    fun setEquippedTitleId(id: String) = prefs.edit().putString("equipped_title_id", id).apply()
++    internal fun getCachedSnapshot(): ProfileRepository.Snapshot? =
++        runCatching {
++            val raw = cachedSnapshot.get()
++            require(raw.isNotEmpty() && raw.length <= 1024)
++            codec.decodeFromString(ProfileRepository.Snapshot.serializer(), raw).takeIf {
++                it.read >= 0 && it.works >= 0 && it.xp == getProgress()?.xp
++            }
++        }.getOrNull()
+ 
+-    fun getBannerUri(): String? = prefs.getString("banner_uri", null)
+-    fun setBannerUri(uri: String?) = prefs.edit().putString("banner_uri", uri).apply()
++    internal fun setCachedSnapshot(snapshot: ProfileRepository.Snapshot) {
++        val encoded = codec.encodeToString(ProfileRepository.Snapshot.serializer(), snapshot)
++        if (cachedSnapshot.get() != encoded) cachedSnapshot.set(encoded)
++    }
  
 -    fun getAvatarUri(): String? = prefs.getString("avatar_uri", null)
 -    fun setAvatarUri(uri: String?) = prefs.edit().putString("avatar_uri", uri).apply()
@@ -111696,15 +111711,16 @@ index 0aa98a662d0c4dd066177f0124d9bab406b76984..41114d7f64d1ed7a063b02e41f2afea2
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/profile/ProfileRepository.kt b/app/src/main/java/eu/kanade/tachiyomi/data/profile/ProfileRepository.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..5ce1c687aae9f5b89bfe19e2712ac71488e5e6c5
+index 0000000000000000000000000000000000000000..bc3a2afdd901d356b30dcec552c45c7dec911f08
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/profile/ProfileRepository.kt
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,75 @@
 +package eu.kanade.tachiyomi.data.profile
 +
 +import android.app.Application
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
++import kotlinx.serialization.Serializable
 +import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 +import tachiyomi.domain.manga.interactor.GetLibraryManga
 +import uy.kohesive.injekt.Injekt
@@ -111715,6 +111731,7 @@ index 0000000000000000000000000000000000000000..5ce1c687aae9f5b89bfe19e2712ac714
 +    private val lock = Mutex()
 +    private val reads = mutableMapOf<Long, Long>()
 +
++    @Serializable
 +    data class Snapshot(
 +        val xp: Long,
 +        val read: Long,
@@ -111770,7 +111787,7 @@ index 0000000000000000000000000000000000000000..5ce1c687aae9f5b89bfe19e2712ac714
 +                } else PolarisLevelManager.advance(previous, count)
 +            preferences.setProgress(progress)
 +            val achievements = ProfileAchievementStore.record(Injekt.get(), library)
-+            Snapshot(progress.xp, count, library.size, achievements)
++            Snapshot(progress.xp, count, library.size, achievements).also(preferences::setCachedSnapshot)
 +        }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/profile/YomotsuAchievementManager.kt b/app/src/main/java/eu/kanade/tachiyomi/data/profile/YomotsuAchievementManager.kt
@@ -133656,10 +133673,10 @@ index 0000000000000000000000000000000000000000..15c633d6c8d6d112e8ef30c9f44cdcf3
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/profile/UserProfileViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/UserProfileViewModel.kt
-index 21379f9540d6cd1fef5857d158ff788d00591fa5..5aeff4be786de7eb1aaed4a997850e926bcafcb5 100644
+index 21379f9540d6cd1fef5857d158ff788d00591fa5..0008ecf8c44854364f85e1d9cba5dd69a9ee6ca0 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/profile/UserProfileViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/UserProfileViewModel.kt
-@@ -2,144 +2,154 @@ package eu.kanade.tachiyomi.ui.profile
+@@ -2,144 +2,156 @@ package eu.kanade.tachiyomi.ui.profile
  
  import android.app.Application
  import android.net.Uri
@@ -133750,7 +133767,23 @@ index 21379f9540d6cd1fef5857d158ff788d00591fa5..5aeff4be786de7eb1aaed4a997850e92
 -
 -            val unlocked = YomotsuAchievementManager.ALL_ACHIEVEMENTS.filter {
 -                it.isUnlocked(readChapterCount, totalMangas, downloadCount)
--            }
++    fun loadProfile() {
++        loading?.cancel()
++        loading =
++            viewModelScope.launch(Dispatchers.IO) {
++                try {
++                    if (state.value !is UserProfileState.Success) {
++                        preferences.getCachedSnapshot()?.let(::showProfile)
++                    }
++                    showProfile(ProfileRepository.snapshot(context, refreshAll = true))
++                } catch (cancelled: CancellationException) {
++                    throw cancelled
++                } catch (_: Exception) {
++                    mutableState.update {
++                        if (it is UserProfileState.Success) it else UserProfileState.Error
++                    }
++                }
+             }
 -            val locked = YomotsuAchievementManager.ALL_ACHIEVEMENTS.filterNot {
 -                it.isUnlocked(readChapterCount, totalMangas, downloadCount)
 -            }
@@ -133768,49 +133801,33 @@ index 21379f9540d6cd1fef5857d158ff788d00591fa5..5aeff4be786de7eb1aaed4a997850e92
 -                    avatarUri = profilePreferences.getAvatarUri(),
 -                    bannerUri = profilePreferences.getBannerUri()
 -                )
-+    fun loadProfile() {
-+        loading?.cancel()
-+        loading =
-+            viewModelScope.launch(Dispatchers.IO) {
-+                try {
-+                    val stats = ProfileRepository.snapshot(context, refreshAll = true)
-+                    val level = PolarisLevelManager.calculateLevelFromXp(stats.xp)
-+                    mutableState.update {
-+                        UserProfileState.Success(
-+                            username =
-+                                preferences.getUsername().ifBlank {
-+                                    context.stringResource(MR.strings.polaris_profile_default_name)
-+                                },
-+                            totalXp = stats.xp,
-+                            totalChaptersRead = stats.read,
-+                            totalMangas = stats.works,
-+                            achievementProgress = stats.achievements,
-+                            unlockedIcons =
-+                                eu.kanade.tachiyomi.util.system.LauncherIconManager.refreshRewards(
-+                                    Injekt.get<eu.kanade.domain.ui.UiPreferences>()
-+                                ),
-+                            equippedTitle =
-+                                PolarisLevelManager.equippedTitle(
-+                                    preferences.getEquippedTitleId(),
-+                                    level,
-+                                ),
-+                            unlockedTitles = PolarisLevelManager.getUnlockedTitles(level),
-+                            avatarUri = images.owned(preferences.getAvatarUri())?.absolutePath,
-+                            bannerUri = images.owned(preferences.getBannerUri())?.absolutePath,
-+                        )
-+                    }
-+                } catch (cancelled: CancellationException) {
-+                    throw cancelled
-+                } catch (_: Exception) {
-+                    mutableState.update { UserProfileState.Error }
-+                }
-             }
+-            }
 -        }
--    }
--
+     }
+ 
 -    fun setEquippedTitle(title: YomotsuTitle) {
 -        profilePreferences.setEquippedTitleId(title.name)
 -        loadProfile()
++    private fun showProfile(stats: ProfileRepository.Snapshot) {
++        val level = PolarisLevelManager.calculateLevelFromXp(stats.xp)
++        mutableState.update {
++            UserProfileState.Success(
++                username = preferences.getUsername().ifBlank {
++                    context.stringResource(MR.strings.polaris_profile_default_name)
++                },
++                totalXp = stats.xp,
++                totalChaptersRead = stats.read,
++                totalMangas = stats.works,
++                achievementProgress = stats.achievements,
++                unlockedIcons = eu.kanade.tachiyomi.util.system.LauncherIconManager.refreshRewards(
++                    Injekt.get<eu.kanade.domain.ui.UiPreferences>(),
++                ),
++                equippedTitle = PolarisLevelManager.equippedTitle(preferences.getEquippedTitleId(), level),
++                unlockedTitles = PolarisLevelManager.getUnlockedTitles(level),
++                avatarUri = images.owned(preferences.getAvatarUri())?.absolutePath,
++                bannerUri = images.owned(preferences.getBannerUri())?.absolutePath,
++            )
++        }
      }
  
 -    fun setAvatarUri(uriString: String?) {
