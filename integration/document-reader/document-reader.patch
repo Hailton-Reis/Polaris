@@ -124515,10 +124515,10 @@ index 0000000000000000000000000000000000000000..f9490a622c5e35b6eed29cfdd9988a4a
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7a1aaa88d6dede923d11ae42717e8201537af4ba
+index 0000000000000000000000000000000000000000..d62228457cbacd9bab55821441ccd6cf31a546d7
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
-@@ -0,0 +1,346 @@
+@@ -0,0 +1,355 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import eu.kanade.tachiyomi.source.selection.ReviewedLibraryTitles
@@ -124668,15 +124668,24 @@ index 0000000000000000000000000000000000000000..7a1aaa88d6dede923d11ae42717e8201
 +    private suspend fun findExactWork(title: String, saved: HttpUrl): SManga? {
 +        val original = SourceMatching.restoredSearchTitle(title)
 +        val aliases = if (profile.repairAstratoons) ReviewedLibraryTitles.relatedTitles(original) else emptyList()
++        val savedRoute = workRoute(saved)
++        var match: SManga? = null
 +        for (query in (listOf(original) + aliases).distinctBy(SourceMatching::restoredTitle)) {
-+            val matches = getSearchManga(1, query, FilterList()).mangas
-+                .filter { compatibleWorkTitle(it.title, title) && webUrl(it.url) != saved }
-+                .distinctBy { webUrl(it.url) }
-+            val match = matches.singleOrNull() ?: continue
-+            return match
++            val candidates = getSearchManga(1, query, FilterList()).mangas
++            for (candidate in candidates) {
++                if (!compatibleWorkTitle(candidate.title, title)) continue
++                val route = workRoute(webUrl(candidate.url))
++                if (route == savedRoute) continue
++                val previous = match
++                if (previous != null && workRoute(webUrl(previous.url)) != route) return null
++                match = candidate
++            }
 +        }
-+        return null
++        return match
 +    }
++
++    private fun workRoute(url: HttpUrl): String =
++        if (profile.repairAstratoons) astratoonsWorkRoute(url.encodedPath) else url.toString()
 +
 +    private fun chapter(link: Element): SChapter? {
 +        val url = parsedLink(link, "href", setOf(origin.host)) ?: return null
@@ -124867,10 +124876,10 @@ index 0000000000000000000000000000000000000000..7a1aaa88d6dede923d11ae42717e8201
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..ed8a4507fbf21b9d918efc6e998b94cf146b3f74
+index 0000000000000000000000000000000000000000..fac2361ec72b9e56eea83ff70c30603b0c5cff83
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,144 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import kotlinx.serialization.Serializable
@@ -124986,6 +124995,9 @@ index 0000000000000000000000000000000000000000..ed8a4507fbf21b9d918efc6e998b94cf
 +    if (ReviewedLibraryTitles.find(SourceMatching.restoredSearchTitle(title))?.id == "94e6f5a4-a215-4f5b-ae82-febc560be66d") {
 +        WorkSourceHint(ASTRATOONS_SOURCE_ID, "/o-vilao-a-ser-morto/")
 +    } else null
++
++internal fun astratoonsWorkRoute(path: String): String =
++    path.trim('/').removePrefix("manga/")
 +
 +private val astratoonsChapterPattern = Regex("^/(?:manga/)?([a-z0-9-]+)/(?:capitulo|chapter)[/-]([0-9]+(?:[.-][0-9]+)?)/?$")
 +
@@ -183138,10 +183150,10 @@ index 0000000000000000000000000000000000000000..7d49e102eb6922bec577b3b0913cf560
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..800685196d2cfe589698921ab2528a9a871d2149
+index 0000000000000000000000000000000000000000..d416ffb08596e4f08f20b1ccbfcde7d2aa4f134b
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,119 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import eu.kanade.tachiyomi.source.model.SChapter
@@ -183179,6 +183191,12 @@ index 0000000000000000000000000000000000000000..800685196d2cfe589698921ab2528a9a
 +        assertNull(canonicalAstratoonsChapterPath("/other-page/250/"))
 +        assertEquals(astratoonsReviewedHint("O vilão a ser morto"), astratoonsReviewedHint("Villain to Kill"))
 +        assertEquals("/o-vilao-a-ser-morto/", astratoonsReviewedHint("O vilão a ser morto")?.path)
++    }
++
++    @Test
++    fun `legacy and current prefixes identify the same Astratoons work route`() {
++        assertEquals(astratoonsWorkRoute("/gacha-ilimitado/"), astratoonsWorkRoute("/manga/gacha-ilimitado"))
++        assertNotEquals(astratoonsWorkRoute("/gacha-ilimitado"), astratoonsWorkRoute("/manga/gacha-ilimitado-remake"))
 +    }
 +
 +    @Test
