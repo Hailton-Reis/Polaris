@@ -95554,7 +95554,7 @@ index e0938738fb6191234a283c7ffb82d52ffccad26d..f93a68b6434eef47824061d8360badc8
                  }
              }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
-index 31cbd6dac1dcdaf63db4dbef6bc056ea5b9a4da2..177870c32ed08956df2a1f4f7113493b4df82cd5 100644
+index 31cbd6dac1dcdaf63db4dbef6bc056ea5b9a4da2..aa101799ce4eab31f812e3a6f01181dc0fa7ceec 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/SettingsAdvancedScreen.kt
 @@ -8,9 +8,6 @@ import android.webkit.WebStorage
@@ -95567,7 +95567,7 @@ index 31cbd6dac1dcdaf63db4dbef6bc056ea5b9a4da2..177870c32ed08956df2a1f4f7113493b
  import androidx.compose.runtime.Composable
  import androidx.compose.runtime.ReadOnlyComposable
  import androidx.compose.runtime.getValue
-@@ -26,9 +23,17 @@ import cafe.adriel.voyager.navigator.LocalNavigator
+@@ -26,9 +23,16 @@ import cafe.adriel.voyager.navigator.LocalNavigator
  import cafe.adriel.voyager.navigator.currentOrThrow
  import eu.kanade.domain.base.BasePreferences
  import eu.kanade.domain.extension.interactor.TrustExtension
@@ -95580,12 +95580,11 @@ index 31cbd6dac1dcdaf63db4dbef6bc056ea5b9a4da2..177870c32ed08956df2a1f4f7113493b
  import eu.kanade.presentation.more.settings.screen.debug.DebugInfoScreen
 +import eu.kanade.presentation.more.settings.screen.data.DailyDiagnosticsPreference
 +import eu.kanade.tachiyomi.BuildConfig
-+import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
 +import eu.kanade.translation.GlossaryStandbyJob
  import eu.kanade.tachiyomi.data.download.DownloadCache
  import eu.kanade.tachiyomi.data.library.MetadataUpdateJob
  import eu.kanade.tachiyomi.network.NetworkHelper
-@@ -46,15 +51,14 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
+@@ -46,14 +50,10 @@ import eu.kanade.tachiyomi.network.PREF_DOH_QUAD101
  import eu.kanade.tachiyomi.network.PREF_DOH_QUAD9
  import eu.kanade.tachiyomi.network.PREF_DOH_SHECAN
  import eu.kanade.tachiyomi.ui.more.OnboardingScreen
@@ -95596,47 +95595,30 @@ index 31cbd6dac1dcdaf63db4dbef6bc056ea5b9a4da2..177870c32ed08956df2a1f4f7113493b
  import eu.kanade.tachiyomi.util.system.powerManager
  import eu.kanade.tachiyomi.util.system.setDefaultSettings
  import eu.kanade.tachiyomi.util.system.toast
-+import kotlinx.coroutines.CancellationException
- import kotlinx.coroutines.launch
+-import kotlinx.coroutines.launch
  import logcat.LogPriority
-+import mihon.domain.extension.repository.ExtensionStoreRepository
  import okhttp3.Headers
  import tachiyomi.core.common.util.lang.launchNonCancellable
- import tachiyomi.core.common.util.lang.withUIContext
-@@ -62,7 +66,10 @@ import tachiyomi.core.common.util.system.ImageUtil
- import tachiyomi.core.common.util.system.logcat
+@@ -63,6 +63,7 @@ import tachiyomi.core.common.util.system.logcat
  import tachiyomi.domain.library.service.LibraryPreferences
  import tachiyomi.domain.manga.interactor.ResetViewerFlags
-+import tachiyomi.domain.manga.repository.MangaRepository
-+import tachiyomi.domain.source.service.SourceManager
  import tachiyomi.i18n.MR
 +import tachiyomi.i18n.at.ATMR
  import tachiyomi.presentation.core.i18n.stringResource
  import tachiyomi.presentation.core.util.collectAsState
  import uy.kohesive.injekt.Injekt
-@@ -84,17 +91,74 @@ object SettingsAdvancedScreen : SearchableSettings {
+@@ -77,24 +78,61 @@ object SettingsAdvancedScreen : SearchableSettings {
+ 
+     @Composable
+     override fun getPreferences(): List<Preference> {
+-        val scope = rememberCoroutineScope()
+         val context = LocalContext.current
+         val navigator = LocalNavigator.currentOrThrow
+ 
          val basePreferences = remember { Injekt.get<BasePreferences>() }
          val networkPreferences = remember { Injekt.get<NetworkPreferences>() }
          val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
 +        val sendCrashReport = rememberCrashReportSender()
-+
-+        val exportDiagnostics = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-+            if (uri != null) {
-+                scope.launch {
-+                    try {
-+                        AdvancedDiagnostics.export(
-+                            context, uri, Injekt.get<ExtensionStoreRepository>(),
-+                            Injekt.get<MangaRepository>(), Injekt.get<SourceManager>(),
-+                        )
-+                        context.toast(ATMR.strings.polaris_diagnostics_saved)
-+                    } catch (error: CancellationException) {
-+                        throw error
-+                    } catch (_: Exception) {
-+                        context.toast(ATMR.strings.polaris_diagnostics_error)
-+                    }
-+                }
-+            }
-+        }
  
          return listOf(
              Preference.PreferenceItem.TextPreference(
@@ -95676,10 +95658,9 @@ index 31cbd6dac1dcdaf63db4dbef6bc056ea5b9a4da2..177870c32ed08956df2a1f4f7113493b
 +                title = stringResource(ATMR.strings.polaris_diagnostics_daily_title),
 +                content = { DailyDiagnosticsPreference() },
 +            ),
-+            Preference.PreferenceItem.TextPreference(
-+                title = stringResource(ATMR.strings.polaris_diagnostics_export),
-+                subtitle = stringResource(ATMR.strings.polaris_diagnostics_export_summary),
-+                onClick = { exportDiagnostics.launch("Polaris-diagnostico-${System.currentTimeMillis()}.json") },
++            Preference.PreferenceItem.CustomPreference(
++                title = stringResource(ATMR.strings.polaris_diagnostics_send_now),
++                content = { DailyDiagnosticsPreference(manual = true) },
 +            ),
 +            Preference.PreferenceItem.TextPreference(
 +                title = stringResource(ATMR.strings.polaris_crash_save),
@@ -95695,7 +95676,7 @@ index 31cbd6dac1dcdaf63db4dbef6bc056ea5b9a4da2..177870c32ed08956df2a1f4f7113493b
              Preference.PreferenceItem.SwitchPreference(
                  preference = networkPreferences.verboseLogging,
                  title = stringResource(MR.strings.pref_verbose_logging),
-@@ -126,8 +190,8 @@ object SettingsAdvancedScreen : SearchableSettings {
+@@ -126,8 +164,8 @@ object SettingsAdvancedScreen : SearchableSettings {
              getNetworkGroup(networkPreferences = networkPreferences),
              getLibraryGroup(libraryPreferences = libraryPreferences),
              getReaderGroup(basePreferences = basePreferences),
@@ -95706,7 +95687,7 @@ index 31cbd6dac1dcdaf63db4dbef6bc056ea5b9a4da2..177870c32ed08956df2a1f4f7113493b
      }
  
      @Composable
-@@ -382,64 +446,15 @@ object SettingsAdvancedScreen : SearchableSettings {
+@@ -382,64 +420,15 @@ object SettingsAdvancedScreen : SearchableSettings {
      }
  
      @Composable
@@ -99887,10 +99868,10 @@ index 2d1e6b24c8eb44a0c71e0e4f842f9c42452a5717..08a857efbc711d0cc5b4360a7b64f337
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..da098dfcd733f9dc98bc86a8e4808bb26cececde
+index 0000000000000000000000000000000000000000..760e99529130947324f664bc788634168ed68fd1
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,206 @@
 +package eu.kanade.presentation.more.settings.screen.data
 +
 +import android.app.Activity
@@ -99936,7 +99917,7 @@ index 0000000000000000000000000000000000000000..da098dfcd733f9dc98bc86a8e4808bb2
 +import uy.kohesive.injekt.api.get
 +
 +@Composable
-+internal fun DailyDiagnosticsPreference() {
++internal fun DailyDiagnosticsPreference(manual: Boolean = false) {
 +    val activity = LocalActivity.current ?: return
 +    val context = activity.applicationContext
 +    val auth = remember(activity) { Identity.getAuthorizationClient(activity) }
@@ -99952,13 +99933,20 @@ index 0000000000000000000000000000000000000000..da098dfcd733f9dc98bc86a8e4808bb2
 +    var busy by remember { mutableStateOf(false) }
 +    var error by remember { mutableStateOf(false) }
 +    var review by remember { mutableStateOf(false) }
++    var sent by remember { mutableStateOf(false) }
 +
 +    suspend fun finish(result: AuthorizationResult) {
 +        val token = checkNotNull(result.accessToken)
 +        check(DriveLibrarySyncStore.DIAGNOSTICS_SCOPE in result.grantedScopes)
-+        val account = DriveLibrarySyncStore(token).account().permissionId
++        val store = DriveLibrarySyncStore(token)
++        val account = store.account().permissionId
 +        check(account == AutomaticLibrarySync.connectedAccount(context))
-+        DailyDiagnosticsJob.enable(context, account)
++        if (manual) {
++            DailyDiagnosticsJob.sendManual(context, store, account)
++            sent = true
++        } else {
++            DailyDiagnosticsJob.enable(context, account)
++        }
 +    }
 +
 +    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -99978,6 +99966,7 @@ index 0000000000000000000000000000000000000000..da098dfcd733f9dc98bc86a8e4808bb2
 +    fun authorize() {
 +        busy = true
 +        error = false
++        sent = false
 +        scope.launch {
 +            try {
 +                val result = auth.authorize(
@@ -99999,49 +99988,68 @@ index 0000000000000000000000000000000000000000..da098dfcd733f9dc98bc86a8e4808bb2
 +        }
 +    }
 +
-+    val title = stringResource(ATMR.strings.polaris_diagnostics_daily_title)
++    val title = stringResource(
++        if (manual) ATMR.strings.polaris_diagnostics_send_now else ATMR.strings.polaris_diagnostics_daily_title,
++    )
++    val canSend = sync.connected && collect && !incognito
 +    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-+            Column(Modifier.weight(1f)) {
-+                Text(title, style = MaterialTheme.typography.bodyLarge)
-+                Text(
-+                    stringResource(
-+                        when {
-+                            !sync.connected -> ATMR.strings.polaris_diagnostics_daily_needs_account
-+                            !collect -> ATMR.strings.polaris_diagnostics_daily_needs_collection
-+                            incognito -> ATMR.strings.polaris_diagnostics_daily_paused
-+                            else -> ATMR.strings.polaris_diagnostics_daily_summary
-+                        }
-+                    ),
-+                    style = MaterialTheme.typography.bodySmall,
++        if (manual) {
++            OutlinedButton(onClick = { review = true }, enabled = canSend && !busy) {
++                Text(title)
++            }
++            val feedback = when {
++                busy -> ATMR.strings.polaris_diagnostics_sending
++                error -> ATMR.strings.polaris_diagnostics_daily_failed
++                sent -> ATMR.strings.polaris_diagnostics_sent
++                !sync.connected -> ATMR.strings.polaris_diagnostics_daily_needs_account
++                !collect -> ATMR.strings.polaris_diagnostics_daily_needs_collection
++                incognito -> ATMR.strings.polaris_diagnostics_daily_paused
++                else -> null
++            }
++            if (feedback != null) Text(stringResource(feedback))
++        } else {
++            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
++                Column(Modifier.weight(1f)) {
++                    Text(title, style = MaterialTheme.typography.bodyLarge)
++                    Text(
++                        stringResource(
++                            when {
++                                !sync.connected -> ATMR.strings.polaris_diagnostics_daily_needs_account
++                                !collect -> ATMR.strings.polaris_diagnostics_daily_needs_collection
++                                incognito -> ATMR.strings.polaris_diagnostics_daily_paused
++                                else -> ATMR.strings.polaris_diagnostics_daily_summary
++                            }
++                        ),
++                        style = MaterialTheme.typography.bodySmall,
++                    )
++                }
++                Switch(
++                    checked = sending.enabled && sync.connected,
++                    enabled = !busy && (sending.enabled || sync.connected && collect && !incognito),
++                    onCheckedChange = { enabled ->
++                        if (enabled) review = true else DailyDiagnosticsJob.disable(context, clearHistory = false)
++                    },
 +                )
 +            }
-+            Switch(
-+                checked = sending.enabled && sync.connected,
-+                enabled = !busy && (sending.enabled || sync.connected && collect && !incognito),
-+                onCheckedChange = { enabled ->
-+                    if (enabled) review = true else DailyDiagnosticsJob.disable(context, clearHistory = false)
-+                },
-+            )
-+        }
-+        if (sending.enabled && sending.lastUpload > 0) {
-+            Text(stringResource(ATMR.strings.polaris_diagnostics_daily_last, relativeTimeSpanString(sending.lastUpload)))
-+        }
-+        if (sending.enabled && sending.folderId != null) {
-+            TextButton(onClick = { openUri.openUri("https://drive.google.com/drive/folders/${sending.folderId}") }) {
-+                Text(stringResource(ATMR.strings.polaris_diagnostics_daily_folder))
++            if (sending.enabled && sending.lastUpload > 0) {
++                Text(stringResource(ATMR.strings.polaris_diagnostics_daily_last, relativeTimeSpanString(sending.lastUpload)))
 +            }
-+        }
-+        if (error || sending.enabled && sending.error != null) {
-+            Text(
-+                stringResource(
-+                    if (sending.error == "reconnect") ATMR.strings.polaris_diagnostics_daily_reconnect
-+                    else ATMR.strings.polaris_diagnostics_daily_failed,
-+                ),
-+            )
-+            if (sync.connected && collect && !incognito) {
-+                OutlinedButton(onClick = { review = true }, enabled = !busy) {
-+                    Text(stringResource(ATMR.strings.polaris_sync_reconnect))
++            if (sending.enabled && sending.folderId != null) {
++                TextButton(onClick = { openUri.openUri("https://drive.google.com/drive/folders/${sending.folderId}") }) {
++                    Text(stringResource(ATMR.strings.polaris_diagnostics_daily_folder))
++                }
++            }
++            if (error || sending.enabled && sending.error != null) {
++                Text(
++                    stringResource(
++                        if (sending.error == "reconnect") ATMR.strings.polaris_diagnostics_daily_reconnect
++                        else ATMR.strings.polaris_diagnostics_daily_failed,
++                    ),
++                )
++                if (sync.connected && collect && !incognito) {
++                    OutlinedButton(onClick = { review = true }, enabled = !busy) {
++                        Text(stringResource(ATMR.strings.polaris_sync_reconnect))
++                    }
 +                }
 +            }
 +        }
@@ -100050,7 +100058,12 @@ index 0000000000000000000000000000000000000000..da098dfcd733f9dc98bc86a8e4808bb2
 +        AlertDialog(
 +            onDismissRequest = { review = false },
 +            title = { Text(title) },
-+            text = { Text(stringResource(ATMR.strings.polaris_diagnostics_daily_consent)) },
++            text = {
++                Text(stringResource(
++                    if (manual) ATMR.strings.polaris_diagnostics_manual_consent
++                    else ATMR.strings.polaris_diagnostics_daily_consent,
++                ))
++            },
 +            confirmButton = {
 +                TextButton(onClick = {
 +                    review = false
@@ -106597,10 +106610,10 @@ index 0000000000000000000000000000000000000000..e44cba61fdd6bd39f7865010246a5b82
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..c35c4f32be2cff18d85aff2a401cf8830f36c206
+index 0000000000000000000000000000000000000000..9d8b1560ec249af01e57670794aa71a11ecb42f8
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,204 @@
 +package eu.kanade.tachiyomi.data.diagnostics
 +
 +import android.content.Context
@@ -106645,7 +106658,6 @@ index 0000000000000000000000000000000000000000..c35c4f32be2cff18d85aff2a401cf883
 +            AutomaticLibrarySync.connectedAccount(context) == account && AdvancedDiagnostics.isCollecting
 +
 +        if (!authorized() || dayAlreadySent(state.getString(LAST_DAY, null), day)) return@withContext Result.success()
-+        val export = File(context.cacheDir, "daily-drive-diagnostic.json")
 +        try {
 +            val sync = AutomaticLibrarySync.status(context)
 +            val result = Identity.getAuthorizationClient(context).authorize(
@@ -106673,13 +106685,9 @@ index 0000000000000000000000000000000000000000..c35c4f32be2cff18d85aff2a401cf883
 +                    }
 +                }
 +            }
-+            AdvancedDiagnostics.export(
-+                context, export.toUri(), Injekt.get<ExtensionStoreRepository>(),
-+                Injekt.get<MangaRepository>(), Injekt.get<SourceManager>(),
-+            )
-+            if (!authorized()) return@withContext Result.success()
-+            store.publishDiagnostic(id, folder, device, day, export, ::authorized)
-+            if (authorized()) recordUpload(state, folder, day)
++            if (uploadReport(context, store, id, folder, device, day, authorized = ::authorized)) {
++                recordUpload(state, folder, day)
++            }
 +            Result.success()
 +        } catch (error: CancellationException) {
 +            throw error
@@ -106692,8 +106700,6 @@ index 0000000000000000000000000000000000000000..c35c4f32be2cff18d85aff2a401cf883
 +            }
 +        } catch (_: Exception) {
 +            if (authorized()) retry(state, account) else Result.success()
-+        } finally {
-+            export.delete()
 +        }
 +    }
 +
@@ -106731,6 +106737,45 @@ index 0000000000000000000000000000000000000000..c35c4f32be2cff18d85aff2a401cf883
 +
 +        internal fun dayAlreadySent(lastDay: String?, day: LocalDate): Boolean =
 +            lastDay?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { !it.isBefore(day) } == true
++
++        internal suspend fun sendManual(context: Context, store: DriveLibrarySyncStore, account: String) =
++            withContext(Dispatchers.IO) {
++                fun authorized() =
++                    AutomaticLibrarySync.connectedAccount(context) == account && AdvancedDiagnostics.isCollecting
++
++                check(authorized())
++                val folder = store.diagnosticFolder()
++                val id = store.reserveDiagnosticId()
++                check(uploadReport(
++                    context, store, id, folder, AutomaticLibrarySync.deviceId(context),
++                    LocalDate.now(ZoneOffset.UTC), manual = true, authorized = ::authorized,
++                ))
++            }
++
++        private suspend fun uploadReport(
++            context: Context,
++            store: DriveLibrarySyncStore,
++            id: String,
++            folder: String,
++            device: String,
++            day: LocalDate,
++            manual: Boolean = false,
++            authorized: () -> Boolean,
++        ): Boolean {
++            if (!authorized()) return false
++            val export = File.createTempFile("drive-diagnostic-", ".json", context.cacheDir)
++            try {
++                AdvancedDiagnostics.export(
++                    context, export.toUri(), Injekt.get<ExtensionStoreRepository>(),
++                    Injekt.get<MangaRepository>(), Injekt.get<SourceManager>(),
++                )
++                if (!authorized()) return false
++                store.publishDiagnostic(id, folder, device, day, export, manual, authorized)
++                return authorized()
++            } finally {
++                export.delete()
++            }
++        }
 +
 +        internal fun status(context: Context): Status = preferences(context).let { state ->
 +            val connected = AutomaticLibrarySync.connectedAccount(context)
@@ -113089,10 +113134,10 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..3b9e5256e84eead94ed7b2b981b0ca3e0df3e933
+index 0000000000000000000000000000000000000000..88676589cfff1c216f7723a882bee667b190498c
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,406 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
@@ -113255,18 +113300,20 @@ index 0000000000000000000000000000000000000000..3b9e5256e84eead94ed7b2b981b0ca3e
 +    }
 +
 +    suspend fun diagnosticFolder(): String = withContext(Dispatchers.IO) {
-+        val query = filesUrl.newBuilder()
-+            .addQueryParameter("spaces", "drive")
-+            .addQueryParameter("q", "trashed = false and name = '$DIAGNOSTIC_FOLDER' and mimeType = '$FOLDER_TYPE'")
-+            .addQueryParameter("fields", "files(id)")
-+            .addQueryParameter("orderBy", "createdTime")
-+            .addQueryParameter("pageSize", "1")
-+            .build()
-+        val existing = json.decodeFromString<FileList>(execute(request(query).build(), MAX_METADATA)).files
-+        existing.firstOrNull()?.let { return@withContext validFileId(it.id) }
-+        val url = filesUrl.newBuilder().addQueryParameter("fields", "id").build()
-+        val data = json.encodeToString(DiagnosticMetadata(name = DIAGNOSTIC_FOLDER, mimeType = FOLDER_TYPE))
-+        parseDiagnosticId(execute(request(url).post(data.toRequestBody(jsonType)).build(), MAX_METADATA))
++        diagnosticFolderLock.withLock {
++            val query = filesUrl.newBuilder()
++                .addQueryParameter("spaces", "drive")
++                .addQueryParameter("q", "trashed = false and name = '$DIAGNOSTIC_FOLDER' and mimeType = '$FOLDER_TYPE'")
++                .addQueryParameter("fields", "files(id)")
++                .addQueryParameter("orderBy", "createdTime")
++                .addQueryParameter("pageSize", "1")
++                .build()
++            val existing = json.decodeFromString<FileList>(execute(request(query).build(), MAX_METADATA)).files
++            existing.firstOrNull()?.let { return@withLock validFileId(it.id) }
++            val url = filesUrl.newBuilder().addQueryParameter("fields", "id").build()
++            val data = json.encodeToString(DiagnosticMetadata(name = DIAGNOSTIC_FOLDER, mimeType = FOLDER_TYPE))
++            parseDiagnosticId(execute(request(url).post(data.toRequestBody(jsonType)).build(), MAX_METADATA))
++        }
 +    }
 +
 +    suspend fun diagnosticAlreadySaved(folder: String, deviceId: String, day: LocalDate): Boolean =
@@ -113297,11 +113344,13 @@ index 0000000000000000000000000000000000000000..3b9e5256e84eead94ed7b2b981b0ca3e
 +        deviceId: String,
 +        day: LocalDate,
 +        file: File,
++        manual: Boolean = false,
 +        authorized: () -> Boolean,
 +    ) = withContext(Dispatchers.IO) {
 +        validFileId(id)
 +        validFileId(folder)
-+        val name = diagnosticName(deviceId, day)
++        val dailyName = diagnosticName(deviceId, day)
++        val name = if (manual) "${dailyName.removeSuffix(".json")}-manual-$id.json" else dailyName
 +        val metadata = DiagnosticMetadata(id, name, "application/json", listOf(folder))
 +        val content = file.asRequestBody(jsonType)
 +        check(file.length() in 1..MAX_EXPANDED_BYTES)
@@ -113471,6 +113520,7 @@ index 0000000000000000000000000000000000000000..3b9e5256e84eead94ed7b2b981b0ca3e
 +        const val SCOPE = "https://www.googleapis.com/auth/drive.appdata"
 +        private const val FILE_NAME = "polaris-library-v1.json"
 +        private val writer = Mutex()
++        private val diagnosticFolderLock = Mutex()
 +        private val newestFile = compareBy<DriveFile> { it.modifiedTime?.let(Instant::parse) ?: Instant.MIN }
 +            .thenBy { it.id }
 +        private const val DEVICE_PREFIX = "polaris-device-"
@@ -182194,10 +182244,10 @@ index 0000000000000000000000000000000000000000..02815688257c59b12d0dcc33a45c2664
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7926788e58c1dfe6e10fac938b3e2bdaf6909e3c
+index 0000000000000000000000000000000000000000..cd138a85883a7585f33e96095e741b90146db6dc
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,82 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.File
@@ -182215,6 +182265,37 @@ index 0000000000000000000000000000000000000000..7926788e58c1dfe6e10fac938b3e2bda
 +
 +class DriveDailyDiagnosticsTest {
 +    @TempDir lateinit var temp: File
++
++    @Test
++    fun `manual upload uses the daily folder and a distinct name for every send`() = runTest {
++        val day = LocalDate.parse("2026-12-12")
++        val device = "a".repeat(64)
++        val report = File(temp, "manual.json").apply { writeText("""{"report":true}""") }
++        val uploaded = mutableListOf<String>()
++        val client = OkHttpClient.Builder().addInterceptor { chain ->
++            val request = chain.request()
++            val body = if (request.method == "POST") {
++                val wire = Buffer().also { requireNotNull(request.body).writeTo(it) }.readUtf8()
++                val id = if (uploaded.isEmpty()) "first-id" else "second-id"
++                val name = "Polaris-diagnostico-aaaaaaaaaaaa-$day-manual-$id.json"
++                assertTrue(wire.contains(name))
++                assertTrue(wire.contains("diagnostic-folder"))
++                uploaded += name
++                """{"id":"$id"}"""
++            } else {
++                assertTrue(request.url.queryParameter("q").orEmpty().contains("name = 'Polaris-diagnostico-aaaaaaaaaaaa-$day.json'"))
++                """{"files":[]}"""
++            }
++            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
++                .code(200).message("Drive").body(body.toResponseBody()).build()
++        }.build()
++        val drive = DriveLibrarySyncStore("test-token", client)
++        for (id in listOf("first-id", "second-id")) {
++            drive.publishDiagnostic(id, "diagnostic-folder", device, day, report, manual = true) { true }
++        }
++        assertEquals(2, uploaded.distinct().size)
++        assertEquals(false, drive.diagnosticAlreadySaved("diagnostic-folder", device, day))
++    }
 +
 +    @Test
 +    fun `an ambiguous Drive create reuses its reserved ID and validates the existing daily report`() = runTest {
@@ -205692,7 +205773,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..67a7832318f632d5979f734a5ee5e4f701861d9a 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..43e19d547a399231ba016b8c43ef52d40be02175 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -206103,10 +206184,10 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..67a7832318f632d5979f734a5ee5e4f7
 +    <string name="polaris_crash_description">Save the report to Drive or another location, or reopen Polaris.</string>
 +    <string name="polaris_diagnostics_collect">Advanced diagnostics</string>
 +    <string name="polaris_diagnostics_warning">May slow down Polaris. Records app screens, task states, errors and performance signals in this device’s cache. Paused in incognito mode. The export can include short text samples from translated pages provided by online sources and terms learned for the glossary.</string>
-+    <string name="polaris_diagnostics_export">Export diagnostics</string>
-+    <string name="polaris_diagnostics_export_summary">Save the recorded events, library titles, repositories and device state in a single file.</string>
-+    <string name="polaris_diagnostics_saved">Polaris diagnostics saved</string>
-+    <string name="polaris_diagnostics_error">Could not save Polaris diagnostics</string>
++    <string name="polaris_diagnostics_send_now">Send diagnostics now</string>
++    <string name="polaris_diagnostics_sending">Sending diagnostics to Google Drive…</string>
++    <string name="polaris_diagnostics_sent">Diagnostics sent to Google Drive.</string>
++    <string name="polaris_diagnostics_manual_consent">Send this diagnostic report to the private Polaris - Diagnósticos folder in the connected Google Drive account.</string>
 +    <string name="polaris_crash_save">Save crash report</string>
 +    <string name="polaris_crash_save_summary">Save the latest report to Drive or another location.</string>
 +    <string name="polaris_crash_saved">Polaris crash report saved</string>
@@ -206238,7 +206319,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..67a7832318f632d5979f734a5ee5e4f7
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..0e532ab5f9be4e60a2e39fbe58781a7a3601b557 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..6b01b4ab6b1d4411905ae987b1a2bcd77ce0be0f 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -206649,10 +206730,10 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..0e532ab5f9be4e60a2e39fbe58781a7a
 +    <string name="polaris_crash_description">Salve o relatório no Drive ou em outro local, ou reabra o Polaris.</string>
 +    <string name="polaris_diagnostics_collect">Coleta avançada de diagnóstico</string>
 +    <string name="polaris_diagnostics_warning">Pode deixar o Polaris mais lento. Registra telas, tarefas, falhas e indicadores de desempenho no cache deste aparelho. Pausa no modo anônimo. A exportação pode incluir trechos curtos de páginas traduzidas de fontes online e termos aprendidos pelo glossário.</string>
-+    <string name="polaris_diagnostics_export">Exportar diagnóstico</string>
-+    <string name="polaris_diagnostics_export_summary">Salve a coleta, os títulos da biblioteca, os repositórios e o estado do aparelho em um único arquivo.</string>
-+    <string name="polaris_diagnostics_saved">Diagnóstico do Polaris salvo</string>
-+    <string name="polaris_diagnostics_error">Não foi possível salvar o diagnóstico do Polaris</string>
++    <string name="polaris_diagnostics_send_now">Enviar diagnóstico agora</string>
++    <string name="polaris_diagnostics_sending">Enviando diagnóstico para o Google Drive…</string>
++    <string name="polaris_diagnostics_sent">Diagnóstico enviado para o Google Drive.</string>
++    <string name="polaris_diagnostics_manual_consent">Enviar este diagnóstico à pasta privada Polaris - Diagnósticos do Google Drive da conta conectada.</string>
 +    <string name="polaris_crash_save">Salvar relatório de travamento</string>
 +    <string name="polaris_crash_save_summary">Salve o relatório mais recente no Drive ou em outro local.</string>
 +    <string name="polaris_crash_saved">Relatório de travamento do Polaris salvo</string>
