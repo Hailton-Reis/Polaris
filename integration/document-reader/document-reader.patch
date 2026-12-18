@@ -100067,10 +100067,10 @@ index 0000000000000000000000000000000000000000..da098dfcd733f9dc98bc86a8e4808bb2
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..c8abbeb134566226a399256091d7a0dab41aff1d
+index 0000000000000000000000000000000000000000..b0b881fd5a4bf3fc0f762d0d31c058191a7868fa
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,521 @@
 +package eu.kanade.presentation.more.settings.screen.data
 +
 +import android.app.Activity
@@ -100120,6 +100120,7 @@ index 0000000000000000000000000000000000000000..c8abbeb134566226a399256091d7a0da
 +import com.google.android.gms.auth.api.identity.Identity
 +import cafe.adriel.voyager.navigator.LocalNavigator
 +import cafe.adriel.voyager.navigator.currentOrThrow
++import eu.kanade.domain.base.BasePreferences
 +import eu.kanade.domain.source.service.SourcePreferences
 +import eu.kanade.presentation.browse.components.rememberExtensionRiskNotice
 +import eu.kanade.presentation.more.settings.screen.browse.preparation.SourcePreparationScreen
@@ -100550,6 +100551,7 @@ index 0000000000000000000000000000000000000000..c8abbeb134566226a399256091d7a0da
 +                                        val owner = preview.store.account()
 +                                        val result = ApplyLibrarySync().apply(preview.account)
 +                                        localApplied = true
++                                        preview.account.restoreAdvancedDiagnostics(Injekt.get<BasePreferences>().advancedDiagnostics)
 +                                        val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
 +                                        preview.store.publishDevice(preview.deviceId, local.withAccountSources(preview.account))
 +                                        AutomaticLibrarySync.connect(
@@ -103307,12 +103309,14 @@ index 2f7ed916f88fcb2c44390aec572cf0ee5e0aca75..812f4bb654dff78fe2f272cd99fc7b55
              if (!isAutoBackup) notifier.showBackupError(e.message)
              Result.failure()
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt b/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
-index 98036c09002b6058a36520a82ac889fbaa9e93cb..1902d50df1562b794a5be34b271fe6a0f08f9d35 100644
+index 98036c09002b6058a36520a82ac889fbaa9e93cb..b1dc9e060160ab50078c2446900cc8fb8701a5a0 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
-@@ -4,7 +4,9 @@ import android.content.Context
+@@ -3,8 +3,11 @@ package eu.kanade.tachiyomi.data.backup.create
+ import android.content.Context
  import android.net.Uri
  import com.hippo.unifile.UniFile
++import eu.kanade.domain.base.BasePreferences
  import eu.kanade.tachiyomi.BuildConfig
 -import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 +import eu.kanade.tachiyomi.data.backup.BackupDecoder
@@ -103321,7 +103325,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..1902d50df1562b794a5be34b271fe6a0
  import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
  import eu.kanade.tachiyomi.data.backup.create.creators.ExtensionStoresBackupCreator
  import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
-@@ -17,114 +19,269 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
+@@ -17,114 +20,271 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
  import eu.kanade.tachiyomi.data.backup.models.BackupPreference
  import eu.kanade.tachiyomi.data.backup.models.BackupSource
  import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
@@ -103414,6 +103418,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..1902d50df1562b794a5be34b271fe6a0
 +        withContext(Dispatchers.IO) {
 +            backupMutex.withLock {
 +                val options = BackupOptions(tracking = false)
++                val diagnostics = Injekt.get<BasePreferences>().advancedDiagnostics
 +                val sources = Injekt.get<SourceManager>().getOnlineSources().sortedBy { it.id }
 +                LibrarySyncSnapshot.fromBackup(
 +                    Backup(
@@ -103424,6 +103429,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..1902d50df1562b794a5be34b271fe6a0
 +                    installedSources = sources.map { it.id }.toSet(),
 +                    sourceNames = sources.associate { it.id to "${it.name} (${it.lang})" },
 +                    sourceInventory = SyncSourceRestorer().inventory(),
++                    advancedDiagnostics = diagnostics.takeIf { it.isSet() }?.get(),
 +                )
              }
 +        }
@@ -103661,7 +103667,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..1902d50df1562b794a5be34b271fe6a0
          }
      }
  
-@@ -134,10 +291,15 @@ class BackupCreator(
+@@ -134,10 +294,15 @@ class BackupCreator(
          return categoriesBackupCreator()
      }
  
@@ -103679,7 +103685,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..1902d50df1562b794a5be34b271fe6a0
      }
  
      private fun backupSources(mangas: List<BackupManga>): List<BackupSource> {
-@@ -147,7 +309,9 @@ class BackupCreator(
+@@ -147,7 +312,9 @@ class BackupCreator(
      private fun backupAppPreferences(options: BackupOptions): List<BackupPreference> {
          if (!options.appSettings) return emptyList()
  
@@ -103690,7 +103696,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..1902d50df1562b794a5be34b271fe6a0
      }
  
      private suspend fun backupExtensionStores(options: BackupOptions): List<BackupExtensionStore> {
-@@ -159,16 +323,17 @@ class BackupCreator(
+@@ -159,16 +326,17 @@ class BackupCreator(
      private fun backupSourcePreferences(options: BackupOptions): List<BackupSourcePreferences> {
          if (!options.sourceSettings) return emptyList()
  
@@ -112198,10 +112204,10 @@ index 5604f71897208a33abadd414e45fa300b5778943..00000000000000000000000000000000
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1c159cbe7ec6d5e09537d6c75b37817e8f8fad9c
+index 0000000000000000000000000000000000000000..3e98d7aea6c7090eae7e19d9833ee9717e89a027
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,109 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import tachiyomi.domain.manga.model.CategoryMembership
@@ -112218,6 +112224,7 @@ index 0000000000000000000000000000000000000000..1c159cbe7ec6d5e09537d6c75b37817e
 +        works = (works.filterNot(matchedOld::contains) + newer.works.map { merged[it] ?: it }).distinct(),
 +        installedSources = installedSources + newer.installedSources,
 +        sourceNames = sourceNames + newer.sourceNames,
++        advancedDiagnostics = newer.advancedDiagnostics ?: advancedDiagnostics,
 +    ).withAccountSources(this)
 +}
 +
@@ -112241,6 +112248,7 @@ index 0000000000000000000000000000000000000000..1c159cbe7ec6d5e09537d6c75b37817e
 +    }
 +    return newer.copy(
 +        title = newer.title.ifBlank { older.title },
++        coverUrl = LibrarySyncSnapshot.shareableCover(newer.coverUrl) ?: LibrarySyncSnapshot.shareableCover(older.coverUrl),
 +        sourceKeys = older.sourceKeys + newer.sourceKeys,
 +        catalogId = newer.catalogId ?: older.catalogId,
 +        favorite = favorite,
@@ -112311,10 +112319,10 @@ index 0000000000000000000000000000000000000000..1c159cbe7ec6d5e09537d6c75b37817e
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..3ead3889b4954762faf54cbdc605929bf10a01bc
+index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c6e1ab16e
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,384 @@
+@@ -0,0 +1,404 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
@@ -112352,7 +112360,13 @@ index 0000000000000000000000000000000000000000..3ead3889b4954762faf54cbdc605929b
 +    private val chapters: ChapterRepository = Injekt.get(),
 +    private val history: HistoryRepository = Injekt.get(),
 +) {
-+    data class Result(val libraryWorks: Int, val chapters: Int, val pendingWorks: Int, val newHints: Int)
++    data class Result(
++        val libraryWorks: Int,
++        val chapters: Int,
++        val pendingWorks: Int,
++        val newHints: Int,
++        val pendingWithoutRoute: Int,
++    )
 +
 +    suspend fun apply(account: LibrarySyncSnapshot): Result = withContext(Dispatchers.IO) {
 +        val newlyRead = mutableMapOf<Manga, List<Chapter>>()
@@ -112375,16 +112389,23 @@ index 0000000000000000000000000000000000000000..3ead3889b4954762faf54cbdc605929b
 +            val accountCatalogs = account.works.mapNotNull { it.catalogId }.groupingBy { it }.eachCount()
 +            val accountSources = account.works.flatMap { it.sourceKeys }.groupingBy { it }.eachCount()
 +            var imported = 0
++            var pendingWithoutRoute = 0
 +            var newHints = 0
 +            for (remote in comparison.accountOnly) {
++                if (!remote.favorite) continue
 +                val locator = (listOfNotNull(remote.locator) + remote.verifiedLocators)
-+                    .firstOrNull { it.belongsTo(remote) } ?: continue
++                    .firstOrNull { it.belongsTo(remote) }
++                if (locator == null) {
++                    pendingWithoutRoute++
++                    continue
++                }
 +                val title = WorkIdentityText.title(remote.title)
-+                if (!remote.favorite || title.isBlank() || title in localTitles ||
++                if (title.isBlank() || title in localTitles ||
 +                    accountTitles[title] != 1 ||
 +                    remote.catalogId?.let { accountCatalogs[it] != 1 } == true ||
 +                    remote.sourceKeys.any { accountSources[it] != 1 || it in localSources }
 +                ) continue
++                val cover = LibrarySyncSnapshot.shareableCover(remote.coverUrl)
 +                val cached = mangaRepository.getMangaByUrlAndSourceId(locator.path, locator.source)
 +                val manga = cached ?: mangaRepository.insertNetworkManga(
 +                    listOf(
@@ -112392,7 +112413,8 @@ index 0000000000000000000000000000000000000000..3ead3889b4954762faf54cbdc605929b
 +                            source = locator.source,
 +                            url = locator.path,
 +                            title = remote.title,
-+                            memo = WorkSources(discoveryIncomplete = true, coverPending = true, chaptersPending = true)
++                            thumbnailUrl = cover,
++                            memo = WorkSources(discoveryIncomplete = true, coverPending = cover == null, chaptersPending = true)
 +                                .attach(JsonObject(emptyMap())),
 +                        ),
 +                    ),
@@ -112430,6 +112452,12 @@ index 0000000000000000000000000000000000000000..3ead3889b4954762faf54cbdc605929b
 +                val addFavorite = shouldAddFavorite(local, remote)
 +                if (addFavorite) {
 +                    check(mangaRepository.update(MangaUpdate(manga.id, favorite = true, dateAdded = now)))
++                }
++                if ((local.favorite || addFavorite) && manga.thumbnailUrl.isNullOrBlank()) {
++                    LibrarySyncSnapshot.shareableCover(remote.coverUrl)?.let { cover ->
++                        check(mangaRepository.update(MangaUpdate(manga.id, thumbnailUrl = cover)))
++                        changedWorks += manga.id
++                    }
 +                }
 +                val hints = remote.verifiedHints()
 +                if ((local.favorite || addFavorite) && (hints.isNotEmpty() || remote.chapterCoverage != null)) {
@@ -112627,7 +112655,7 @@ index 0000000000000000000000000000000000000000..3ead3889b4954762faf54cbdc605929b
 +            }
 +            val pending = comparison.accountOnly.count { it.favorite } - imported +
 +                comparison.ambiguousAccountWorks.count { it.favorite }
-+            Result(changedWorks.size, changedChapters, pending, newHints)
++            Result(changedWorks.size, changedChapters, pending, newHints, pendingWithoutRoute)
 +        }
 +        if (newlyRead.isNotEmpty()) {
 +            val downloads = Injekt.get<DeleteDownload>()
@@ -112701,10 +112729,10 @@ index 0000000000000000000000000000000000000000..3ead3889b4954762faf54cbdc605929b
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1caa609f0ac107ebc13a837b28407d6ebe45bae8
+index 0000000000000000000000000000000000000000..d401dbdc8c39f2ad4483b2b73383bcd40691a61e
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,332 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
@@ -112721,6 +112749,7 @@ index 0000000000000000000000000000000000000000..1caa609f0ac107ebc13a837b28407d6e
 +import com.google.android.gms.auth.api.identity.AuthorizationRequest
 +import com.google.android.gms.auth.api.identity.Identity
 +import com.google.android.gms.common.api.Scope
++import eu.kanade.domain.base.BasePreferences
 +import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 +import eu.kanade.domain.source.service.SourcePreferences
 +import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -112778,6 +112807,9 @@ index 0000000000000000000000000000000000000000..1caa609f0ac107ebc13a837b28407d6e
 +            if (connectedAccount(context) != expected) return@withLock Result.success()
 +            stage = "apply_remote"
 +            val change = remote?.let { ApplyLibrarySync().apply(it) }
++            if (connectedAccount(context) == expected) {
++                remote?.restoreAdvancedDiagnostics(Injekt.get<BasePreferences>().advancedDiagnostics)
++            }
 +            stage = "snapshot_local"
 +            val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
 +            if (connectedAccount(context) == expected) {
@@ -112794,6 +112826,8 @@ index 0000000000000000000000000000000000000000..1caa609f0ac107ebc13a837b28407d6e
 +                            "account_favorites" to remote.works.count { it.favorite },
 +                            "changed_works" to change.libraryWorks,
 +                            "pending_works" to change.pendingWorks,
++                            "pending_without_route" to change.pendingWithoutRoute,
++                            "pending_identity_conflicts" to (change.pendingWorks - change.pendingWithoutRoute),
 +                            "new_hints" to change.newHints,
 +                            "pending_repositories" to plan.inventory.repositories.size,
 +                            "missing_sources" to plan.missingSourceIds.size,
@@ -113575,18 +113609,20 @@ index 0000000000000000000000000000000000000000..59693bf11dc1a3c11be4fec6f0290940
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..c61d4e5679014786770a817d9140ff17721a6644
+index 0000000000000000000000000000000000000000..333ea13cafebb8613c681a3dd6170608b9ee4f81
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,230 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
 +import eu.kanade.tachiyomi.data.backup.models.BackupManga
++import eu.kanade.tachiyomi.source.website.publicWebsiteUrl
 +import java.security.MessageDigest
 +import kotlinx.serialization.Serializable
 +import kotlinx.serialization.json.JsonPrimitive
 +import kotlinx.serialization.json.longOrNull
++import tachiyomi.core.common.preference.Preference
 +import tachiyomi.data.MemoColumnAdapter
 +import tachiyomi.domain.chapter.model.ReadingPosition
 +import tachiyomi.domain.chapter.model.Chapter
@@ -113606,7 +113642,12 @@ index 0000000000000000000000000000000000000000..c61d4e5679014786770a817d9140ff17
 +    val installedSources: Set<Long> = emptySet(),
 +    val sourceNames: Map<Long, String> = emptyMap(),
 +    val sourceInventory: SyncSourceInventory? = null,
++    val advancedDiagnostics: Boolean? = null,
 +) {
++    fun restoreAdvancedDiagnostics(preference: Preference<Boolean>) {
++        advancedDiagnostics?.let { if (!preference.isSet()) preference.set(it) }
++    }
++
 +    /** Carry the account's desired sources even on a device that cannot install them. */
 +    fun withAccountSources(account: LibrarySyncSnapshot?): LibrarySyncSnapshot {
 +        val inherited = account?.sourceInventory ?: return this
@@ -113639,6 +113680,7 @@ index 0000000000000000000000000000000000000000..c61d4e5679014786770a817d9140ff17
 +        val chapterCoverage: ChapterCoverage? = null,
 +        val categoriesChangedAt: Long = 0,
 +        val categoryChanges: Map<String, Long> = emptyMap(),
++        val coverUrl: String? = null,
 +    ) {
 +        fun matches(other: Work): Boolean = when {
 +            catalogId != null && other.catalogId != null -> catalogId == other.catalogId
@@ -113746,6 +113788,10 @@ index 0000000000000000000000000000000000000000..c61d4e5679014786770a817d9140ff17
 +            )
 +        }
 +
++        internal fun shareableCover(value: String?): String? =
++            value?.takeIf { it.length <= 2048 }?.let(::publicWebsiteUrl)
++                ?.takeIf { it.encodedQuery == null && it.encodedFragment == null }?.toString()
++
 +        fun describe(manga: BackupManga): Work {
 +            val memo = MemoColumnAdapter.decode(manga.memo)
 +            val sources = WorkSources.from(memo)
@@ -113758,6 +113804,7 @@ index 0000000000000000000000000000000000000000..c61d4e5679014786770a817d9140ff17
 +                    it.recognizes(manga.title, manga.author, manga.artist, manga.description)
 +                }?.catalogId,
 +                title = manga.title,
++                coverUrl = shareableCover(manga.thumbnailUrl),
 +                favorite = manga.favorite,
 +                favoriteChangedAt = manga.favoriteModifiedAt,
 +                categoriesChangedAt = changeTime(memo, CATEGORIES_CHANGED_AT),
@@ -180486,10 +180533,10 @@ index 0000000000000000000000000000000000000000..f10fe884f94a52535d25ab6fedbcfc97
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..ff42626166bb669bb8609ac33e34cf58174e8d35
+index 0000000000000000000000000000000000000000..0a4d7c9ca1cb75e97b490eb4b8d2fb2e9187bfff
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
-@@ -0,0 +1,664 @@
+@@ -0,0 +1,670 @@
 +package eu.kanade.tachiyomi.data.backup.restore
 +
 +import android.content.ContentResolver
@@ -180759,8 +180806,13 @@ index 0000000000000000000000000000000000000000..ff42626166bb669bb8609ac33e34cf58
 +
 +    @Test
 +    fun `Google restores a favorite and its categories before a source is installed`() = runTest {
++        val cover = "https://covers.example.org/title.webp"
 +        val account = LibrarySyncSnapshot.fromBackup(Backup(
-+            backupManga = listOf(entry(0).apply { categories = listOf(5) }),
++            backupManga = listOf(entry(0).apply {
++                categories = listOf(5)
++                url = "/obra/cora%C3%A7%C3%A3o"
++                thumbnailUrl = cover
++            }),
 +            backupCategories = listOf(BackupCategory("Lendo", order = 5, id = 15, flags = 0)),
 +        ))
 +        val sync = ApplyLibrarySync(
@@ -180775,7 +180827,8 @@ index 0000000000000000000000000000000000000000..ff42626166bb669bb8609ac33e34cf58
 +        assertEquals(account.works.single().locator?.path, work.url)
 +        assertEquals(listOf("Lendo"), categories.await(work.id).map { it.name })
 +        val pending = WorkSources.from(work.memo)
-+        assertTrue(pending.coverPending)
++        assertEquals(cover, work.thumbnailUrl)
++        assertFalse(pending.coverPending)
 +        assertTrue(pending.chaptersPending)
 +    }
 +
@@ -182537,10 +182590,10 @@ index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781d
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..643c07c772c8ac76926ae2fc924a2055789da6ba
+index 0000000000000000000000000000000000000000..dbf1a0fac44aaff25471b64be8850bb5d8ceacf6
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,293 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -182557,6 +182610,7 @@ index 0000000000000000000000000000000000000000..643c07c772c8ac76926ae2fc924a2055
 +import org.junit.jupiter.api.Assertions.assertTrue
 +import org.junit.jupiter.api.Test
 +import org.junit.jupiter.api.assertThrows
++import tachiyomi.core.common.preference.InMemoryPreferenceStore
 +import tachiyomi.data.MemoColumnAdapter
 +import tachiyomi.domain.chapter.model.Chapter
 +import tachiyomi.domain.manga.model.WorkIdentity
@@ -182577,6 +182631,35 @@ index 0000000000000000000000000000000000000000..643c07c772c8ac76926ae2fc924a2055
 +        val invalid = work.copy(verifiedLocators = listOf(LibrarySyncSnapshot.Locator(101, "/unrelated")))
 +        assertTrue(invalid.verifiedHints().isEmpty())
 +    }
++    @Test
++    fun `only unauthenticated HTTPS cover addresses travel between devices`() {
++        val cover = "https://covers.example.org/title.webp"
++        val work = LibrarySyncSnapshot.describe(BackupManga(source = 100, url = "/work", thumbnailUrl = cover))
++        assertEquals(cover, work.coverUrl)
++        for (address in listOf(
++            "file:///cover.webp",
++            "https://user:password@covers.example.org/title.webp",
++            "https://covers.example.org/title.webp?token=secret",
++            "https://127.0.0.1/title.webp",
++        )) {
++            assertNull(LibrarySyncSnapshot.shareableCover(address))
++        }
++    }
++
++    @Test
++    fun `first sync restores diagnostics without overwriting a device choice`() {
++        val remote = LibrarySyncSnapshot(categories = emptyList(), works = emptyList(), advancedDiagnostics = true)
++        val diagnostics = InMemoryPreferenceStore().getBoolean("test_diagnostics", false)
++        remote.restoreAdvancedDiagnostics(diagnostics)
++        assertTrue(diagnostics.get())
++
++        diagnostics.set(false)
++        remote.restoreAdvancedDiagnostics(diagnostics)
++        assertFalse(diagnostics.get())
++        assertEquals(true, remote.mergeWithNewerDevice(remote.copy(advancedDiagnostics = null)).advancedDiagnostics)
++        assertEquals(false, remote.mergeWithNewerDevice(remote.copy(advancedDiagnostics = false)).advancedDiagnostics)
++    }
++
 +    private fun snapshot(source: Long, title: String, chapterTitle: String) =
 +        LibrarySyncSnapshot.fromBackup(
 +            Backup(
@@ -182708,12 +182791,18 @@ index 0000000000000000000000000000000000000000..643c07c772c8ac76926ae2fc924a2055
 +        val locator = requireNotNull(known.locator)
 +        assertTrue(locator.belongsTo(known))
 +        assertFalse(locator.copy(path = "/manga/another-series").belongsTo(known))
++        for (path in listOf("/manga/coração", "/manga/cora%C3%A7%C3%A3o")) {
++            val encoded = work(path)
++            assertTrue(requireNotNull(encoded.locator).belongsTo(encoded))
++        }
 +        listOf(
 +            "//another.example/manga",
 +            "https://another.example/manga",
 +            "/manga/series?token=secret",
 +            "/manga/../series",
 +            "/manga/%2e%2e/series",
++            "/manga/%2f%2fexternal/series",
++            "/manga/%c3/series",
 +            "/manga/series#secret",
 +        ).forEach { path -> assertNull(work(path).locator, path) }
 +    }
@@ -204281,12 +204370,13 @@ index 0000000000000000000000000000000000000000..b43d4c6ec6e583208cbda2fc14706754
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/WorkSources.kt b/domain/src/main/java/tachiyomi/domain/manga/model/WorkSources.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..ee358c539ddf5f334d95b357be3125c21362c643
+index 0000000000000000000000000000000000000000..c5903471d2b32e02667187b0e6e0768b4b7d151d
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/manga/model/WorkSources.kt
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,80 @@
 +package tachiyomi.domain.manga.model
 +
++import java.net.URI
 +import kotlinx.serialization.Serializable
 +import kotlinx.serialization.json.Json
 +import kotlinx.serialization.json.JsonObject
@@ -204296,13 +204386,19 @@ index 0000000000000000000000000000000000000000..ee358c539ddf5f334d95b357be3125c2
 +
 +@Serializable
 +data class WorkSourceHint(val sourceId: Long, val path: String) {
-+    fun isSafe(): Boolean =
-+        sourceId > 0 && path.length <= 2048 && relativePath.matches(path) &&
-+            !path.contains("//") && path.split('/').none { it == "." || it == ".." }
++    fun isSafe(): Boolean {
++        if (sourceId <= 0 || path.length > 2048 || "//" in path || !relativePath.matches(path)) return false
++        // Only non-ASCII bytes may be escaped. Separators, dots and reserved URL syntax
++        // cannot be introduced by decoding, including by a second decoding pass.
++        val decoded = if ('%' in path) URI.create(path).path else path
++        return decodedPath.matches(decoded) && "//" !in decoded &&
++            decoded.split('/').none { it == "." || it == ".." }
++    }
 +
 +    companion object {
 +        const val LIMIT = 8
-+        private val relativePath = Regex("/[A-Za-z0-9_~./-]+")
++        private val relativePath = Regex("""/(?:[\p{L}\p{N}\p{M}_~./-]|%[89A-Fa-f][0-9A-Fa-f])+""")
++        private val decodedPath = Regex("""/[\p{L}\p{N}\p{M}_~./-]+""")
 +    }
 +}
 +
