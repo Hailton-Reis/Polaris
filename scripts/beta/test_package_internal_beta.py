@@ -1,6 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from package_internal_beta import package, select_apks, signer_digest, validate_branding, verify_universal_architectures, validate_update_identity
 import zipfile
 import hashlib
@@ -135,6 +136,7 @@ resource 0x7f080104 drawable/ic_polaris_splash"""
 
 
 class UpdateIdentityTests(unittest.TestCase):
+    @patch("package_internal_beta.VERSION_CODE", 145)
     def test_first_distribution_requires_the_new_signer_and_manual_install(self):
         from package_internal_beta import DISTRIBUTION_SIGNER, LEGACY_BETA_42_SIGNER, validate_first_distribution
         old = {'application_id': 'app.mihon.tachiyomiat.dev', 'signer_sha256': LEGACY_BETA_42_SIGNER,
@@ -145,6 +147,15 @@ class UpdateIdentityTests(unittest.TestCase):
             validate_first_distribution(APPLICATION_ID, LEGACY_BETA_42_SIGNER, old)
         with self.assertRaisesRegex(ValueError, 'reviewed new identity'):
             validate_first_distribution(APPLICATION_ID, DISTRIBUTION_SIGNER, dict(old, version_code=143))
+
+    def test_beta_44_is_an_in_place_update_of_the_new_distribution(self):
+        from package_internal_beta import DISTRIBUTION_SIGNER
+        previous = {'application_id': APPLICATION_ID, 'signer_sha256': DISTRIBUTION_SIGNER,
+                    'version': '0.1.0-beta.43', 'version_code': 145}
+        self.assertEqual(
+            {'status': 'SAME_ID_AND_SIGNER', 'previous_version': '0.1.0-beta.43'},
+            validate_update_identity(APPLICATION_ID, DISTRIBUTION_SIGNER, previous),
+        )
 
     def test_same_id_and_original_signer_allow_update_metadata(self):
         old = {'application_id': 'polaris.app', 'signer_sha256': 'A' * 64, 'version': '0.1.0-beta.10', 'version_code': 111}
