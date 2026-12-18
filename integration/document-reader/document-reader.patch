@@ -112001,10 +112001,10 @@ index 5604f71897208a33abadd414e45fa300b5778943..00000000000000000000000000000000
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd1c10ffa96cfe84a9e6293d3fcf46e6d8051d3f
+index 0000000000000000000000000000000000000000..27875e65a60552f95bb4637be98d8422187cd54c
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,100 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import tachiyomi.domain.manga.model.CategoryMembership
@@ -112071,9 +112071,7 @@ index 0000000000000000000000000000000000000000..cd1c10ffa96cfe84a9e6293d3fcf46e6
 +                        if (state == null) edition else edition.copy(
 +                            read = state.read,
 +                            readChangedAt = state.readChangedAt,
-+                            page = if (!state.read && edition.lastReadAt <= state.readChangedAt) 0L else edition.page,
-+                            position = edition.position.takeIf { state.read || edition.lastReadAt > state.readChangedAt },
-+                        )
++                        ).withoutProgressBefore(state.readChangedAt.takeUnless { state.read } ?: 0L)
 +                    }
 +                }
 +        },
@@ -112092,7 +112090,7 @@ index 0000000000000000000000000000000000000000..cd1c10ffa96cfe84a9e6293d3fcf46e6
 +        older.changedAt > newer.changedAt -> older
 +        else -> newer
 +    }
-+    return latest.copy(
++    val merged = latest.copy(
 +        chapterKey = latest.chapterKey ?: newer.chapterKey ?: older.chapterKey,
 +        read = when {
 +            older.readChangedAt > newer.readChangedAt -> older.read
@@ -112105,13 +112103,14 @@ index 0000000000000000000000000000000000000000..cd1c10ffa96cfe84a9e6293d3fcf46e6
 +        changedAt = maxOf(older.changedAt, newer.changedAt),
 +        readDuration = maxOf(older.readDuration, newer.readDuration),
 +    )
++    return merged.withoutProgressBefore(merged.readChangedAt.takeUnless { merged.read } ?: 0L)
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887891dd4c9
+index 0000000000000000000000000000000000000000..cd6515c102ca370414eb6af81e05a9597977c19e
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,354 @@
+@@ -0,0 +1,380 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
@@ -112327,7 +112326,8 @@ index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887
 +                            val pending = updates[edition.id] ?: ChapterUpdate(edition.id)
 +                            val memo = pending.memo ?: edition.memo
 +                            val current = ReadingPosition.from(memo)?.recordedAt ?: 0L
-+                            if (portable.recordedAt > maxOf(current, localHistory[edition.id]?.readAt?.time ?: 0L)) {
++                            val resetAt = unreadResetAt(edition, pending, incoming)
++                            if (portable.recordedAt > maxOf(current, resetAt, localHistory[edition.id]?.readAt?.time ?: 0L)) {
 +                                updates[edition.id] = pending.copy(memo = portable.attach(memo))
 +                            }
 +                        }
@@ -112339,11 +112339,19 @@ index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887
 +                        val memo = pending.memo ?: edition.memo
 +                        val localTime = LibrarySyncSnapshot.changeTime(memo, readKey)
 +                        if (incoming.readChangedAt <= localTime) continue
++                        val position = ReadingPosition.from(memo)
++                        val savedAt = maxOf(
++                            position?.recordedAt ?: 0L,
++                            localHistory[edition.id]?.readAt?.time ?: 0L,
++                            histories[edition.id]?.readAt?.time ?: 0L,
++                        )
++                        val resetPage = !incoming.read && savedAt <= incoming.readChangedAt
++                        val cleared = if (resetPage) ReadingPosition.remove(memo) else memo
 +                        updates[edition.id] = pending.copy(
 +                            read = incoming.read,
-+                            lastPageRead = if (incoming.read) pending.lastPageRead else 0,
++                            lastPageRead = if (resetPage) 0 else pending.lastPageRead,
 +                            memo = JsonObject(
-+                                (if (incoming.read) memo else ReadingPosition.remove(memo)) +
++                                cleared +
 +                                    (readKey to JsonPrimitive(incoming.readChangedAt)),
 +                            ),
 +                        )
@@ -112363,8 +112371,12 @@ index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887
 +                    val localReadAt = existingHistory?.readAt?.time ?: 0L
 +                    val savedPositionAt = ReadingPosition.from(updates[target.id]?.memo ?: target.memo)?.recordedAt ?: 0L
 +                    val latestReadAt = maxOf(localReadAt, previousHistory?.readAt?.time ?: 0L, savedPositionAt)
-+                    val reading = mergeReading(target, incoming, exact != null, latestReadAt, now)
 +                    val pendingRead = updates[target.id]
++                    val resetAt = unreadResetAt(target, pendingRead, incoming)
++                    val recent = incoming.withoutProgressBefore(resetAt)
++                    val reading = mergeReading(
++                        target.copy(read = pendingRead?.read ?: target.read), recent, exact != null, latestReadAt, now,
++                    )
 +                    val stamped = incoming.readChangedAt > 0L ||
 +                        LibrarySyncSnapshot.changeTime(pendingRead?.memo ?: target.memo, readKey) > 0L
 +                    val update = merge(target, incoming, reading.page)
@@ -112373,7 +112385,7 @@ index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887
 +                        updates[target.id] = update.copy(
 +                            read = previous?.read ?: update.read.takeUnless { stamped },
 +                            bookmark = update.bookmark ?: previous?.bookmark,
-+                            lastPageRead = previous?.lastPageRead ?: update.lastPageRead,
++                            lastPageRead = update.lastPageRead ?: previous?.lastPageRead,
 +                            memo = previous?.memo,
 +                        )
 +                    }
@@ -112383,13 +112395,14 @@ index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887
 +                    if (lastReadAt != null || durationToAdd > 0L) {
 +                        histories[target.id] = HistoryUpdate(target.id, Date(lastReadAt ?: latestReadAt), durationToAdd)
 +                    }
-+                    if (lastReadAt != null) {
++                    if (lastReadAt != null && lastReadAt > resetAt) {
 +                        val marker = LibrarySyncSnapshot.HISTORY_WITHOUT_PAGE
 +                        val pending = updates[target.id] ?: ChapterUpdate(target.id)
 +                        val current = pending.memo ?: target.memo
 +                        val memo = if (reading.page == null) current + (marker to JsonPrimitive(lastReadAt))
 +                        else current - marker
-+                        val remembered = portable?.copy(projected = reading.page == null)?.attach(JsonObject(memo))
++                        val remembered = portable?.takeIf { recent.position != null }
++                            ?.copy(projected = reading.page == null)?.attach(JsonObject(memo))
 +                            ?: if (reading.page != null || ReadingPosition.from(current)?.projected == true) {
 +                                ReadingPosition.remove(JsonObject(memo))
 +                            } else JsonObject(memo)
@@ -112432,6 +112445,17 @@ index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887
 +                (device.favoriteChangedAt == null ||
 +                    (account.favoriteChangedAt ?: Long.MIN_VALUE) > device.favoriteChangedAt)
 +
++        fun unreadResetAt(
++            chapter: Chapter,
++            pending: ChapterUpdate?,
++            incoming: LibrarySyncSnapshot.Progress,
++        ): Long {
++            val local = if (pending?.read ?: chapter.read) 0L else LibrarySyncSnapshot.changeTime(
++                pending?.memo ?: chapter.memo, LibrarySyncSnapshot.READ_CHANGED_AT,
++            )
++            return maxOf(local, incoming.readChangedAt.takeUnless { incoming.read } ?: 0L)
++        }
++
 +        fun mergeReading(
 +            chapter: Chapter,
 +            incoming: LibrarySyncSnapshot.Progress,
@@ -112440,7 +112464,8 @@ index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887
 +            now: Long,
 +        ): Reading {
 +            val readAt = incoming.lastReadAt.takeIf { it > 0 && it > localReadAt && it <= now }
-+            val page = incoming.page.takeIf {
++            val progress = incoming.withoutProgressBefore(unreadResetAt(chapter, null, incoming))
++            val page = progress.page.takeIf {
 +                sameEdition && readAt != null && it >= 0 && !chapter.read && !incoming.read
 +            }
 +            return Reading(readAt, page)
@@ -113342,10 +113367,10 @@ index 0000000000000000000000000000000000000000..59693bf11dc1a3c11be4fec6f0290940
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..c5db2da27d3789239ec82d6e951a1ce52d74ebef
+index 0000000000000000000000000000000000000000..c61d4e5679014786770a817d9140ff17721a6644
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,217 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -113444,6 +113469,9 @@ index 0000000000000000000000000000000000000000..c5db2da27d3789239ec82d6e951a1ce5
 +        val position: Int? = null,
 +        val readChangedAt: Long = 0,
 +    ) {
++        fun withoutProgressBefore(resetAt: Long): Progress =
++            if (resetAt > 0L && lastReadAt <= resetAt) copy(page = -1, position = null) else this
++
 +        fun matches(other: Progress): Boolean =
 +            editionKey == other.editionKey || (chapterKey != null && chapterKey == other.chapterKey)
 +
@@ -174155,12 +174183,14 @@ index 0000000000000000000000000000000000000000..267ebdc0946400b982cdb9927c977116
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..872a4a20df843422170671dd64e8339e9385886a
+index 0000000000000000000000000000000000000000..02815688257c59b12d0dcc33a45c2664bbcda55f
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySyncSnapshotTest.kt
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,97 @@
 +package eu.kanade.tachiyomi.data.sync
 +
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
 +import org.junit.jupiter.api.Assertions.assertEquals
 +import org.junit.jupiter.api.Assertions.assertFalse
 +import org.junit.jupiter.api.Assertions.assertNull
@@ -174232,6 +174262,16 @@ index 0000000000000000000000000000000000000000..872a4a20df843422170671dd64e8339e
 +            ApplyLibrarySync.Reading(null, null),
 +            ApplyLibrarySync.mergeReading(chapter, reading, false, 11, 15),
 +        )
++    }
++
++    @Test
++    fun `unread timestamp discards old pages and allows a later reading session`() {
++        val memo = JsonObject(mapOf(LibrarySyncSnapshot.READ_CHANGED_AT to JsonPrimitive(20)))
++        val reset = chapter.copy(read = false, lastPageRead = 0, memo = memo)
++        val prior = incoming.copy(read = false, page = 8, position = 500, lastReadAt = 19)
++        assertNull(ApplyLibrarySync.mergeReading(reset, prior, true, 0, 30).page)
++        assertNull(prior.withoutProgressBefore(20).position)
++        assertEquals(8L, ApplyLibrarySync.mergeReading(reset, prior.copy(lastReadAt = 21), true, 0, 30).page)
 +    }
 +
 +    @Test
