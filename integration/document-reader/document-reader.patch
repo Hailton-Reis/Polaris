@@ -117206,7 +117206,7 @@ index 0000000000000000000000000000000000000000..297e0d47fe745089fdd8e374fa26223f
 +    false
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-index 699e074634d5f0745e3c71bcf2fddd4f0625b257..5a81bdff12c33b84937462ec545228cfc23fedb1 100644
+index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbcb7bd748d 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 @@ -1,18 +1,32 @@
@@ -117760,11 +117760,15 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..5a81bdff12c33b84937462ec545228cf
      }
  
      /**
-@@ -277,92 +472,123 @@ class ExtensionManager(
+@@ -277,92 +472,128 @@ class ExtensionManager(
       * @param extension the extension to trust
       */
      suspend fun trust(extension: Extension.Untrusted) {
 -        untrustedExtensionMapFlow.value[extension.pkgName] ?: return
+-
+-        trustExtension.trust(extension.pkgName, extension.versionCode, extension.signatureHash)
+-
+-        untrustedExtensionMapFlow.value -= extension.pkgName
 +        if (untrustedExtensionMapFlow.value[extension.pkgName] != extension) return
 +
 +        if (extension.securityWarnings.isNotEmpty()) {
@@ -117782,14 +117786,11 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..5a81bdff12c33b84937462ec545228cf
 +            )
 +        }
  
-         trustExtension.trust(extension.pkgName, extension.versionCode, extension.signatureHash)
- 
--        untrustedExtensionMapFlow.value -= extension.pkgName
--
 -        ExtensionLoader.loadExtensionFromPkgName(context, extension.pkgName)
 -            .let { it as? LoadResult.Success }
 -            ?.let { registerNewExtension(it.extension) }
-+        reconcilePackage(extension.pkgName)
++        val reviewed = ReviewedPrivateExtension(extension.pkgName, extension.signatureHash, extension.versionCode)
++        reconcilePackage(extension.pkgName, checkCandidate = true, reviewed = reviewed)
      }
  
 -    /**
@@ -117886,11 +117887,12 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..5a81bdff12c33b84937462ec545228cf
 +        pkgName: String,
 +        expectedVersion: Long? = null,
 +        checkCandidate: Boolean = false,
++        reviewed: ReviewedPrivateExtension? = null,
 +    ): Boolean {
 +        isInitialized.first { it }
 +        return packageLock.withLock {
 +            val loaded = try {
-+                ExtensionLoader.loadExtensionFromPkgName(context, pkgName)
++                ExtensionLoader.loadExtensionFromPkgName(context, pkgName, reviewed)
 +            } catch (cancelled: kotlinx.coroutines.CancellationException) {
 +                throw cancelled
 +            } catch (error: Exception) {
@@ -117908,15 +117910,20 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..5a81bdff12c33b84937462ec545228cf
 +                            if (source !is HttpSource || !checkAstratoonsCandidate(source)) return@withLock false
 +                        }
 +                    }
++                    if (reviewed != null) {
++                        trustExtension.trust(reviewed.packageName, reviewed.versionCode, reviewed.signingKey)
++                    }
 +                    registerNewExtension(candidate)
 +                    compatible
 +                }
 +                is LoadResult.Untrusted -> {
++                    if (reviewed != null) return@withLock false
 +                    installedExtensionMapFlow.update { it - pkgName }
 +                    untrustedExtensionMapFlow.update { it + loaded.extension }
 +                    expectedVersion == null || loaded.extension.versionCode >= expectedVersion
 +                }
 +                else -> {
++                    if (reviewed != null) return@withLock false
 +                    installedExtensionMapFlow.update { it - pkgName }
 +                    untrustedExtensionMapFlow.update { it - pkgName }
 +                    false
@@ -117954,7 +117961,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..5a81bdff12c33b84937462ec545228cf
      }
  
      private fun updatePendingUpdatesCount() {
-@@ -373,9 +599,13 @@ class ExtensionManager(
+@@ -373,9 +604,13 @@ class ExtensionManager(
          }
      }
  
@@ -119299,7 +119306,7 @@ index ff8acf43c4bd0134033fd6cd04f7a4862d2070b0..4ff1240c874febea7eb40d4496c722c0
              notify(context, pkgName, ACTION_EXTENSION_REPLACED)
          }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
-index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..ca8d3365b08b1fbb3011b4d2a01025af56fa221b 100644
+index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e137ccd10c5 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
 @@ -2,22 +2,30 @@ package eu.kanade.tachiyomi.extension.util
@@ -119336,18 +119343,22 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..ca8d3365b08b1fbb3011b4d2a01025af
  import kotlinx.coroutines.launch
  import logcat.LogPriority
  import okhttp3.OkHttpClient
-@@ -26,6 +34,10 @@ import tachiyomi.core.common.util.system.logcat
+@@ -26,6 +34,14 @@ import tachiyomi.core.common.util.system.logcat
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
  import java.io.File
 +import java.util.concurrent.ConcurrentHashMap
 +import java.util.concurrent.atomic.AtomicLong
 +
-+internal data class ReviewedPrivateExtension(val packageName: String, val signingKey: String, val versionCode: Long)
++internal data class ReviewedPrivateExtension(val packageName: String, val signingKey: String, val versionCode: Long) {
++    fun matches(candidatePackage: String, candidateVersion: Long, candidateSigner: String?): Boolean =
++        packageName == candidatePackage && versionCode == candidateVersion &&
++            candidateSigner.equals(signingKey, ignoreCase = true)
++}
  
  /**
   * The installer which installs, updates and uninstalls the extensions.
-@@ -34,14 +46,16 @@ import java.io.File
+@@ -34,14 +50,16 @@ import java.io.File
   */
  internal class ExtensionInstaller(
      private val context: Context,
@@ -119369,7 +119380,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..ca8d3365b08b1fbb3011b4d2a01025af
  
      /**
       * Adds the given extension to the downloads queue and returns an observable containing its
-@@ -49,116 +63,146 @@ internal class ExtensionInstaller(
+@@ -49,116 +67,146 @@ internal class ExtensionInstaller(
       *
       * @param url The url of the apk.
       * @param extension The extension to install.
@@ -119588,7 +119599,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..ca8d3365b08b1fbb3011b4d2a01025af
      }
  
      /**
-@@ -166,15 +210,17 @@ internal class ExtensionInstaller(
+@@ -166,15 +214,17 @@ internal class ExtensionInstaller(
       *
       * @param pkgName The package name of the extension to uninstall
       */
@@ -119610,7 +119621,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..ca8d3365b08b1fbb3011b4d2a01025af
          }
      }
  
-@@ -189,6 +235,7 @@ internal class ExtensionInstaller(
+@@ -189,6 +239,7 @@ internal class ExtensionInstaller(
      }
  
      companion object {
@@ -119619,7 +119630,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..ca8d3365b08b1fbb3011b4d2a01025af
          const val EXTRA_DOWNLOAD_ID = "ExtensionInstaller.extra.DOWNLOAD_ID"
      }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
-index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7d54bf102 100644
+index 962fafa5bec068eaaff7e9703dce2a81098731c2..8497fe184d5f4a48c6644f9e2e6ef2792a3e5bc9 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
 @@ -1,5 +1,6 @@
@@ -119965,7 +119976,27 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
          }
      }
  
-@@ -189,33 +263,30 @@ internal object ExtensionLoader {
+@@ -175,13 +249,17 @@ internal object ExtensionLoader {
+      * Attempts to load an extension from the given package name. It checks if the extension
+      * contains the required feature flag before trying to load it.
+      */
+-    suspend fun loadExtensionFromPkgName(context: Context, pkgName: String): LoadResult {
++    internal suspend fun loadExtensionFromPkgName(
++        context: Context,
++        pkgName: String,
++        reviewed: ReviewedPrivateExtension? = null,
++    ): LoadResult {
+         val extensionPackage = getExtensionInfoFromPkgName(context, pkgName)
+         if (extensionPackage == null) {
+             logcat(LogPriority.ERROR) { "Extension package is not found ($pkgName)" }
+             return LoadResult.Error
+         }
+-        return loadExtension(context, extensionPackage)
++        return loadExtension(context, extensionPackage, reviewed)
+     }
+ 
+     fun getExtensionPackageInfoFromPkgName(context: Context, pkgName: String): PackageInfo? {
+@@ -189,33 +267,30 @@ internal object ExtensionLoader {
      }
  
      private fun getExtensionInfoFromPkgName(context: Context, pkgName: String): ExtensionInfo? {
@@ -120022,7 +120053,18 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
  
          return selectExtensionPackage(sharedPkg, privatePkg)
      }
-@@ -232,8 +303,9 @@ internal object ExtensionLoader {
+@@ -226,14 +301,19 @@ internal object ExtensionLoader {
+      * @param context The application context.
+      * @param extensionInfo The extension to load.
+      */
+-    private suspend fun loadExtension(context: Context, extensionInfo: ExtensionInfo): LoadResult {
++    private suspend fun loadExtension(
++        context: Context,
++        extensionInfo: ExtensionInfo,
++        reviewed: ReviewedPrivateExtension? = null,
++    ): LoadResult {
+         val pkgManager = context.packageManager
+         val pkgInfo = extensionInfo.packageInfo
          val appInfo = pkgInfo.applicationInfo!!
          val pkgName = pkgInfo.packageName
  
@@ -120034,7 +120076,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
          val versionName = pkgInfo.versionName
          val versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo)
  
-@@ -243,11 +315,7 @@ internal object ExtensionLoader {
+@@ -243,11 +323,7 @@ internal object ExtensionLoader {
          }
  
          // Validate lib version
@@ -120047,7 +120089,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
          if (libVersion == null || libVersion !in SUPPORTED_LIB_VERSIONS) {
              logcat(LogPriority.WARN) {
                  "Lib version is $libVersion, while only version(s) ${SUPPORTED_LIB_VERSIONS.joinToString()} are supported"
-@@ -255,80 +323,134 @@ internal object ExtensionLoader {
+@@ -255,80 +331,136 @@ internal object ExtensionLoader {
              return LoadResult.Error
          }
  
@@ -120069,6 +120111,8 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
 +                    preferences.extensionSecurityOverrides.get(),
 +                )
          val signatures = getSignatures(pkgInfo)
++        val approvedForReview = reviewed?.matches(pkgName, versionCode, signatures?.lastOrNull()) == true
++        if (reviewed != null && !approvedForReview) return LoadResult.Error
          if (signatures.isNullOrEmpty()) {
              logcat(LogPriority.WARN) { "Package $pkgName isn't signed" }
              return LoadResult.Error
@@ -120081,7 +120125,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
 -                libVersion,
 -                signatures.last(),
 -            )
-+        } else if (!trustExtension.isTrusted(pkgInfo, signatures) || quarantined) {
++        } else if (quarantined || !approvedForReview && !trustExtension.isTrusted(pkgInfo, signatures)) {
 +            val extension =
 +                Extension.Untrusted(
 +                    extName,
@@ -120238,7 +120282,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
          return LoadResult.Success(extension)
      }
  
-@@ -338,27 +460,24 @@ internal object ExtensionLoader {
+@@ -338,27 +470,24 @@ internal object ExtensionLoader {
       * @param shared extension installed to system
       * @param private extension installed to data directory
       */
@@ -120278,7 +120322,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
      private fun isPackageAnExtension(pkgInfo: PackageInfo): Boolean {
          return pkgInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE }
      }
-@@ -371,23 +490,22 @@ internal object ExtensionLoader {
+@@ -371,23 +500,22 @@ internal object ExtensionLoader {
       */
      private fun getSignatures(pkgInfo: PackageInfo): List<String>? {
          return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -120311,7 +120355,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..ecd9be3877151451b5170df731ac89f7
       */
      private fun ApplicationInfo.fixBasePaths(apkPath: String) {
          if (sourceDir == null) {
-@@ -398,8 +516,5 @@ internal object ExtensionLoader {
+@@ -398,8 +526,5 @@ internal object ExtensionLoader {
          }
      }
  
