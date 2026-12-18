@@ -89174,10 +89174,10 @@ index d861014ea0afe453c0f47c1cfa99dbfd2f99925c..65d124a8ec04f23b5d52fb25e2368d7e
 +        preferenceStore.getBoolean("migration_hide_without_updates", false)
  }
 diff --git a/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt b/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
-index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..9010f54533df191d53d0580e2a44489d4c148e8c 100644
+index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..1577402be1300fbb5bb261d8b321304496037843 100644
 --- a/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
 +++ b/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
-@@ -1,46 +1,79 @@
+@@ -1,46 +1,80 @@
  package eu.kanade.domain.ui
  
  import eu.kanade.domain.ui.model.AppTheme
@@ -89223,6 +89223,7 @@ index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..9010f54533df191d53d0580e2a44489d
 +    val profileProgressForIcons = preferenceStore.getString("polaris_profile_progress_v1")
 +
 +    val purchasedJourneyIcons = preferenceStore.getStringSet("polaris_journey_icon_purchases")
++    val revisedJourneyIconPurchases = preferenceStore.getStringSet("polaris_journey_icon_purchases_v2")
 +
 +    val journeyFrame = preferenceStore.getEnum(
 +        "polaris_journey_frame",
@@ -89294,10 +89295,10 @@ index abc8e279af348df1bb4454b93dbaa3bb77085120..b2f6c226ba55c6e72b944d6e1377f691
      GREEN_APPLE(MR.strings.theme_greenapple),
 diff --git a/app/src/main/java/eu/kanade/domain/ui/model/LauncherIcon.kt b/app/src/main/java/eu/kanade/domain/ui/model/LauncherIcon.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..6a1ae4dc68e26c0b90e9e39859aba8e6adf5fa2f
+index 0000000000000000000000000000000000000000..ca532d6c6b9efd68073e314059d74aa771391d93
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/domain/ui/model/LauncherIcon.kt
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,86 @@
 +package eu.kanade.domain.ui.model
 +
 +import dev.icerock.moko.resources.StringResource
@@ -89311,6 +89312,7 @@ index 0000000000000000000000000000000000000000..6a1ae4dc68e26c0b90e9e39859aba8e6
 +    val background: Long,
 +    val unlockXp: Long = 0,
 +    val journeyPrice: Int = 0,
++    val legacyJourneyPrice: Int = 0,
 +) {
 +    DEFAULT(
 +        "PolarisDefault",
@@ -89348,15 +89350,15 @@ index 0000000000000000000000000000000000000000..6a1ae4dc68e26c0b90e9e39859aba8e6
 +    ),
 +    DRAGON(
 +        "PolarisDragon", MR.strings.polaris_icon_dragon, R.drawable.ic_polaris_dragon, 0xFF360E17,
-+        journeyPrice = 20,
++        journeyPrice = 90, legacyJourneyPrice = 20,
 +    ),
 +    STARS(
 +        "PolarisStars", MR.strings.polaris_icon_stars, R.drawable.ic_polaris_stars, 0xFF111D45,
-+        journeyPrice = 32,
++        journeyPrice = 135, legacyJourneyPrice = 32,
 +    ),
 +    CROSS(
 +        "PolarisCross", MR.strings.polaris_icon_cross, R.drawable.ic_polaris_cross, 0xFF173426,
-+        journeyPrice = 44,
++        journeyPrice = 180, legacyJourneyPrice = 44,
 +    ),
 +    CONSTELLATION(
 +        "PolarisConstellation",
@@ -89385,10 +89387,10 @@ index 0000000000000000000000000000000000000000..6a1ae4dc68e26c0b90e9e39859aba8e6
 +}
 diff --git a/app/src/main/java/eu/kanade/domain/ui/model/LauncherIconRewards.kt b/app/src/main/java/eu/kanade/domain/ui/model/LauncherIconRewards.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..8ccda5aad5a523c65d92ad2eac7500b237839271
+index 0000000000000000000000000000000000000000..bb6a6b5630f59e28445678dcb33dabfe4c0444ae
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/domain/ui/model/LauncherIconRewards.kt
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,43 @@
 +package eu.kanade.domain.ui.model
 +
 +import eu.kanade.tachiyomi.data.profile.PolarisLevelManager
@@ -89409,9 +89411,15 @@ index 0000000000000000000000000000000000000000..8ccda5aad5a523c65d92ad2eac7500b2
 +            }
 +            .getOrDefault(0)
 +
-+    fun journeyBalance(xp: Long, owned: Set<String>): Long =
++    fun journeyBalance(xp: Long, owned: Set<String>, revisedPurchases: Set<String> = emptySet()): Long =
 +        (xp.coerceIn(0L, PolarisLevelManager.MAX_XP) / PolarisLevelManager.XP_PER_CHAPTER_READ -
-+            LauncherIcon.entries.filter { it.name in owned }.sumOf { it.journeyPrice }).coerceAtLeast(0L)
++            LauncherIcon.entries.sumOf {
++                when (it.name) {
++                    in revisedPurchases -> it.journeyPrice
++                    in owned -> it.legacyJourneyPrice
++                    else -> 0
++                }
++            }).coerceAtLeast(0L)
 +
 +    fun unlocked(
 +        xp: Long,
@@ -105227,7 +105235,7 @@ index 5257fdeb8a6398ede0ca4992d131da99cc5e0965..257a5581bb814ffd43a73110ba56449e
          if (toInsert.isEmpty()) return
          toInsert.forEach { database.excluded_scanlatorsQueries.insert(manga.id, it) }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt b/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt
-index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..3362636eb02f000be3f7080efe4d4d1c3b472676 100644
+index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..f924473a8c3223d4efd80c984b3c6a1441426896 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt
 @@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
@@ -105269,7 +105277,7 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..3362636eb02f000be3f7080efe4d4d1c
          toRestore: List<BackupPreference>,
          preferenceStore: PreferenceStore,
          backupCategories: List<BackupCategory>? = null,
-@@ -58,18 +59,58 @@ class PreferenceRestorer(
+@@ -58,18 +59,67 @@ class PreferenceRestorer(
          val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
          val categoriesByName = allCategories.associateBy { it.name }
          val backupCategoriesById = backupCategories?.associateBy { it.id.toString() }.orEmpty()
@@ -105280,6 +105288,7 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..3362636eb02f000be3f7080efe4d4d1c
 +                        setOf(
 +                            "polaris_profile_achievements_v1",
 +                            "polaris_unlocked_launcher_icons_v1",
++                            "polaris_journey_icon_purchases_v2",
 +                            "polaris_launcher_icon",
 +                        )
 +                }
@@ -105295,6 +105304,14 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..3362636eb02f000be3f7080efe4d4d1c
 +                        preferenceStore,
 +                        value.value,
 +                    )
++                return@forEach
++            }
++            if (cosmeticRestore && key == "polaris_journey_icon_purchases_v2") {
++                if (value is StringSetPreferenceValue) {
++                    eu.kanade.tachiyomi.util.system.LauncherIconManager.retainRevisedPurchases(
++                        eu.kanade.domain.ui.UiPreferences(preferenceStore), value.value,
++                    )
++                }
 +                return@forEach
 +            }
 +            if (cosmeticRestore && key == "polaris_unlocked_launcher_icons_v1") {
@@ -105334,7 +105351,7 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..3362636eb02f000be3f7080efe4d4d1c
  
                              newValue?.let { preferenceStore.getInt(key).set(it) }
                          }
-@@ -96,13 +137,14 @@ class PreferenceRestorer(
+@@ -96,13 +146,14 @@ class PreferenceRestorer(
                      }
                      is StringSetPreferenceValue -> {
                          if (prefs[key] is Set<*>?) {
@@ -105356,7 +105373,7 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..3362636eb02f000be3f7080efe4d4d1c
                              if (!restored) preferenceStore.getStringSet(key).set(value.value)
                          }
                      }
-@@ -120,14 +162,16 @@ class PreferenceRestorer(
+@@ -120,14 +171,16 @@ class PreferenceRestorer(
          backupCategoriesById: Map<String, BackupCategory>,
          categoriesByName: Map<String, Category>,
      ): Boolean {
@@ -133583,10 +133600,10 @@ index 3e8a36bf3274ce9c8cc53c86788bc278ff4a9bc1..0a5f113a932778b66ac7703ce9d2c748
                  SearchableSettings.highlightKey = restoreSettingKey
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..15c633d6c8d6d112e8ef30c9f44cdcf3f94684b0
+index 0000000000000000000000000000000000000000..4a94641f18b2da86c38a2984ad9b56228b68f2bf
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,86 @@
 +package eu.kanade.tachiyomi.ui.profile
 +
 +import androidx.compose.material3.Text
@@ -133622,6 +133639,7 @@ index 0000000000000000000000000000000000000000..15c633d6c8d6d112e8ef30c9f44cdcf3
 +        val selectedFrame by preferences.journeyFrame.collectAsState()
 +        val retainedIcons by preferences.unlockedLauncherIcons.collectAsState()
 +        val purchasedIcons by preferences.purchasedJourneyIcons.collectAsState()
++        val revisedPurchases by preferences.revisedJourneyIconPurchases.collectAsState()
 +        val context = LocalContext.current
 +        val scope = rememberCoroutineScope()
 +        when (val current = state) {
@@ -133645,9 +133663,9 @@ index 0000000000000000000000000000000000000000..15c633d6c8d6d112e8ef30c9f44cdcf3
 +                    totalMangas = current.totalMangas,
 +                    achievementProgress = current.achievementProgress,
 +                    unlockedIcons = LauncherIconRewards.unlocked(
-+                        current.totalXp, retainedIcons + purchasedIcons, selectedIcon, current.achievementProgress,
++                        current.totalXp, retainedIcons + purchasedIcons + revisedPurchases, selectedIcon, current.achievementProgress,
 +                    ),
-+                    journeyBalance = LauncherIconRewards.journeyBalance(current.totalXp, retainedIcons + purchasedIcons),
++                    journeyBalance = LauncherIconRewards.journeyBalance(current.totalXp, retainedIcons + purchasedIcons, revisedPurchases),
 +                    onRedeemIcon = { icon ->
 +                        if (!LauncherIconManager.redeem(icon, preferences)) context.toast(MR.strings.polaris_journey_redeem_failed)
 +                    },
@@ -137557,10 +137575,10 @@ index 0000000000000000000000000000000000000000..d7d35c9c48dd8bf8782ef811f35a26a1
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/util/system/LauncherIconManager.kt b/app/src/main/java/eu/kanade/tachiyomi/util/system/LauncherIconManager.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..f1a8a32fd84f9a450be3e664c93685c44c24aa0d
+index 0000000000000000000000000000000000000000..2e602995a409bfc58c8786d540f675077997f69e
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/util/system/LauncherIconManager.kt
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,105 @@
 +package eu.kanade.tachiyomi.util.system
 +
 +import android.content.ComponentName
@@ -137590,7 +137608,8 @@ index 0000000000000000000000000000000000000000..f1a8a32fd84f9a450be3e664c93685c4
 +                    eu.kanade.domain.ui.model.LauncherIconRewards.xp(
 +                        preferences.profileProgressForIcons.get()
 +                    ),
-+                    preferences.unlockedLauncherIcons.get() + preferences.purchasedJourneyIcons.get(),
++                    preferences.unlockedLauncherIcons.get() + preferences.purchasedJourneyIcons.get() +
++                        preferences.revisedJourneyIconPurchases.get(),
 +                    preferences.launcherIcon.get(),
 +                    eu.kanade.tachiyomi.data.profile.ProfileAchievements.decode(
 +                        preferences.profileAchievementsForIcons.get()
@@ -137614,16 +137633,26 @@ index 0000000000000000000000000000000000000000..f1a8a32fd84f9a450be3e664c93685c4
 +            refreshRewards(preferences)
 +        }
 +
++    fun retainRevisedPurchases(preferences: UiPreferences, restored: Set<String>) =
++        synchronized(lock) {
++            val available = LauncherIcon.entries.filter { it.journeyPrice > 0 }.mapTo(hashSetOf()) { it.name }
++            val retained = (preferences.revisedJourneyIconPurchases.get() + restored).intersect(available)
++            if (retained != preferences.revisedJourneyIconPurchases.get()) {
++                preferences.revisedJourneyIconPurchases.set(retained)
++            }
++            refreshRewards(preferences)
++        }
++
 +    fun redeem(choice: LauncherIcon, preferences: UiPreferences): Boolean = synchronized(lock) {
 +        if (choice.journeyPrice <= 0) return@synchronized false
-+        val purchased = preferences.purchasedJourneyIcons.get()
++        val purchased = preferences.revisedJourneyIconPurchases.get()
 +        val owned = refreshRewards(preferences).mapTo(mutableSetOf()) { it.name } + purchased
 +        if (choice.name in owned) return@synchronized true
 +        val xp = eu.kanade.domain.ui.model.LauncherIconRewards.xp(preferences.profileProgressForIcons.get())
-+        if (eu.kanade.domain.ui.model.LauncherIconRewards.journeyBalance(xp, owned) < choice.journeyPrice) {
++        if (eu.kanade.domain.ui.model.LauncherIconRewards.journeyBalance(xp, owned, purchased) < choice.journeyPrice) {
 +            return@synchronized false
 +        }
-+        preferences.purchasedJourneyIcons.set(purchased + choice.name)
++        preferences.revisedJourneyIconPurchases.set(purchased + choice.name)
 +        refreshRewards(preferences)
 +        true
 +    }
@@ -177379,10 +177408,10 @@ index 0000000000000000000000000000000000000000..dd169b64452e99a76169e23f5ea8fb6c
 +}
 diff --git a/app/src/test/java/eu/kanade/domain/ui/model/LauncherIconRewardsTest.kt b/app/src/test/java/eu/kanade/domain/ui/model/LauncherIconRewardsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..18b89b1e8c9aff134abda3bee8b4d3e2a81fb336
+index 0000000000000000000000000000000000000000..0a2baaf0abd3c9ce2e6151ba91ea1c1fcd3914af
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/domain/ui/model/LauncherIconRewardsTest.kt
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,83 @@
 +package eu.kanade.domain.ui.model
 +
 +import eu.kanade.tachiyomi.data.profile.ProfileProgress
@@ -177436,6 +177465,14 @@ index 0000000000000000000000000000000000000000..18b89b1e8c9aff134abda3bee8b4d3e2
 +        assertEquals(0L, LauncherIconRewards.journeyBalance(90L, owned))
 +        assertTrue(LauncherIcon.DRAGON in choices(5400L, owned))
 +        assertFalse(LauncherIcon.CROSS in choices(50_000L))
++    }
++
++    @Test
++    fun `revised prices preserve the original cost of older purchases`() {
++        val owned = setOf(LauncherIcon.DRAGON.name, LauncherIcon.STARS.name)
++        assertEquals(8L, LauncherIconRewards.journeyBalance(5400L, owned))
++        assertEquals(45L, LauncherIconRewards.journeyBalance(18_000L, owned, setOf(LauncherIcon.STARS.name)))
++        assertEquals(0L, LauncherIconRewards.journeyBalance(8100L, emptySet(), setOf(LauncherIcon.DRAGON.name)))
 +    }
 +
 +    @Test
