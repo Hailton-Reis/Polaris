@@ -112311,7 +112311,7 @@ index 0000000000000000000000000000000000000000..1c159cbe7ec6d5e09537d6c75b37817e
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..fff931dd4dccb16b627b7926c799f27d4b4e1598
+index 0000000000000000000000000000000000000000..3ead3889b4954762faf54cbdc605929bf10a01bc
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 @@ -0,0 +1,384 @@
@@ -112404,7 +112404,7 @@ index 0000000000000000000000000000000000000000..fff931dd4dccb16b627b7926c799f27d
 +                if (cached == null || shouldAddFavorite(local, remote)) imported++
 +            }
 +            var changedChapters = 0
-+            var changedWorks = 0
++            val changedWorks = mutableSetOf<Long>()
 +            val declaredCategories = account.categories.toSet()
 +            val requestedCategories = matches.associate { (local, remote) ->
 +                val names = if (local.favorite || shouldAddFavorite(local, remote)) {
@@ -112470,7 +112470,7 @@ index 0000000000000000000000000000000000000000..fff931dd4dccb16b627b7926c799f27d
 +                    if (currentIds != desiredIds) {
 +                        database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
 +                        desiredIds.forEach { database.mangas_categoriesQueries.insert(manga.id, it) }
-+                        changedWorks++
++                        changedWorks += manga.id
 +                    }
 +                    if (changes != local.categoryChanges) {
 +                        val changedAt = maxOf(localCategoryTime, remote.categoriesChangedAt)
@@ -112492,15 +112492,15 @@ index 0000000000000000000000000000000000000000..fff931dd4dccb16b627b7926c799f27d
 +                            check(mangaRepository.updateMemo(manga.id) { memo ->
 +                                JsonObject(memo + (categoryKey to JsonPrimitive(remote.categoriesChangedAt)))
 +                            })
-+                            if (current != desired) changedWorks++
++                            if (current != desired) changedWorks += manga.id
 +                        } else if (!replaceCategories) {
 +                            val missing = desired - current
 +                            missing.forEach { database.mangas_categoriesQueries.insert(manga.id, it) }
-+                            if (missing.isNotEmpty()) changedWorks++
++                            if (missing.isNotEmpty()) changedWorks += manga.id
 +                        }
 +                    }
 +                }
-+                if (addFavorite) changedWorks++
++                if (addFavorite) changedWorks += manga.id
 +                if (remote.progress.isEmpty()) return@workMatch
 +                val editions = chapters.getChapterByMangaId(manga.id)
 +                    .filterNot { ChapterOrigin.from(it.memo)?.quarantined == true }
@@ -112627,7 +112627,7 @@ index 0000000000000000000000000000000000000000..fff931dd4dccb16b627b7926c799f27d
 +            }
 +            val pending = comparison.accountOnly.count { it.favorite } - imported +
 +                comparison.ambiguousAccountWorks.count { it.favorite }
-+            Result(changedWorks, changedChapters, pending, newHints)
++            Result(changedWorks.size, changedChapters, pending, newHints)
 +        }
 +        if (newlyRead.isNotEmpty()) {
 +            val downloads = Injekt.get<DeleteDownload>()
@@ -123862,10 +123862,10 @@ index 0000000000000000000000000000000000000000..51c0e713ce9b210bd63773e0bafc89c6
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceMatching.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceMatching.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..f01ddf7b1c9e5568fa89a0dac8c1f96e77b186e9
+index 0000000000000000000000000000000000000000..a2c5d1c4ea09b8b9575999f38c4062ca2ed7eed9
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/SourceMatching.kt
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,129 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.tachiyomi.source.model.SManga
@@ -123980,7 +123980,8 @@ index 0000000000000000000000000000000000000000..f01ddf7b1c9e5568fa89a0dac8c1f96e
 +
 +    fun sameWork(reference: SManga, candidate: SManga, identity: WorkIdentity? = null): Boolean {
 +        if (ReviewedLibraryTitles.sameReviewedWork(reference.title, candidate.title)) {
-+            return identity == null || identity.matchesTitle(reference.title) && identity.matchesTitle(candidate.title)
++            if (identity == null) return true
++            if (!identity.matchesTitle(reference.title) || !identity.matchesTitle(candidate.title)) return false
 +        }
 +        if (!titleMatches(reference.title, candidate.title, identity)) return false
 +        if (identity != null &&
