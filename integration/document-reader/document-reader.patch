@@ -89883,7 +89883,7 @@ index 79352cdbdf550030a9b942c4ac395aa7251e37d6..2d8a1e2fc1e1fc6e84400dd692b079fb
              TextButton(onClick = onClickConfirm) {
                  Text(text = stringResource(MR.strings.action_ok))
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/ExtensionsScreen.kt b/app/src/main/java/eu/kanade/presentation/browse/ExtensionsScreen.kt
-index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9ba36ece0 100644
+index 914cb5e79220aa71c08efe867eed331a03c80b19..952df77e013640deba0c16e83103397daf3ad200 100644
 --- a/app/src/main/java/eu/kanade/presentation/browse/ExtensionsScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/browse/ExtensionsScreen.kt
 @@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
@@ -90165,7 +90165,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
                  )
              }
          },
-@@ -336,15 +357,30 @@ private fun ExtensionItemContent(
+@@ -336,15 +357,31 @@ private fun ExtensionItemContent(
      installStep: InstallStep,
      modifier: Modifier = Modifier,
  ) {
@@ -90188,6 +90188,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
 +                InstallStep.IncompatiblePackage -> ATMR.strings.extension_failure_compatibility
 +                InstallStep.SourceLoadError -> ATMR.strings.extension_failure_loading
 +                InstallStep.RepositoryUnavailable -> ATMR.strings.extension_failure_repository
++                InstallStep.RepairActive -> ATMR.strings.preparation_repair_active
 +                else -> ATMR.strings.extension_install_failed
 +            }
 +            Text(
@@ -90199,7 +90200,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
          // Won't look good but it's not like we can ellipsize overflowing content
          FlowRow(
              modifier = Modifier.secondaryItemAlpha(),
-@@ -355,24 +391,31 @@ private fun ExtensionItemContent(
+@@ -355,24 +392,31 @@ private fun ExtensionItemContent(
                  if (extension is Extension.Installed && extension.lang.isNotEmpty()) {
                      hasAlreadyShownAnElement = true
                      Text(
@@ -90241,7 +90242,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
                  if (warning != null) {
                      if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
                      hasAlreadyShownAnElement = true
-@@ -383,22 +426,30 @@ private fun ExtensionItemContent(
+@@ -383,22 +427,30 @@ private fun ExtensionItemContent(
                          overflow = TextOverflow.Ellipsis,
                      )
                  }
@@ -90282,7 +90283,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
                      )
                  }
              }
-@@ -430,7 +481,7 @@ private fun ExtensionItemActions(
+@@ -430,7 +482,7 @@ private fun ExtensionItemActions(
                      )
                  }
              }
@@ -90291,7 +90292,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
                  IconButton(onClick = { onClickItemAction(extension) }) {
                      Icon(
                          imageVector = Icons.Outlined.Refresh,
-@@ -452,7 +503,10 @@ private fun ExtensionItemActions(
+@@ -452,7 +504,10 @@ private fun ExtensionItemActions(
                              IconButton(onClick = { onClickItemAction(extension) }) {
                                  Icon(
                                      imageVector = Icons.Outlined.GetApp,
@@ -90303,7 +90304,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
                                  )
                              }
                          }
-@@ -467,12 +521,11 @@ private fun ExtensionItemActions(
+@@ -467,12 +522,11 @@ private fun ExtensionItemActions(
                      }
                      is Extension.Available -> {
                          if (extension.sources.isNotEmpty()) {
@@ -90319,7 +90320,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
                                  )
                              }
                          }
-@@ -496,11 +549,7 @@ private fun ExtensionHeader(
+@@ -496,11 +550,7 @@ private fun ExtensionHeader(
      modifier: Modifier = Modifier,
      action: @Composable RowScope.() -> Unit = {},
  ) {
@@ -90332,7 +90333,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
  }
  
  @Composable
-@@ -515,9 +564,7 @@ private fun ExtensionHeader(
+@@ -515,9 +565,7 @@ private fun ExtensionHeader(
      ) {
          Text(
              text = text,
@@ -90343,7 +90344,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..2df922dfe534f2a7b4edded4232ad8a9
              style = MaterialTheme.typography.header,
          )
          action()
-@@ -526,20 +573,64 @@ private fun ExtensionHeader(
+@@ -526,20 +574,64 @@ private fun ExtensionHeader(
  
  @Composable
  private fun ExtensionTrustDialog(
@@ -98731,10 +98732,10 @@ index 0000000000000000000000000000000000000000..e41ba10021fe9f8fe836809275108b2b
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..f83ac24cba6f1f571519caa03be9d9bd5c1fdabc
+index 0000000000000000000000000000000000000000..b3c7bb93018e5c21b5fcca0a842add73d9a2ec23
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/browse/preparation/SourcePreparationScreen.kt
-@@ -0,0 +1,563 @@
+@@ -0,0 +1,565 @@
 +package eu.kanade.presentation.more.settings.screen.browse.preparation
 +
 +import androidx.activity.compose.BackHandler
@@ -98984,6 +98985,8 @@ index 0000000000000000000000000000000000000000..f83ac24cba6f1f571519caa03be9d9bd
 +                                                ATMR.strings.preparation_installing
 +                                            PreparationStatus.READY ->
 +                                                ATMR.strings.preparation_ready
++                                            PreparationStatus.REPAIR_ACTIVE ->
++                                                ATMR.strings.preparation_repair_active
 +                                            PreparationStatus.NEEDS_TRUST ->
 +                                                ATMR.strings.preparation_needs_trust
 +                                            PreparationStatus.FAILED ->
@@ -117165,7 +117168,7 @@ index db32951e4904ed80e74e6f1d23804af535bae6f5..7f8ae20149d003612780c5f430d70ff3
          addSingletonFactory { ExtensionManager(app) }
          addSingletonFactory { eu.kanade.tachiyomi.extension.novel.NovelExtensionManager(app, get(), get(), get()) }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac4e93689a 100644
+index 699e074634d5f0745e3c71bcf2fddd4f0625b257..6fab49f1d4a737cd0a34fabaab6e00db187350ef 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 @@ -1,18 +1,30 @@
@@ -117228,7 +117231,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
  
  /**
   * The manager of extensions installed as another apk which extend the available sources. It handles
-@@ -45,119 +65,272 @@ class ExtensionManager(
+@@ -45,119 +65,273 @@ class ExtensionManager(
      private val trustExtension: TrustExtension = Injekt.get(),
  ) {
  
@@ -117302,7 +117305,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
 +            },
 +            install = install@{ extension, progress ->
 +                    if (!risk.isAcknowledged) return@install PreparationStatus.FAILED
-+                    if (repairProtects(extension.pkgName)) return@install PreparationStatus.READY
++                    if (repairProtects(extension.pkgName)) return@install PreparationStatus.REPAIR_ACTIVE
 +                    val identity = RepositoryIdentity.of(extension.store)
 +                    val installed = installedExtensionMapFlow.value[extension.pkgName]
 +                    val attempt = PreparationRejections.Attempt(
@@ -117320,6 +117323,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
 +                                else -> Unit
 +                            }
 +                        }
++                    if (terminal == InstallStep.RepairActive) return@install PreparationStatus.REPAIR_ACTIVE
 +                    if (terminal != InstallStep.Installed) {
 +                        preparationRejections.record(attempt, terminal)
 +                        AdvancedDiagnostics.record("preparation_install_error") {
@@ -117560,7 +117564,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
       */
      private fun enableAdditionalSubLanguages(extensions: List<Extension.Available>) {
          if (subLanguagesEnabledOnFirstRun || extensions.isEmpty()) {
-@@ -165,16 +338,16 @@ class ExtensionManager(
+@@ -165,16 +339,16 @@ class ExtensionManager(
          }
  
          // Use the source lang as some aren't present on the extension level.
@@ -117584,7 +117588,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
  
          preferences.enabledLanguages.set(defaultLanguages + languagesToEnable)
          subLanguagesEnabledOnFirstRun = true
-@@ -185,63 +358,68 @@ class ExtensionManager(
+@@ -185,63 +359,71 @@ class ExtensionManager(
       *
       * @param availableExtensions The list of extensions given by the [api].
       */
@@ -117665,13 +117669,14 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
 -        val isUpdateForPrivatelyInstalled = !extension.isShared
 -        return installer.downloadAndInstall(availableExt.apkUrl, availableExt, isUpdateForPrivatelyInstalled)
 +        if (!risk.isAcknowledged) return kotlinx.coroutines.flow.flowOf(InstallStep.Error)
++        if (repairProtects(extension)) return kotlinx.coroutines.flow.flowOf(InstallStep.RepairActive)
 +        val availableExt = ExtensionUpdateCandidate.choose(extension, catalogByPackage.value[extension.pkgName].orEmpty())
 +            ?: return kotlinx.coroutines.flow.flowOf(InstallStep.RepositoryUnavailable)
 +        return installVerifiedExtension(availableExt)
 +    }
 +
 +    private fun installVerifiedExtension(extension: Extension.Available): Flow<InstallStep> {
-+        if (repairProtects(extension.pkgName)) return kotlinx.coroutines.flow.flowOf(InstallStep.RepositoryUnavailable)
++        if (repairProtects(extension.pkgName)) return kotlinx.coroutines.flow.flowOf(InstallStep.RepairActive)
 +        val identity = RepositoryIdentity.of(extension.store)
 +        if (!identity.canVerify || !RepositoryIdentity.isHttps(extension.apkUrl)) {
 +            return kotlinx.coroutines.flow.flowOf(InstallStep.RepositoryUnavailable)
@@ -117679,6 +117684,8 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
 +        return kotlinx.coroutines.flow.flow {
 +            if (!risk.isAcknowledged || !repositoryStillAuthorized(identity)) {
 +                emit(InstallStep.RepositoryUnavailable)
++            } else if (repairProtects(extension.pkgName)) {
++                emit(InstallStep.RepairActive)
 +            } else {
 +                installer.downloadAndInstall(
 +                    extension.apkUrl,
@@ -117693,7 +117700,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
      }
  
      fun cancelInstallUpdateExtension(extension: Extension) {
-@@ -267,7 +445,7 @@ class ExtensionManager(
+@@ -267,7 +449,7 @@ class ExtensionManager(
       * @param extension The extension to uninstall.
       */
      fun uninstallExtension(extension: Extension) {
@@ -117702,7 +117709,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
      }
  
      /**
-@@ -277,92 +455,111 @@ class ExtensionManager(
+@@ -277,92 +459,111 @@ class ExtensionManager(
       * @param extension the extension to trust
       */
      suspend fun trust(extension: Extension.Untrusted) {
@@ -117884,7 +117891,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac
      }
  
      private fun updatePendingUpdatesCount() {
-@@ -373,9 +570,13 @@ class ExtensionManager(
+@@ -373,9 +574,13 @@ class ExtensionManager(
          }
      }
  
@@ -118064,10 +118071,10 @@ index 864f95597f70bf0e77cff9098725b8e877f52e62..b9435c793c40ef83e25b6311fde4e7c8
              val hasUpdatedLib = availableExt.libVersion > installedExt.libVersion
              val hasUpdate = hasUpdatedVer || hasUpdatedLib
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/model/InstallStep.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/model/InstallStep.kt
-index cd9b40fadd34e614e2c4004c0cb14aaf09167f60..6d1b24d15f969738fe61f4bd13c37e15849e9f13 100644
+index cd9b40fadd34e614e2c4004c0cb14aaf09167f60..c75124310a7dad87ab00791d252f09847bf9b202 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/model/InstallStep.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/model/InstallStep.kt
-@@ -7,9 +7,21 @@ enum class InstallStep {
+@@ -7,9 +7,22 @@ enum class InstallStep {
      Installing,
      Installed,
      Error,
@@ -118078,6 +118085,7 @@ index cd9b40fadd34e614e2c4004c0cb14aaf09167f60..6d1b24d15f969738fe61f4bd13c37e15
 +    IncompatiblePackage,
 +    SourceLoadError,
 +    RepositoryUnavailable,
++    RepairActive,
      ;
  
      fun isCompleted(): Boolean {
@@ -118086,7 +118094,7 @@ index cd9b40fadd34e614e2c4004c0cb14aaf09167f60..6d1b24d15f969738fe61f4bd13c37e15
 +    }
 +    fun isFailure(): Boolean = when (this) {
 +        Error, DownloadError, InvalidPackage, VersionMismatch, SignatureMismatch,
-+        IncompatiblePackage, SourceLoadError, RepositoryUnavailable -> true
++        IncompatiblePackage, SourceLoadError, RepositoryUnavailable, RepairActive -> true
 +        else -> false
      }
  }
@@ -118737,10 +118745,10 @@ index 0c58e7f0545ed41123b799171ddccdbee88fd92b..e583cf378a29f0545aa03f16b1ef701f
              }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/preparation/ExtensionPreparationQueue.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/preparation/ExtensionPreparationQueue.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..917729d94f9dfd574d61248d56c10ed1ec83ad6d
+index 0000000000000000000000000000000000000000..52ee91529b0d50a7769d5c413bf4afd0a8063dcb
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/preparation/ExtensionPreparationQueue.kt
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,190 @@
 +package eu.kanade.tachiyomi.extension.preparation
 +
 +import eu.kanade.tachiyomi.extension.model.Extension
@@ -118764,12 +118772,13 @@ index 0000000000000000000000000000000000000000..917729d94f9dfd574d61248d56c10ed1
 +    DOWNLOADING,
 +    INSTALLING,
 +    READY,
++    REPAIR_ACTIVE,
 +    NEEDS_TRUST,
 +    FAILED,
 +    CANCELLED;
 +
 +    val terminal
-+        get() = this in setOf(READY, NEEDS_TRUST, FAILED, CANCELLED)
++        get() = this in setOf(READY, REPAIR_ACTIVE, NEEDS_TRUST, FAILED, CANCELLED)
 +}
 +
 +data class PreparationEntry(
@@ -118876,6 +118885,7 @@ index 0000000000000000000000000000000000000000..917729d94f9dfd574d61248d56c10ed1
 +                                        extension.pkgName,
 +                                        when (result) {
 +                                            PreparationStatus.READY,
++                                            PreparationStatus.REPAIR_ACTIVE,
 +                                            PreparationStatus.NEEDS_TRUST -> result
 +                                            else -> PreparationStatus.FAILED
 +                                        },
@@ -176506,10 +176516,10 @@ index a5aa7ddaff5e4b07912e03f4aff6e315b60748b5..5c3b6db241acbbdebe0f9f8c19b1fe19
  
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/extension/preparation/ExtensionPreparationQueueTest.kt b/app/src/test/java/eu/kanade/tachiyomi/extension/preparation/ExtensionPreparationQueueTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..e75faf541f056f38f8af0dd9468c5e1743ba9cb8
+index 0000000000000000000000000000000000000000..f0e842932b00a02e485cdc4797f8aa7c90da0a96
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/extension/preparation/ExtensionPreparationQueueTest.kt
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,255 @@
 +package eu.kanade.tachiyomi.extension.preparation
 +
 +import kotlinx.coroutines.CompletableDeferred
@@ -176526,6 +176536,16 @@ index 0000000000000000000000000000000000000000..e75faf541f056f38f8af0dd9468c5e17
 +import org.junit.jupiter.api.Test
 +
 +class ExtensionPreparationQueueTest {
++    @Test
++    fun `a held repair finishes the batch and is excluded from retries`() = runTest {
++        val queue = ExtensionPreparationQueue(this, { true }, { _, _ -> PreparationStatus.REPAIR_ACTIVE })
++        assertTrue(queue.start(listOf(extension()), consent = true))
++        advanceUntilIdle()
++        assertFalse(queue.state.value.running)
++        assertEquals(PreparationStatus.REPAIR_ACTIVE, queue.state.value.entries.single().status)
++        assertFalse(queue.retryFailures(consent = true))
++    }
++
 +    @Test
 +    fun `completion is emitted once per explicit batch and includes trust failures`() = runTest {
 +        val completed = mutableListOf<PreparationBatch>()
@@ -197582,7 +197602,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..437ad4839b1784b63b451b8566ab24c77a552b28 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..5d40965036270a5c64b9b25c5c7e09cef14c7dec 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -197594,7 +197614,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..437ad4839b1784b63b451b8566ab24c7
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -54,4 +54,523 @@
+@@ -54,4 +54,524 @@
      <string name="translation_notification_text_progress">Translating the text from %1$d pages</string>
      <string name="translation_notification_chapter_progress">Chapter %1$d of %2$d</string>
      <string name="translation_notification_error">Could not finish the translation</string>
@@ -197811,6 +197831,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..437ad4839b1784b63b451b8566ab24c7
 +    <string name="preparation_queued">Waiting</string>
 +    <string name="preparation_downloading">Downloading</string>
 +    <string name="preparation_installing">Checking and installing</string>
++    <string name="preparation_repair_active">Astratoons repair is active. The update was held.</string>
 +    <string name="preparation_ready">Ready to use</string>
 +    <string name="preparation_needs_trust">Installed; review it in Browse → Extensions before using.</string>
 +    <string name="preparation_failed">Could not prepare. Check the connection and repository; you can retry.</string>
@@ -198119,7 +198140,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..437ad4839b1784b63b451b8566ab24c7
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..1ba370cd72ba8bcf445393ae676be64153493def 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..c2619b5e28e6e1a70033e5274818a6883df5f512 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -198131,7 +198152,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..1ba370cd72ba8bcf445393ae676be641
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -54,4 +54,523 @@
+@@ -54,4 +54,524 @@
      <string name="translation_notification_text_progress">Traduzindo os textos de %1$d páginas</string>
      <string name="translation_notification_chapter_progress">Capítulo %1$d de %2$d</string>
      <string name="translation_notification_error">Não foi possível concluir a tradução</string>
@@ -198348,6 +198369,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..1ba370cd72ba8bcf445393ae676be641
 +    <string name="preparation_queued">Na fila</string>
 +    <string name="preparation_downloading">Baixando</string>
 +    <string name="preparation_installing">Verificando e instalando</string>
++    <string name="preparation_repair_active">O reparo da Astratoons está ativo. A atualização foi retida.</string>
 +    <string name="preparation_ready">Pronta para usar</string>
 +    <string name="preparation_needs_trust">Instalada; revise em Navegar → Extensões antes de usar.</string>
 +    <string name="preparation_failed">Não foi possível preparar. Confira a conexão e o repositório; você pode tentar novamente.</string>
