@@ -121381,10 +121381,10 @@ index 0000000000000000000000000000000000000000..7c3c569f5cd78803cfd4fece69e09f37
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..44f156e39a6e45a9c294ccb37557c5f5bbd405ab
+index 0000000000000000000000000000000000000000..87a29a283bec8899d8e08fcf818053ff5286ed67
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/AutomaticSourceCatalog.kt
-@@ -0,0 +1,1550 @@
+@@ -0,0 +1,1545 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -122489,22 +122489,17 @@ index 0000000000000000000000000000000000000000..44f156e39a6e45a9c294ccb37557c5f5
 +                    }
 +                    incomplete = incomplete || stopped == null
 +                } else if (targetedPortuguese) {
-+                    val currentPortuguese = catalogs.asSequence()
-+                        .filter { languageRank(it.binding.language) < 2 && it.binding.readability == "sample_passed" }
-+                        .maxOfOrNull { it.binding.chapters } ?: 0
-+                    val preferred = libraryDiscoveryOrder(
-+                        providers.filter { languageRank(it.lang) < 2 },
-+                        sourceHealth.grades(providers.map { it.id }, searchStartedAt),
-+                    )
++                    val grades = sourceHealth.grades(providers.map { it.id }, searchStartedAt)
++                    val eligible = if (requestedChapter != null) {
++                        providers.filter { languageRank(it.lang) < 2 }
++                    } else {
++                        providers.filter { languageRank(it.lang) <= 2 }
++                    }
++                    val preferred = libraryDiscoveryOrder(eligible, grades)
 +                    val stopped = searchProviders(
 +                        preferred, if (requestedChapter == null) 24_000L else 8_000L,
 +                    ) {
-+                        if (requestedChapter != null) hasUsableAlternative(1)
-+                        else catalogs.any { catalog ->
-+                            languageRank(catalog.binding.language) < 2 &&
-+                                catalog.binding.readability == "sample_passed" &&
-+                                catalog.binding.chapters > currentPortuguese
-+                        }
++                        requestedChapter != null && hasUsableAlternative(0)
 +                    }
 +                    incomplete = incomplete || stopped == null
 +                } else if (recoveringFavorite) {
@@ -137723,10 +137718,20 @@ index f33313c68870d8d8d4ceeb8c8061db1402bad3d8..7b25b7b69fdadc096fe565560dbe055e
 +    }
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/util/chapter/ChapterGetNextUnread.kt b/app/src/main/java/eu/kanade/tachiyomi/util/chapter/ChapterGetNextUnread.kt
-index 9831105b24c41f7ba9c9f8bdd376235fa9409990..f678d968ed01fc38dde2e34113234aca2d1f0651 100644
+index 9831105b24c41f7ba9c9f8bdd376235fa9409990..8c791cb0cdc5d8cb047758afcf843b7405517c6a 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/util/chapter/ChapterGetNextUnread.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/util/chapter/ChapterGetNextUnread.kt
-@@ -9,16 +9,23 @@ import tachiyomi.domain.source.service.SourceManager
+@@ -1,24 +1,37 @@
+ package eu.kanade.tachiyomi.util.chapter
+ 
+ import eu.kanade.domain.chapter.model.applyFilters
++import eu.kanade.domain.base.BasePreferences
+ import eu.kanade.tachiyomi.data.download.DownloadManager
+ import eu.kanade.tachiyomi.ui.manga.ChapterList
+ import tachiyomi.domain.chapter.model.Chapter
+ import tachiyomi.domain.manga.model.Manga
+ import tachiyomi.domain.source.service.SourceManager
++import tachiyomi.source.local.isLocal
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
  
@@ -137741,6 +137746,7 @@ index 9831105b24c41f7ba9c9f8bdd376235fa9409990..f678d968ed01fc38dde2e34113234aca
          return this.sortedBy { it.sourceOrder }.find { !it.read }
      }
 -    return applyFilters(manga, downloadManager).let { chapters ->
++    val downloadedOnly = Injekt.get<BasePreferences>().downloadedOnly.get() && !manga.isLocal()
 +    val sequence =
 +        tachiyomi.domain.chapter.model.ChapterVersions.sequence(
 +                this,
@@ -137748,13 +137754,16 @@ index 9831105b24c41f7ba9c9f8bdd376235fa9409990..f678d968ed01fc38dde2e34113234aca
 +                tachiyomi.domain.manga.model.WorkSources.from(manga.memo).pinned?.sourceId,
 +                downloadedIds =
 +                    filter { downloadManager.isChapterDownloaded(it, manga) }.map { it.id }.toSet(),
++                rootLanguage = sourceManager.get(manga.source)?.lang,
++                preferPortuguese = !downloadedOnly,
++                downloadedOnly = downloadedOnly,
 +            )
 +            .map { it.chapter.copy(read = it.group.read, bookmark = it.group.bookmarked) }
 +    return sequence.applyFilters(manga, downloadManager).let { chapters ->
          if (manga.sortDescending()) {
              chapters.findLast { !it.read }
          } else {
-@@ -27,20 +34,20 @@ fun List<Chapter>.getNextUnread(manga: Manga, downloadManager: DownloadManager):
+@@ -27,20 +40,20 @@ fun List<Chapter>.getNextUnread(manga: Manga, downloadManager: DownloadManager):
      }
  }
  
@@ -202744,7 +202753,7 @@ index 0000000000000000000000000000000000000000..1a4b64b63131e1a8c08396084dec0913
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..28088ced4af8f4556e03491716c537239bc59538
+index 0000000000000000000000000000000000000000..6d3153c32c8bebf11c7c7b3d5d73c0b108feb4ea
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
 @@ -0,0 +1,234 @@
@@ -202824,7 +202833,7 @@ index 0000000000000000000000000000000000000000..28088ced4af8f4556e03491716c53723
 +                        !preferredGroup.isNullOrBlank() && it.scanlator == preferredGroup
 +                    }
 +                    .thenByDescending { origins[it.id]?.available != false || it.id in downloadedIds }
-+                    .thenBy { if (preferPortuguese) portugueseLanguagePriority(origins[it.id]?.language ?: rootLanguage) else 0 }
++                    .thenBy { if (preferPortuguese) portugueseLanguagePriority(origins[it.id]?.language?.takeIf(String::isNotBlank) ?: rootLanguage) else 0 }
 +                    .thenByDescending { it.lastPageRead > 0 && !it.read }
 +                    .thenByDescending { it.id in downloadedIds }
 +                    .thenByDescending { origins[it.id]?.available != false }
@@ -203075,10 +203084,10 @@ index ae4af5106f2f8ec0605f10169efa09fc54dacfa5..ef19632a7bae41648f3eedc823e52f0c
  
      suspend fun update(chapterUpdate: ChapterUpdate)
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/service/ChapterSort.kt b/domain/src/main/java/tachiyomi/domain/chapter/service/ChapterSort.kt
-index 795805555e94652964b6d6e397c583dc95e80dce..661ec760d970bed612026fb3f66b2ed423b3eb73 100644
+index 795805555e94652964b6d6e397c583dc95e80dce..d6caf99b3d096bcd3701c6cd383370dd8b1e312c 100644
 --- a/domain/src/main/java/tachiyomi/domain/chapter/service/ChapterSort.kt
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/service/ChapterSort.kt
-@@ -2,6 +2,9 @@ package tachiyomi.domain.chapter.service
+@@ -2,7 +2,11 @@ package tachiyomi.domain.chapter.service
  
  import tachiyomi.core.common.util.lang.compareToWithCollator
  import tachiyomi.domain.chapter.model.Chapter
@@ -203086,9 +203095,11 @@ index 795805555e94652964b6d6e397c583dc95e80dce..661ec760d970bed612026fb3f66b2ed4
 +import tachiyomi.domain.chapter.model.ChapterStorage
 +import tachiyomi.domain.chapter.model.ChapterVersions
  import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.manga.model.WorkSources
  
  fun getChapterSort(
-@@ -31,3 +34,25 @@ fun getChapterSort(
+     manga: Manga,
+@@ -31,3 +35,31 @@ fun getChapterSort(
          else -> throw NotImplementedError("Invalid chapter sorting method: ${manga.sorting}")
      }
  }
@@ -203101,16 +203112,22 @@ index 795805555e94652964b6d6e397c583dc95e80dce..661ec760d970bed612026fb3f66b2ed4
 +        (origin?.sourceId ?: owner?.source ?: rootSource) to (origin?.mangaUrl ?: owner?.url ?: rootUrl)
 +    }.distinct().take(2).count() > 1
 +
-+/** A provider's position in its own catalogue cannot order a list composed from several catalogues. */
++/** Automatic library reading follows chapter numbers independently of provider positions. */
 +fun List<Chapter>.chapterSort(manga: Manga, sortDescending: Boolean = manga.sortDescending()): Comparator<Chapter> {
-+    if ((manga.sorting != Manga.CHAPTER_SORTING_SOURCE && manga.sorting != Manga.CHAPTER_SORTING_NUMBER) ||
-+        !hasMixedOrigins(manga.source, manga.url)
-+    ) return Comparator(getChapterSort(manga, sortDescending))
++    if (manga.sorting != Manga.CHAPTER_SORTING_SOURCE && manga.sorting != Manga.CHAPTER_SORTING_NUMBER) {
++        return Comparator(getChapterSort(manga, sortDescending))
++    }
++    val automaticLibraryOrder = manga.favorite && manga.source != 0L && WorkSources.from(manga.memo).pinned == null
++    if (!automaticLibraryOrder && !hasMixedOrigins(manga.source, manga.url)) {
++        return Comparator(getChapterSort(manga, sortDescending))
++    }
 +
-+    val numbers = associate { it.id to ChapterVersions.key(it).number?.toDoubleOrNull() }
-+    val direction = if (sortDescending) -1 else 1
++    val numbers = associate { chapter ->
++        val number = ChapterVersions.key(chapter).number?.toBigDecimalOrNull()
++        chapter.id to if (sortDescending) number?.negate() else number
++    }
 +    return compareBy<Chapter> { numbers[it.id] == null }
-+        .thenBy { numbers[it.id]?.times(direction) }
++        .thenBy { numbers[it.id] }
 +        .thenBy { it.sourceOrder }
 +        .thenBy { it.id }
 +}
@@ -204978,10 +204995,10 @@ index 0000000000000000000000000000000000000000..c80c672889188998df05eaa66d0e14d5
 +    }
 +}
 diff --git a/domain/src/test/java/tachiyomi/domain/chapter/service/MissingChaptersTest.kt b/domain/src/test/java/tachiyomi/domain/chapter/service/MissingChaptersTest.kt
-index 3435cc866b12e8dfa94aed2a6be86f107a405b37..4dfba309d7c4beaf8e78e0db6a0304b292c2e334 100644
+index 3435cc866b12e8dfa94aed2a6be86f107a405b37..ab64c9bb7ebd5e7c06144bcb024513f4489207b2 100644
 --- a/domain/src/test/java/tachiyomi/domain/chapter/service/MissingChaptersTest.kt
 +++ b/domain/src/test/java/tachiyomi/domain/chapter/service/MissingChaptersTest.kt
-@@ -1,13 +1,80 @@
+@@ -1,13 +1,93 @@
  package tachiyomi.domain.chapter.service
  
  import io.kotest.matchers.shouldBe
@@ -205058,6 +205075,19 @@ index 3435cc866b12e8dfa94aed2a6be86f107a405b37..4dfba309d7c4beaf8e78e0db6a0304b2
 +
 +        sameSource.sortedWith(sameSource.chapterSort(manga, sortDescending = true)).map { it.id } shouldBe listOf(1L, 2L)
 +        mixed.sortedWith(mixed.chapterSort(manga, sortDescending = true)).map { it.id } shouldBe listOf(2L, 1L)
++    }
++
++    @Test
++    fun `one catalogue in the library still follows chapter numbers and fractions`() {
++        val manga = Manga.create().copy(source = 1, url = "/work", favorite = true)
++        val entries = listOf(
++            chapter(2.0).copy(id = 3, name = "Capítulo 2", sourceOrder = 10),
++            chapter(1.0).copy(id = 1, name = "Capítulo 1", sourceOrder = 1),
++            chapter(1.5).copy(id = 2, name = "Capítulo 1,5", sourceOrder = 15),
++        )
++
++        entries.sortedWith(entries.chapterSort(manga, sortDescending = false)).map { it.id } shouldBe listOf(1L, 2L, 3L)
++        entries.sortedWith(entries.chapterSort(manga, sortDescending = true)).map { it.id } shouldBe listOf(3L, 2L, 1L)
 +    }
  
      @Test
