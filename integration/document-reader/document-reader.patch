@@ -112001,12 +112001,13 @@ index 5604f71897208a33abadd414e45fa300b5778943..00000000000000000000000000000000
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..8708a98eb4b916134fc389d6fee417e68080a264
+index 0000000000000000000000000000000000000000..cd1c10ffa96cfe84a9e6293d3fcf46e6d8051d3f
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,101 @@
 +package eu.kanade.tachiyomi.data.sync
 +
++import tachiyomi.domain.manga.model.CategoryMembership
 +import tachiyomi.domain.manga.model.WorkSourceHint
 +import tachiyomi.domain.chapter.model.ChapterCoverage
 +
@@ -112033,6 +112034,7 @@ index 0000000000000000000000000000000000000000..8708a98eb4b916134fc389d6fee417e6
 +        (older.favoriteChangedAt ?: Long.MIN_VALUE) > (newer.favoriteChangedAt ?: Long.MIN_VALUE) -> older.favorite
 +        else -> newer.favorite
 +    }
++    val categoryChanges = CategoryMembership.merge(older.categoryChanges, newer.categoryChanges)
 +    return newer.copy(
 +        title = newer.title.ifBlank { older.title },
 +        sourceKeys = older.sourceKeys + newer.sourceKeys,
@@ -112041,10 +112043,13 @@ index 0000000000000000000000000000000000000000..8708a98eb4b916134fc389d6fee417e6
 +        chapterCoverage = ChapterCoverage.prefer(older.chapterCoverage, newer.chapterCoverage),
 +        favoriteChangedAt = listOfNotNull(older.favoriteChangedAt, newer.favoriteChangedAt).maxOrNull(),
 +        categories = when {
++            categoryChanges.isNotEmpty() ->
++                CategoryMembership.apply(older.categories + newer.categories, categoryChanges).toList(),
 +            older.categoriesChangedAt > newer.categoriesChangedAt -> older.categories
 +            newer.categoriesChangedAt > 0L -> newer.categories
 +            else -> (older.categories + newer.categories).distinct()
 +        },
++        categoryChanges = categoryChanges,
 +        categoriesChangedAt = maxOf(older.categoriesChangedAt, newer.categoriesChangedAt),
 +        locator = newer.locator?.takeIf { it.belongsTo(newer) } ?: older.locator?.takeIf { it.belongsTo(older) },
 +        verifiedLocators = (newer.verifiedLocators.filter { it.belongsTo(newer) } +
@@ -112103,10 +112108,10 @@ index 0000000000000000000000000000000000000000..8708a98eb4b916134fc389d6fee417e6
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..559ea7c18db00b00873b03293fef8a1d24853d70
+index 0000000000000000000000000000000000000000..88ac34ca36049b6e906dbef360812887891dd4c9
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,330 @@
+@@ -0,0 +1,354 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
@@ -112127,6 +112132,7 @@ index 0000000000000000000000000000000000000000..559ea7c18db00b00873b03293fef8a1d
 +import tachiyomi.domain.chapter.repository.ChapterRepository
 +import tachiyomi.domain.history.model.HistoryUpdate
 +import tachiyomi.domain.history.repository.HistoryRepository
++import tachiyomi.domain.manga.model.CategoryMembership
 +import tachiyomi.domain.manga.model.Manga
 +import tachiyomi.domain.manga.model.MangaUpdate
 +import tachiyomi.domain.manga.model.WorkIdentityText
@@ -112199,7 +112205,7 @@ index 0000000000000000000000000000000000000000..559ea7c18db00b00873b03293fef8a1d
 +            val declaredCategories = account.categories.toSet()
 +            val requestedCategories = matches.associate { (local, remote) ->
 +                val names = if (local.favorite || shouldAddFavorite(local, remote)) {
-+                    remote.categories.filter { it.isNotBlank() && it in declaredCategories }.distinct()
++                    CategoryMembership.apply(remote.categories, remote.categoryChanges).filter { it.isNotBlank() && it in declaredCategories }.distinct()
 +                } else {
 +                    emptyList()
 +                }
@@ -112245,7 +112251,30 @@ index 0000000000000000000000000000000000000000..559ea7c18db00b00873b03293fef8a1d
 +                val names = requestedCategories.getValue(local)
 +                val categoryKey = LibrarySyncSnapshot.CATEGORIES_CHANGED_AT
 +                val localCategoryTime = LibrarySyncSnapshot.changeTime(manga.memo, categoryKey)
-+                if (local.favorite || addFavorite) {
++                if ((local.favorite || addFavorite) &&
++                    (local.categoryChanges.isNotEmpty() || remote.categoryChanges.isNotEmpty())
++                ) {
++                    val current = categories.getCategoriesByMangaId(manga.id)
++                    val changes = CategoryMembership.merge(local.categoryChanges, remote.categoryChanges)
++                    val desired = CategoryMembership.apply(current.map { it.name } + names, changes)
++                    val currentIds = current.mapTo(hashSetOf()) { it.id }
++                    val desiredIds = current.filter { it.name in desired }.mapTo(hashSetOf()) { it.id }
++                    desired.mapNotNullTo(desiredIds) { categoriesByName[it]?.singleOrNull()?.id }
++                    if (currentIds != desiredIds) {
++                        database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(manga.id)
++                        desiredIds.forEach { database.mangas_categoriesQueries.insert(manga.id, it) }
++                        changedWorks++
++                    }
++                    if (changes != local.categoryChanges) {
++                        val changedAt = maxOf(localCategoryTime, remote.categoriesChangedAt)
++                        check(mangaRepository.updateMemo(manga.id) { memo ->
++                            CategoryMembership.attach(
++                                JsonObject(memo + (categoryKey to JsonPrimitive(changedAt))),
++                                changes,
++                            )
++                        })
++                    }
++                } else if (local.favorite || addFavorite) {
 +                    val replaceCategories = remote.categoriesChangedAt > localCategoryTime
 +                    if (replaceCategories || localCategoryTime == 0L && remote.categoriesChangedAt == 0L) {
 +                        val current = categories.getCategoriesByMangaId(manga.id).map { it.id }.toSet()
@@ -113255,10 +113284,10 @@ index 0000000000000000000000000000000000000000..b5938a145676ea640ac4e720b376121c
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPayload.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPayload.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..cbae9d75b845fcde3f9de7e82aa9e44db162c77d
+index 0000000000000000000000000000000000000000..59693bf11dc1a3c11be4fec6f0290940f9cb5171
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPayload.kt
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,52 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import tachiyomi.domain.manga.model.WorkSourceHint
@@ -113294,6 +113323,9 @@ index 0000000000000000000000000000000000000000..cbae9d75b845fcde3f9de7e82aa9e44d
 +        require(snapshot.schemaVersion == 1) { "Unsupported library version" }
 +        snapshot.sourceInventory?.validate()
 +        for (work in snapshot.works) {
++            require(work.categoryChanges.all { (name, change) ->
++                name.isNotBlank() && change != 0L && change != Long.MIN_VALUE
++            }) { "Invalid category membership change" }
 +            require(work.chapterCoverage?.isValid() != false) { "Invalid chapter coverage" }
 +            require(work.verifiedLocators.size <= WorkSourceHint.LIMIT) { "Too many verified source routes" }
 +            for (progress in work.progress) {
@@ -113310,10 +113342,10 @@ index 0000000000000000000000000000000000000000..cbae9d75b845fcde3f9de7e82aa9e44d
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b6af32329faca77e86c1776d6d078ac79e3bcefc
+index 0000000000000000000000000000000000000000..c5db2da27d3789239ec82d6e951a1ce52d74ebef
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,214 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -113328,6 +113360,7 @@ index 0000000000000000000000000000000000000000..b6af32329faca77e86c1776d6d078ac7
 +import tachiyomi.domain.chapter.model.ChapterOrigin
 +import tachiyomi.domain.chapter.model.ChapterCoverage
 +import tachiyomi.domain.chapter.model.ChapterVersions
++import tachiyomi.domain.manga.model.CategoryMembership
 +import tachiyomi.domain.manga.model.WorkSources
 +import tachiyomi.domain.manga.model.WorkSourceHint
 +
@@ -113372,6 +113405,7 @@ index 0000000000000000000000000000000000000000..b6af32329faca77e86c1776d6d078ac7
 +        val verifiedLocators: List<Locator> = emptyList(),
 +        val chapterCoverage: ChapterCoverage? = null,
 +        val categoriesChangedAt: Long = 0,
++        val categoryChanges: Map<String, Long> = emptyMap(),
 +    ) {
 +        fun matches(other: Work): Boolean = when {
 +            catalogId != null && other.catalogId != null -> catalogId == other.catalogId
@@ -113432,8 +113466,13 @@ index 0000000000000000000000000000000000000000..b6af32329faca77e86c1776d6d078ac7
 +                categories = categoriesByOrder.values.distinct(),
 +                works = backup.backupManga.map { manga ->
 +                    val historyByUrl = manga.history.groupBy { it.url }
-+                    describe(manga).copy(
-+                        categories = manga.categories.mapNotNull(categoriesByOrder::get).distinct(),
++                    val names = manga.categories.mapNotNull(categoriesByOrder::get).distinct()
++                    val described = describe(manga)
++                    described.copy(
++                        categories = names,
++                        categoryChanges = described.categoryChanges.filter { (name, change) ->
++                            (change > 0L) == (name in names)
++                        },
 +                        progress = manga.chapters.mapNotNull { chapter ->
 +                            val readings = historyByUrl[chapter.url].orEmpty()
 +                            val model = chapter.toChapterImpl()
@@ -113486,6 +113525,7 @@ index 0000000000000000000000000000000000000000..b6af32329faca77e86c1776d6d078ac7
 +                favorite = manga.favorite,
 +                favoriteChangedAt = manga.favoriteModifiedAt,
 +                categoriesChangedAt = changeTime(memo, CATEGORIES_CHANGED_AT),
++                categoryChanges = CategoryMembership.from(memo),
 +                categories = emptyList(),
 +                progress = emptyList(),
 +                chapterCoverage = sources.chapterCoverage?.takeIf { it.isValid() },
@@ -193605,7 +193645,7 @@ index 0000000000000000000000000000000000000000..65042d92f452a7eae48c0dd0baab0495
 +    }
 +}
 diff --git a/data/src/main/java/tachiyomi/data/manga/MangaRepositoryImpl.kt b/data/src/main/java/tachiyomi/data/manga/MangaRepositoryImpl.kt
-index 74820f142c4cac2ec0b91d800bef202991c684ae..c1f78a38bb720b40e61a6bc8b62be292289ff5ba 100644
+index 74820f142c4cac2ec0b91d800bef202991c684ae..a6eaeaa4cc6bb9d558cdd3e22a07d79abae7ebf9 100644
 --- a/data/src/main/java/tachiyomi/data/manga/MangaRepositoryImpl.kt
 +++ b/data/src/main/java/tachiyomi/data/manga/MangaRepositoryImpl.kt
 @@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.Flow
@@ -193618,7 +193658,15 @@ index 74820f142c4cac2ec0b91d800bef202991c684ae..c1f78a38bb720b40e61a6bc8b62be292
  import logcat.LogPriority
  import tachiyomi.core.common.util.system.logcat
  import tachiyomi.data.Database
-@@ -120,6 +123,13 @@ class MangaRepositoryImpl(
+@@ -18,6 +21,7 @@ import tachiyomi.data.subscribeToOne
+ import tachiyomi.data.subscribeToOneOrNull
+ import tachiyomi.domain.library.model.LibraryManga
+ import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.manga.model.CategoryMembership
+ import tachiyomi.domain.manga.model.MangaUpdate
+ import tachiyomi.domain.manga.model.MangaWithChapterCount
+ import tachiyomi.domain.manga.repository.MangaRepository
+@@ -120,6 +124,22 @@ class MangaRepositoryImpl(
  
      override suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>) {
          database.transaction {
@@ -193628,11 +193676,20 @@ index 74820f142c4cac2ec0b91d800bef202991c684ae..c1f78a38bb720b40e61a6bc8b62be292
 +            val key = "polaris.sync.categories_changed_at"
 +            val previous = (memo[key] as? JsonPrimitive)?.longOrNull ?: 0L
 +            val changedAt = maxOf(Clock.System.now().toEpochMilliseconds(), previous + 1)
-+            database.mangasQueries.updateMemo(JsonObject(memo + (key to JsonPrimitive(changedAt))), mangaId)
++            val selected = database.categoriesQueries.getCategories().awaitAsList()
++                .filter { it.id in categoryIds }.map { it.name }.toSet()
++            val assigned = current.map { it.name }.toSet()
++            val changes = (selected - assigned).associateWith { changedAt } +
++                (assigned - selected).associateWith { -changedAt }
++            val updated = CategoryMembership.attach(
++                JsonObject(memo + (key to JsonPrimitive(changedAt))),
++                CategoryMembership.merge(CategoryMembership.from(memo), changes),
++            )
++            database.mangasQueries.updateMemo(updated, mangaId)
              database.mangas_categoriesQueries.deleteMangaCategoryByMangaId(mangaId)
              categoryIds.forEach { categoryId ->
                  database.mangas_categoriesQueries.insert(mangaId, categoryId)
-@@ -182,6 +192,13 @@ class MangaRepositoryImpl(
+@@ -182,6 +202,13 @@ class MangaRepositoryImpl(
          }
      }
  
@@ -195852,6 +195909,47 @@ index 0000000000000000000000000000000000000000..6881ef69337d40b6f1a9b4e079064dc5
 +    suspend fun await(update: MergeMangaSettingsUpdate): Boolean = repository.updateSettings(update)
 +    suspend fun awaitAll(values: List<MergeMangaSettingsUpdate>): Boolean = repository.updateAllSettings(values)
 +}
+diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/CategoryMembership.kt b/domain/src/main/java/tachiyomi/domain/manga/model/CategoryMembership.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..bec94f54ae11e8ee162a5404123ac246a17157ba
+--- /dev/null
++++ b/domain/src/main/java/tachiyomi/domain/manga/model/CategoryMembership.kt
+@@ -0,0 +1,35 @@
++package tachiyomi.domain.manga.model
++
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.longOrNull
++import kotlin.math.abs
++
++/** Positive timestamps add a category; negative timestamps remove it. */
++object CategoryMembership {
++    private const val KEY = "polaris.sync.category_membership"
++
++    fun from(memo: JsonObject): Map<String, Long> =
++        (memo[KEY] as? JsonObject).orEmpty().mapNotNull { (name, value) ->
++            (value as? JsonPrimitive)?.longOrNull
++                ?.takeIf { name.isNotBlank() && it != 0L && it != Long.MIN_VALUE }
++                ?.let { name to it }
++        }.toMap()
++
++    fun attach(memo: JsonObject, changes: Map<String, Long>): JsonObject =
++        JsonObject(memo + (KEY to JsonObject(changes.mapValues { JsonPrimitive(it.value) })))
++
++    fun merge(first: Map<String, Long>, second: Map<String, Long>): Map<String, Long> =
++        (first.keys + second.keys).associateWith { name ->
++            val a = first[name] ?: 0L
++            val b = second[name] ?: 0L
++            when {
++                abs(a) > abs(b) -> a
++                abs(b) > abs(a) -> b
++                else -> minOf(a, b)
++            }
++        }
++
++    fun apply(names: Collection<String>, changes: Map<String, Long>): Set<String> =
++        (names + changes.filterValues { it > 0 }.keys).filterTo(linkedSetOf()) { (changes[it] ?: 0L) >= 0L }
++}
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/LibraryWork.kt b/domain/src/main/java/tachiyomi/domain/manga/model/LibraryWork.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..1746c85beac48f5db521fdedd82e42e0a14b24bf
@@ -197132,6 +197230,37 @@ index 7d204aa1b72e3cac44982ec8823e14854a093d49..e086b831e37ab32928aa61fc28515988
      private fun chapterWithTime(chapter: Chapter, duration: Duration): Chapter {
          val newTime = testTime.toInstant(testTimeZone).plus(duration).toEpochMilliseconds()
          return chapter.copy(dateFetch = newTime, dateUpload = newTime)
+diff --git a/domain/src/test/java/tachiyomi/domain/manga/model/CategoryMembershipTest.kt b/domain/src/test/java/tachiyomi/domain/manga/model/CategoryMembershipTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a679314de7470cfd971c2adf9d8b53bbc27cf9c2
+--- /dev/null
++++ b/domain/src/test/java/tachiyomi/domain/manga/model/CategoryMembershipTest.kt
+@@ -0,0 +1,25 @@
++package tachiyomi.domain.manga.model
++
++import kotlinx.serialization.json.JsonObject
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++
++class CategoryMembershipTest {
++    @Test
++    fun `removing one category preserves a concurrent addition`() {
++        val a = mapOf("Lendo" to -20L)
++        val b = mapOf("Releitura" to 21L)
++        val original = listOf("Lendo", "Finalizada")
++        val expected = setOf("Finalizada", "Releitura")
++        assertEquals(expected, CategoryMembership.apply(original, CategoryMembership.merge(a, b)))
++        assertEquals(expected, CategoryMembership.apply(original, CategoryMembership.merge(b, a)))
++    }
++
++    @Test
++    fun `a newer addition wins while a tied removal wins consistently`() {
++        val removed = mapOf("Lendo" to -20L)
++        assertEquals(mapOf("Lendo" to 21L), CategoryMembership.merge(removed, mapOf("Lendo" to 21L)))
++        assertEquals(removed, CategoryMembership.merge(mapOf("Lendo" to 20L), removed))
++        assertEquals(removed, CategoryMembership.from(CategoryMembership.attach(JsonObject(emptyMap()), removed)))
++    }
++}
 diff --git a/domain/src/test/java/tachiyomi/domain/manga/model/WorkSourcesDiscoveryTest.kt b/domain/src/test/java/tachiyomi/domain/manga/model/WorkSourcesDiscoveryTest.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..f48fb4ff890cd4f52278f79d7fd9621eb10bf854
