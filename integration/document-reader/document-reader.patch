@@ -108420,7 +108420,7 @@ index cd4d81a88bf54e0854559e7e7fb0069d3779c2f0..f4198447ed11927c2204c7f43deb53e7
      }
  
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
-index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984a4b4286e 100644
+index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..862737298116323aebc41ff8e79f52e80bd8551e 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
 @@ -2,8 +2,9 @@ package eu.kanade.tachiyomi.data.download
@@ -108434,7 +108434,12 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  import eu.kanade.tachiyomi.data.cache.ChapterCache
  import eu.kanade.tachiyomi.data.download.model.Download
  import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
-@@ -16,14 +17,13 @@ import eu.kanade.tachiyomi.util.storage.DiskUtil
+@@ -12,18 +13,18 @@ import eu.kanade.tachiyomi.network.HttpException
+ import eu.kanade.tachiyomi.source.UnmeteredSource
+ import eu.kanade.tachiyomi.source.model.Page
+ import eu.kanade.tachiyomi.source.online.HttpSource
++import eu.kanade.tachiyomi.source.website.WebsiteSource
+ import eu.kanade.tachiyomi.util.storage.DiskUtil
  import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
  import eu.kanade.tachiyomi.util.storage.saveTo
  import eu.kanade.translation.TranslationManager
@@ -108451,7 +108456,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.asFlow
  import kotlinx.coroutines.flow.asStateFlow
-@@ -37,16 +37,15 @@ import kotlinx.coroutines.flow.flow
+@@ -37,16 +38,15 @@ import kotlinx.coroutines.flow.flow
  import kotlinx.coroutines.flow.flowOn
  import kotlinx.coroutines.flow.retryWhen
  import kotlinx.coroutines.flow.transformLatest
@@ -108469,7 +108474,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  import tachiyomi.core.common.util.lang.withIOContext
  import tachiyomi.core.common.util.system.ImageUtil
  import tachiyomi.core.common.util.system.logcat
-@@ -54,6 +53,7 @@ import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
+@@ -54,6 +54,7 @@ import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
  import tachiyomi.core.metadata.comicinfo.ComicInfo
  import tachiyomi.domain.category.interactor.GetCategories
  import tachiyomi.domain.chapter.model.Chapter
@@ -108477,7 +108482,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  import tachiyomi.domain.download.service.DownloadPreferences
  import tachiyomi.domain.manga.model.Manga
  import tachiyomi.domain.source.service.SourceManager
-@@ -61,10 +61,6 @@ import tachiyomi.domain.track.interactor.GetTracks
+@@ -61,10 +62,6 @@ import tachiyomi.domain.track.interactor.GetTracks
  import tachiyomi.i18n.MR
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
@@ -108488,7 +108493,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  
  /**
   * This class is the one in charge of downloading chapters.
-@@ -83,43 +79,63 @@ class Downloader(
+@@ -83,43 +80,63 @@ class Downloader(
      private val getTracks: GetTracks = Injekt.get(),
  ) {
  
@@ -108575,7 +108580,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
          }
      }
  
-@@ -129,6 +145,7 @@ class Downloader(
+@@ -129,6 +146,7 @@ class Downloader(
       *
       * @return true if the downloader is started, false otherwise.
       */
@@ -108583,7 +108588,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
      fun start(): Boolean {
          if (isRunning || queueState.value.isEmpty()) {
              return false
-@@ -144,10 +161,9 @@ class Downloader(
+@@ -144,10 +162,9 @@ class Downloader(
          return pending.isNotEmpty()
      }
  
@@ -108597,7 +108602,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
          cancelDownloaderJob()
          queueState.value
              .filter { it.status == Download.State.DOWNLOADING }
-@@ -166,12 +182,11 @@ class Downloader(
+@@ -166,12 +183,11 @@ class Downloader(
  
          isPaused = false
  
@@ -108613,7 +108618,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
      fun pause() {
          cancelDownloaderJob()
          queueState.value
-@@ -180,9 +195,7 @@ class Downloader(
+@@ -180,9 +196,7 @@ class Downloader(
          isPaused = true
      }
  
@@ -108624,7 +108629,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
      fun clearQueue() {
          cancelDownloaderJob()
  
-@@ -190,56 +203,61 @@ class Downloader(
+@@ -190,56 +204,61 @@ class Downloader(
          notifier.dismissProgress()
      }
  
@@ -108727,7 +108732,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
      }
  
      private fun CoroutineScope.launchDownloadJob(download: Download) = launchIO {
-@@ -251,19 +269,18 @@ class Downloader(
+@@ -251,19 +270,18 @@ class Downloader(
                  removeFromQueue(download)
              }
              if (areAllDownloadsFinished()) {
@@ -108751,7 +108756,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
      private fun cancelDownloaderJob() {
          downloaderJob?.cancel()
          downloaderJob = null
-@@ -279,33 +296,44 @@ class Downloader(
+@@ -279,33 +297,44 @@ class Downloader(
      fun queueChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean) {
          if (chapters.isEmpty()) return
  
@@ -108814,7 +108819,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
                  ) {
                      notifier.onWarning(
                          context.stringResource(
-@@ -316,9 +344,11 @@ class Downloader(
+@@ -316,9 +345,11 @@ class Downloader(
                          NotificationHandler.openUrl(context, LibraryUpdateNotifier.HELP_WARNING_URL),
                      )
                  }
@@ -108827,7 +108832,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
      }
  
      /**
-@@ -326,32 +356,69 @@ class Downloader(
+@@ -326,32 +357,69 @@ class Downloader(
       *
       * @param download the chapter to be downloaded.
       */
@@ -108914,7 +108919,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
              return
          }
  
-@@ -361,6 +428,7 @@ class Downloader(
+@@ -361,6 +429,7 @@ class Downloader(
  
          val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
          if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
@@ -108922,14 +108927,25 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
              download.status = Download.State.ERROR
              notifier.onError(
                  context.stringResource(MR.strings.download_insufficient_space),
-@@ -374,39 +442,49 @@ class Downloader(
+@@ -374,39 +443,54 @@ class Downloader(
  
          try {
              // If the page list already exists, start from the file
 -            val pageList = download.pages ?: run {
 -                // Otherwise, pull page list from network and add them to download object
 -                val pages = download.source.getPageList(download.chapter.toSChapter())
--
++            val pageList =
++                download.pages
++                    ?: run {
++                        // Otherwise, pull page list from network and add them to download object
++                        val source = networkSource(download)
++                        val chapter = download.chapter.toRemoteSChapter()
++                        val pages = if (source is WebsiteSource) {
++                            source.getPageListForWork(chapter, download.manga.title)
++                        } else {
++                            source.getPageList(chapter)
++                        }
+ 
 -                if (pages.isEmpty()) {
 -                    throw Exception(context.stringResource(MR.strings.page_list_empty_error))
 -                }
@@ -108938,13 +108954,6 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
 -                download.pages = reIndexedPages
 -                reIndexedPages
 -            }
-+            val pageList =
-+                download.pages
-+                    ?: run {
-+                        // Otherwise, pull page list from network and add them to download object
-+                        val pages =
-+                            networkSource(download).getPageList(download.chapter.toRemoteSChapter())
-+
 +                        if (pages.isEmpty()) {
 +                            throw Exception(
 +                                context.stringResource(MR.strings.page_list_empty_error)
@@ -108999,7 +109008,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
                  .collect {
                      // Do when page is downloaded.
                      notifier.onProgressChange(download)
-@@ -419,12 +497,7 @@ class Downloader(
+@@ -419,12 +503,7 @@ class Downloader(
                  return
              }
  
@@ -109013,7 +109022,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  
              // Only rename the directory if it's downloaded
              if (downloadPreferences.saveChaptersAsCBZ.get()) {
-@@ -439,33 +512,40 @@ class Downloader(
+@@ -439,33 +518,40 @@ class Downloader(
              DiskUtil.createNoMediaFile(mangaDir, context)
              DiskUtil.createNoMediaFile(tmpDir, context)
  
@@ -109068,7 +109077,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
          }
      }
  
-@@ -486,19 +566,24 @@ class Downloader(
+@@ -486,19 +572,24 @@ class Downloader(
          val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.number)
  
          // Try to find the image file
@@ -109103,7 +109112,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  
              // When the page is ready, set page path, progress (just in case) and status
              splitTallImageIfNeeded(page, tmpDir)
-@@ -511,7 +596,12 @@ class Downloader(
+@@ -511,7 +602,12 @@ class Downloader(
              // Mark this page as error and allow to download the remaining
              page.progress = 0
              page.status = Page.State.Error(e)
@@ -109117,7 +109126,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
          }
      }
  
-@@ -523,41 +613,40 @@ class Downloader(
+@@ -523,41 +619,40 @@ class Downloader(
       * @param tmpDir the temporary directory of the download.
       * @param filename the filename of the image.
       */
@@ -109188,7 +109197,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
              .first()
      }
  
-@@ -573,9 +662,7 @@ class Downloader(
+@@ -573,9 +668,7 @@ class Downloader(
          tmpDir.findFile("$filename.tmp")?.delete()
          val tmpFile = tmpDir.createFile("$filename.tmp")!!
          cacheFile.inputStream().use { input ->
@@ -109199,7 +109208,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
          }
          val extension = ImageUtil.findImageType(cacheFile.inputStream()) ?: return tmpFile
          tmpFile.renameTo("$filename.${extension.extension}")
-@@ -591,7 +678,8 @@ class Downloader(
+@@ -591,7 +684,8 @@ class Downloader(
       * @param file the file where the image is already downloaded.
       */
      private fun getImageExtension(response: Response, file: UniFile): String {
@@ -109209,7 +109218,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
          return ImageUtil.getExtensionFromMimeType(mime) { file.openInputStream() }
      }
  
-@@ -600,8 +688,14 @@ class Downloader(
+@@ -600,8 +694,14 @@ class Downloader(
  
          try {
              val filenamePrefix = "%03d".format(Locale.ENGLISH, page.number)
@@ -109226,7 +109235,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  
              // If the original page was previously split, then skip
              if (imageFile.name.orEmpty().startsWith("${filenamePrefix}__")) return
-@@ -618,10 +712,7 @@ class Downloader(
+@@ -618,10 +718,7 @@ class Downloader(
       * @param download the download to check.
       * @param tmpDir the directory where the download is currently stored.
       */
@@ -109238,7 +109247,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
          // Page list hasn't been initialized
          val downloadPageCount = download.pages?.size ?: return false
  
-@@ -631,16 +722,17 @@ class Downloader(
+@@ -631,16 +728,17 @@ class Downloader(
          }
  
          // Ensure that the chapter folder has all the pages
@@ -109265,7 +109274,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
          return downloadedImagesCount == downloadPageCount
      }
  
-@@ -651,53 +743,38 @@ class Downloader(
+@@ -651,53 +749,38 @@ class Downloader(
       * @param pagePrefix Expected page prefix (e.g., "001")
       */
      private fun isDownloadedPageImage(fileName: String, pagePrefix: String): Boolean =
@@ -109337,7 +109346,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
  
          // Remove the old file
          dir.findFile(COMIC_INFO_FILE)?.delete()
-@@ -707,67 +784,82 @@ class Downloader(
+@@ -707,67 +790,82 @@ class Downloader(
          }
      }
  
@@ -109450,7 +109459,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..efe81ef2c02076fdbdd402090786a984
      fun updateQueue(downloads: List<Download>) {
          val wasRunning = isRunning
  
-@@ -778,14 +870,21 @@ class Downloader(
+@@ -778,14 +876,21 @@ class Downloader(
          }
  
          pause()
@@ -124379,10 +124388,10 @@ index 0000000000000000000000000000000000000000..f9490a622c5e35b6eed29cfdd9988a4a
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..af681c49f7ff10d746070ec324d5ef9bdaead42c
+index 0000000000000000000000000000000000000000..7a1aaa88d6dede923d11ae42717e8201537af4ba
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
-@@ -0,0 +1,318 @@
+@@ -0,0 +1,346 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import eu.kanade.tachiyomi.source.selection.ReviewedLibraryTitles
@@ -124565,23 +124574,51 @@ index 0000000000000000000000000000000000000000..af681c49f7ff10d746070ec324d5ef9b
 +        val initial = if (profile.repairAstratoons) {
 +            canonicalAstratoonsChapterPath(saved.encodedPath, reviewed?.path?.trim('/'))?.let(::webUrl) ?: saved
 +        } else saved
-+        return try {
-+            readerPages(initial, reviewed)
-+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-+            throw cancelled
-+        } catch (error: Exception) {
-+            if (initial == saved) throw error
-+            readerPages(saved, reviewed)
++        var lastError: Exception? = null
++        for (route in listOf(initial, saved).distinct()) {
++            try {
++                return readerPages(route, reviewed)
++            } catch (cancelled: kotlinx.coroutines.CancellationException) {
++                throw cancelled
++            } catch (error: Exception) {
++                lastError = error
++            }
 +        }
++        val failure = checkNotNull(lastError)
++        if (!profile.repairAstratoons || workTitle.isNullOrBlank()) throw failure
++
++        val canonical = canonicalAstratoonsChapterPath(saved.encodedPath) ?: throw failure
++        val oldWork = webUrl("/" + canonical.removePrefix("/manga/").substringBefore('/') + "/")
++        val currentWork = findExactWork(workTitle, oldWork) ?: throw failure
++        val listing = getMangaUpdate(currentWork, emptyList(), fetchDetails = false, fetchChapters = true)
++        val replacement = astratoonsReplacementChapter(
++            saved.encodedPath,
++            listing.chapters.map { webUrl(it.url).encodedPath },
++        ) ?: throw failure
++        val relocated = webUrl(replacement)
++        if (relocated == initial || relocated == saved) throw failure
++        return readerPages(relocated, reviewed, expectedWork = workTitle)
 +    }
 +
-+    private suspend fun readerPages(url: HttpUrl, reviewed: tachiyomi.domain.manga.model.WorkSourceHint?): List<Page> {
++    private suspend fun readerPages(
++        url: HttpUrl,
++        reviewed: tachiyomi.domain.manga.model.WorkSourceHint?,
++        expectedWork: String? = null,
++    ): List<Page> {
 +        val document = document(url)
 +        val pages = document.select(profile.pageImages)
 +        val section = if (profile.repairAstratoons) document.selectFirst("#leitor [data-capitulo]") else null
-+        if (reviewed != null) {
++        if (reviewed != null || expectedWork != null) {
 +            val title = section?.attr("data-titulo").orEmpty().substringBeforeLast(" - Capítulo")
-+            check(astratoonsReviewedHint(title) == reviewed) { "O leitor redirecionou para outra obra." }
++            val matches = if (expectedWork != null) compatibleWorkTitle(title, expectedWork)
++                else astratoonsReviewedHint(title) == reviewed
++            check(matches) { "O leitor redirecionou para outra obra." }
++        }
++        if (profile.repairAstratoons && canonicalAstratoonsChapterPath(url.encodedPath) != null) {
++            val actual = publicWebsiteUrl(document.location())?.encodedPath
++            check(actual != null && astratoonsReplacementChapter(url.encodedPath, listOf(actual)) != null) {
++                "O leitor redirecionou para outro capítulo."
++            }
 +        }
 +        return pages.asSequence().filter { section == null || it.closest("[data-capitulo]") == section }
 +            .mapNotNull(::imageUrl).distinct().mapIndexed { index, image ->
@@ -124703,10 +124740,10 @@ index 0000000000000000000000000000000000000000..af681c49f7ff10d746070ec324d5ef9b
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..6e6f771caa16e94bb393c0783d45a6787016dde5
+index 0000000000000000000000000000000000000000..ed8a4507fbf21b9d918efc6e998b94cf146b3f74
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfile.kt
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,141 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import kotlinx.serialization.Serializable
@@ -124828,6 +124865,16 @@ index 0000000000000000000000000000000000000000..6e6f771caa16e94bb393c0783d45a678
 +internal fun canonicalAstratoonsChapterPath(path: String, reviewedSlug: String? = null): String? {
 +    val (slug, chapter) = astratoonsChapterPattern.matchEntire(path)?.destructured ?: return null
 +    return "/manga/${reviewedSlug ?: slug}/capitulo/$chapter/"
++}
++
++/** Recover only an unambiguous listing entry for the original chapter number. */
++internal fun astratoonsReplacementChapter(savedPath: String, listedPaths: List<String>): String? {
++    fun number(path: String) = astratoonsChapterPattern.matchEntire(path)?.groupValues?.get(2)
++        ?.replace('-', '.')?.toBigDecimalOrNull()
++    val target = number(savedPath) ?: return null
++    return listedPaths.asSequence().filter { number(it)?.compareTo(target) == 0 }
++        .distinctBy { canonicalAstratoonsChapterPath(it) }
++        .take(2).singleOrNull()
 +}
 +
 +internal fun publicWebsiteUrl(value: String): HttpUrl? = value.toHttpUrlOrNull()?.takeIf {
@@ -182907,10 +182954,10 @@ index 0000000000000000000000000000000000000000..7d49e102eb6922bec577b3b0913cf560
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..ec39eceb92ffcc24b4850b8007e9f449d0e5d46d
+index 0000000000000000000000000000000000000000..800685196d2cfe589698921ab2528a9a871d2149
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,113 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import eu.kanade.tachiyomi.source.model.SChapter
@@ -182948,6 +182995,20 @@ index 0000000000000000000000000000000000000000..ec39eceb92ffcc24b4850b8007e9f449
 +        assertNull(canonicalAstratoonsChapterPath("/other-page/250/"))
 +        assertEquals(astratoonsReviewedHint("O vilão a ser morto"), astratoonsReviewedHint("Villain to Kill"))
 +        assertEquals("/o-vilao-a-ser-morto/", astratoonsReviewedHint("O vilão a ser morto")?.path)
++    }
++
++    @Test
++    fun `relocation preserves fractional chapter numbers and requires a unique route`() {
++        val saved = "/old-manga/capitulo-252-5/"
++        val listed = "/manga/current-manga/capitulo/252.5/"
++        assertEquals(listed, astratoonsReplacementChapter(saved, listOf(
++            "/manga/current-manga/capitulo/252/",
++            listed,
++            "/manga/current-manga/capitulo/253/",
++        )))
++        assertNull(astratoonsReplacementChapter(saved, listOf("/manga/current-manga/capitulo/252/")))
++        assertNull(astratoonsReplacementChapter(saved, listOf(listed, "/special/capitulo-252.5/")))
++        assertNull(astratoonsReplacementChapter("/old-manga/toc/", listOf(listed)))
 +    }
 +
 +    @Test
