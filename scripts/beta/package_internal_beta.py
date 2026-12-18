@@ -17,7 +17,9 @@ REVISION = 'P20261218.1'
 VERSION = '0.1.0-beta.43'
 VERSION_CODE = 145
 ARM_ABIS = ['arm64-v8a', 'armeabi-v7a']
-APPLICATION_ID = 'app.mihon.tachiyomiat.dev'
+APPLICATION_ID = 'app.mihon.tachiyomiat.polaris'
+DISTRIBUTION_SIGNER = '982228a6741e33bed7bc0aaaf0f0757431c28410cf081377349067a4f39c064b'
+LEGACY_BETA_42_SIGNER = '3ae747069cc9015ca1777f94fd56b030501f45d6af380426a572ad60e94d8227'
 DEBUG_COMPONENTS = (
     'eu.kanade.tachiyomi.polaris.PolarisPersonalizationTestActivity',
     'eu.kanade.tachiyomi.polaris.PolarisWorkSearchTestActivity',
@@ -213,6 +215,15 @@ def validate_update_identity(application_id, signer, previous):
     return {'status': 'SAME_ID_AND_SIGNER', 'previous_version': previous.get('version')}
 
 
+def validate_first_distribution(application_id, signer, previous):
+    if (VERSION_CODE != 145 or application_id != APPLICATION_ID or signer.lower() != DISTRIBUTION_SIGNER
+            or previous.get('version_code') != 144 or previous.get('version') != '0.1.0-beta.42'
+            or previous.get('application_id') != 'app.mihon.tachiyomiat.dev'
+            or previous.get('signer_sha256') != LEGACY_BETA_42_SIGNER):
+        raise ValueError('First distribution requires the reviewed new identity and the official beta.42 manifest')
+    return {'status': 'MANUAL_INSTALL_REQUIRED', 'previous_version': previous['version']}
+
+
 def select_apks(elements, prefer_arm_splits):
     universal = [entry for entry in elements if not entry.get('filters')]
     if len(universal) != 1:
@@ -237,7 +248,8 @@ def select_apks(elements, prefer_arm_splits):
     return selected
 
 
-def package(apks, output, comparison, apksigner, previous_manifest=None, prefer_arm_splits=False):
+def package(apks, output, comparison, apksigner, previous_manifest=None, prefer_arm_splits=False,
+            first_distribution=False):
     if output.exists():
         raise ValueError('Choose a new beta output directory; existing files are never replaced')
     evidence = json.loads(comparison.read_text())
@@ -273,7 +285,8 @@ def package(apks, output, comparison, apksigner, previous_manifest=None, prefer_
             raise ValueError('Beta APKs must use the same signing certificate')
         signer_hash = cert
         if previous is not None:
-            compatibility = validate_update_identity(metadata['applicationId'], cert, previous)
+            validate_identity = validate_first_distribution if first_distribution else validate_update_identity
+            compatibility = validate_identity(metadata['applicationId'], cert, previous)
         with zipfile.ZipFile(apk) as archive:
             if not any(REVISION.encode() in archive.read(n) for n in archive.namelist() if n.endswith('.dex')):
                 raise ValueError('Beta revision missing from APK')
@@ -331,6 +344,8 @@ def main():
                         help='Require the same application ID and signing certificate as this prior release')
     parser.add_argument('--prefer-arm-splits', action='store_true',
                         help='Select per-ABI downloads and keep the universal APK as a fallback')
+    parser.add_argument('--first-distribution', action='store_true',
+                        help='Verify the new beta.43 identity for one manual installation')
     args = parser.parse_args()
     signer = args.apksigner
     if signer is None:
@@ -342,7 +357,8 @@ def main():
         if not candidates:
             parser.error('Android build-tools apksigner is missing')
         signer = sorted(candidates, key=lambda p: tuple(int(x) for x in re.findall(r'\d+', p.parent.name)))[-1]
-    result = package(args.apks, args.output, args.comparison, signer, args.previous_manifest, args.prefer_arm_splits)
+    result = package(args.apks, args.output, args.comparison, signer, args.previous_manifest,
+                     args.prefer_arm_splits, args.first_distribution)
     print(f"INTERNAL_BETA_CANDIDATE_EXPORTED: {args.output} ({result['apk_files']} APKs)")
 
 

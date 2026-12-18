@@ -135,6 +135,17 @@ resource 0x7f080104 drawable/ic_polaris_splash"""
 
 
 class UpdateIdentityTests(unittest.TestCase):
+    def test_first_distribution_requires_the_new_signer_and_manual_install(self):
+        from package_internal_beta import DISTRIBUTION_SIGNER, LEGACY_BETA_42_SIGNER, validate_first_distribution
+        old = {'application_id': 'app.mihon.tachiyomiat.dev', 'signer_sha256': LEGACY_BETA_42_SIGNER,
+               'version': '0.1.0-beta.42', 'version_code': 144}
+        result = validate_first_distribution(APPLICATION_ID, DISTRIBUTION_SIGNER, old)
+        self.assertEqual('MANUAL_INSTALL_REQUIRED', result['status'])
+        with self.assertRaisesRegex(ValueError, 'reviewed new identity'):
+            validate_first_distribution(APPLICATION_ID, LEGACY_BETA_42_SIGNER, old)
+        with self.assertRaisesRegex(ValueError, 'reviewed new identity'):
+            validate_first_distribution(APPLICATION_ID, DISTRIBUTION_SIGNER, dict(old, version_code=143))
+
     def test_same_id_and_original_signer_allow_update_metadata(self):
         old = {'application_id': 'polaris.app', 'signer_sha256': 'A' * 64, 'version': '0.1.0-beta.10', 'version_code': 111}
         self.assertEqual('SAME_ID_AND_SIGNER', validate_update_identity('polaris.app', 'a' * 64, old)['status'])
