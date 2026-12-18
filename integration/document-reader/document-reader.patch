@@ -94655,7 +94655,7 @@ index 0000000000000000000000000000000000000000..f61bcab8f58986516baf1fb96a51cffe
 +private fun GrimoireAchievement.fraction(xp: Long, progress: AchievementProgress): Float =
 +    value(xp, progress).coerceAtMost(target).toFloat() / target
 diff --git a/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt b/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt
-index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..2a49d350c90efd553e15f0172c1d559ffb9caa89 100644
+index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..feab376038b29ce0a8ba4184fac4690ba5998eb3 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt
 @@ -3,68 +3,38 @@ package eu.kanade.presentation.more.profile
@@ -94743,7 +94743,7 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..2a49d350c90efd553e15f0172c1d559f
  
  @OptIn(ExperimentalMaterial3Api::class)
  @Composable
-@@ -72,293 +42,435 @@ fun UserProfileScreen(
+@@ -72,293 +42,437 @@ fun UserProfileScreen(
      navigateUp: () -> Unit,
      username: String,
      totalXp: Long,
@@ -94764,6 +94764,7 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..2a49d350c90efd553e15f0172c1d559f
      onAvatarSelected: (String?) -> Unit,
 -    onBannerSelected: (String?) -> Unit
 +    onBannerSelected: (String?) -> Unit,
++    modifier: Modifier = Modifier,
 +    activeFrame: LauncherIcon = LauncherIcon.DEFAULT,
 +    onSelectFrame: (LauncherIcon) -> Unit = {},
 +    journeyBalance: Long = 0,
@@ -94929,6 +94930,7 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..2a49d350c90efd553e15f0172c1d559f
 -    }
 -
      Scaffold(
++        modifier = modifier,
          topBar = {
              TopAppBar(
 -                title = { Text("Perfil Yomotsu") },
@@ -133742,13 +133744,17 @@ index 3e8a36bf3274ce9c8cc53c86788bc278ff4a9bc1..0a5f113a932778b66ac7703ce9d2c748
                  SearchableSettings.highlightKey = restoreSettingKey
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..375c49ae8fc684382a40f50773b51f4d3b99af84
+index 0000000000000000000000000000000000000000..187f9fc9dbf198e2db5381d8dc4d7c3045d469e8
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,118 @@
 +package eu.kanade.tachiyomi.ui.profile
 +
++import android.os.SystemClock
 +import androidx.compose.material3.Text
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.layout.onGloballyPositioned
++import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
 +import androidx.compose.runtime.*
 +import androidx.compose.ui.platform.LocalContext
 +import androidx.lifecycle.viewmodel.compose.viewModel
@@ -133774,6 +133780,8 @@ index 0000000000000000000000000000000000000000..375c49ae8fc684382a40f50773b51f4d
 +    @Composable
 +    override fun Content() {
 +        val navigator = LocalNavigator.currentOrThrow
++        val openedAt = remember { SystemClock.elapsedRealtime() }
++        var measuredContent by remember { mutableStateOf(false) }
 +        val model = viewModel<UserProfileViewModel>()
 +        val state by model.state.collectAsState()
 +        val preferences = remember { Injekt.get<UiPreferences>() }
@@ -133800,6 +133808,17 @@ index 0000000000000000000000000000000000000000..375c49ae8fc684382a40f50773b51f4d
 +                }
 +            is UserProfileState.Success ->
 +                UserProfileScreen(
++                    modifier = Modifier.onGloballyPositioned { coordinates ->
++                        if (!measuredContent && coordinates.size.width > 0 && coordinates.size.height > 0) {
++                            measuredContent = true
++                            AdvancedDiagnostics.record("journey_first_content") {
++                                listOf(
++                                    "duration_ms" to (SystemClock.elapsedRealtime() - openedAt),
++                                    "cached" to current.cachedStats,
++                                )
++                            }
++                        }
++                    },
 +                    navigateUp = { navigator.pop() },
 +                    username = current.username,
 +                    totalXp = current.totalXp,
@@ -133848,14 +133867,16 @@ index 0000000000000000000000000000000000000000..375c49ae8fc684382a40f50773b51f4d
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/profile/UserProfileViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/UserProfileViewModel.kt
-index 21379f9540d6cd1fef5857d158ff788d00591fa5..0008ecf8c44854364f85e1d9cba5dd69a9ee6ca0 100644
+index 21379f9540d6cd1fef5857d158ff788d00591fa5..bebef1171a85ae3dfb6bc6ef4bd5dcc1b8a6037d 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/profile/UserProfileViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/UserProfileViewModel.kt
-@@ -2,144 +2,156 @@ package eu.kanade.tachiyomi.ui.profile
+@@ -2,144 +2,165 @@ package eu.kanade.tachiyomi.ui.profile
  
  import android.app.Application
  import android.net.Uri
 -import androidx.compose.ui.util.fastDistinctBy
++import android.os.SystemClock
++import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
  import androidx.lifecycle.viewModelScope
 -import eu.kanade.tachiyomi.data.download.DownloadManager
 -import eu.kanade.tachiyomi.data.profile.ProfilePreferences
@@ -133902,6 +133923,7 @@ index 21379f9540d6cd1fef5857d158ff788d00591fa5..0008ecf8c44854364f85e1d9cba5dd69
 +        val bannerUri: String?,
 +        val achievementProgress: AchievementProgress,
 +        val unlockedIcons: Set<eu.kanade.domain.ui.model.LauncherIcon>,
++        val cachedStats: Boolean = false,
      ) : UserProfileState
  }
  
@@ -133948,9 +133970,14 @@ index 21379f9540d6cd1fef5857d158ff788d00591fa5..0008ecf8c44854364f85e1d9cba5dd69
 +            viewModelScope.launch(Dispatchers.IO) {
 +                try {
 +                    if (state.value !is UserProfileState.Success) {
-+                        preferences.getCachedSnapshot()?.let(::showProfile)
++                        preferences.getCachedSnapshot()?.let { showProfile(it, cached = true) }
 +                    }
-+                    showProfile(ProfileRepository.snapshot(context, refreshAll = true))
++                    val refreshStartedAt = SystemClock.elapsedRealtime()
++                    val refreshed = ProfileRepository.snapshot(context, refreshAll = true)
++                    showProfile(refreshed)
++                    AdvancedDiagnostics.record("journey_profile_refresh") {
++                        listOf("duration_ms" to (SystemClock.elapsedRealtime() - refreshStartedAt))
++                    }
 +                } catch (cancelled: CancellationException) {
 +                    throw cancelled
 +                } catch (_: Exception) {
@@ -133983,7 +134010,7 @@ index 21379f9540d6cd1fef5857d158ff788d00591fa5..0008ecf8c44854364f85e1d9cba5dd69
 -    fun setEquippedTitle(title: YomotsuTitle) {
 -        profilePreferences.setEquippedTitleId(title.name)
 -        loadProfile()
-+    private fun showProfile(stats: ProfileRepository.Snapshot) {
++    private fun showProfile(stats: ProfileRepository.Snapshot, cached: Boolean = false) {
 +        val level = PolarisLevelManager.calculateLevelFromXp(stats.xp)
 +        mutableState.update {
 +            UserProfileState.Success(
@@ -133994,6 +134021,7 @@ index 21379f9540d6cd1fef5857d158ff788d00591fa5..0008ecf8c44854364f85e1d9cba5dd69
 +                totalChaptersRead = stats.read,
 +                totalMangas = stats.works,
 +                achievementProgress = stats.achievements,
++                cachedStats = cached,
 +                unlockedIcons = eu.kanade.tachiyomi.util.system.LauncherIconManager.refreshRewards(
 +                    Injekt.get<eu.kanade.domain.ui.UiPreferences>(),
 +                ),
