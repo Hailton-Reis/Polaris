@@ -117167,11 +117167,49 @@ index db32951e4904ed80e74e6f1d23804af535bae6f5..7f8ae20149d003612780c5f430d70ff3
          addSingletonFactory<SourceManager> { AndroidSourceManager(app, get(), get()) }
          addSingletonFactory { ExtensionManager(app) }
          addSingletonFactory { eu.kanade.tachiyomi.extension.novel.NovelExtensionManager(app, get(), get(), get()) }
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/AstratoonsCandidateCheck.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/AstratoonsCandidateCheck.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..297e0d47fe745089fdd8e374fa26223fff82ee00
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/extension/AstratoonsCandidateCheck.kt
+@@ -0,0 +1,32 @@
++package eu.kanade.tachiyomi.extension
++
++import eu.kanade.tachiyomi.extension.preparation.RepositoryIdentity
++import eu.kanade.tachiyomi.source.online.HttpSource
++import eu.kanade.tachiyomi.source.selection.ReviewedLibraryTitles
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.withTimeoutOrNull
++
++private const val SAMPLE_TITLE = "O Vilão a Ser Morto"
++
++internal suspend fun checkAstratoonsCandidate(source: HttpSource): Boolean = try {
++    withTimeoutOrNull(12_000L) {
++        val work = source.getSearchManga(1, SAMPLE_TITLE, source.getFilterList()).mangas
++            .filter { ReviewedLibraryTitles.sameReviewedWork(SAMPLE_TITLE, it.title) }
++            .distinctBy { it.url }.singleOrNull() ?: return@withTimeoutOrNull false
++        val chapters = source.getMangaUpdate(work, emptyList(), fetchDetails = false, fetchChapters = true).chapters
++        val chapter = chapters.firstOrNull { it.url.isNotBlank() } ?: return@withTimeoutOrNull false
++        val firstPage = source.getPageList(chapter).firstOrNull() ?: return@withTimeoutOrNull false
++        val image = firstPage.imageUrl?.takeIf { it.isNotBlank() } ?: source.getImageUrl(firstPage)
++        if (!RepositoryIdentity.isHttps(image)) return@withTimeoutOrNull false
++        firstPage.imageUrl = image
++        source.getImage(firstPage).use { response ->
++            response.isSuccessful &&
++                response.header("Content-Type").orEmpty().startsWith("image/", ignoreCase = true) &&
++                response.body.source().request(1)
++        }
++    } == true
++} catch (cancelled: CancellationException) {
++    throw cancelled
++} catch (_: Exception) {
++    false
++}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022bc590eda 100644
+index 699e074634d5f0745e3c71bcf2fddd4f0625b257..5a81bdff12c33b84937462ec545228cfc23fedb1 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-@@ -1,18 +1,31 @@
+@@ -1,18 +1,32 @@
  package eu.kanade.tachiyomi.extension
  
  import android.content.Context
@@ -117188,6 +117226,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
  import eu.kanade.tachiyomi.extension.api.ExtensionUpdateNotifier
  import eu.kanade.tachiyomi.extension.model.Extension
  import eu.kanade.tachiyomi.extension.model.InstallStep
++import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.source.website.WebsiteSourceStore
 +import eu.kanade.tachiyomi.source.website.isAstratoons
 +import eu.kanade.tachiyomi.source.website.isAstratoonsIdentity
@@ -117204,7 +117243,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.SupervisorJob
  import kotlinx.coroutines.flow.Flow
-@@ -20,17 +33,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -20,17 +34,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.SharingStarted
  import kotlinx.coroutines.flow.StateFlow
  import kotlinx.coroutines.flow.asStateFlow
@@ -117232,7 +117271,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
  
  /**
   * The manager of extensions installed as another apk which extend the available sources. It handles
-@@ -45,119 +66,280 @@ class ExtensionManager(
+@@ -45,119 +67,284 @@ class ExtensionManager(
      private val trustExtension: TrustExtension = Injekt.get(),
  ) {
  
@@ -117256,7 +117295,11 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
 +    /** The installer which installs, updates and uninstalls the extensions. */
 +    private val packageLock = Mutex()
 +    private val installer by lazy {
-+        ExtensionInstaller(context, onPrivateInstalled = { reconcilePackage(it.pkgName, it.versionCode) })
++        ExtensionInstaller(
++            context,
++            onPrivateInstalled = { reconcilePackage(it.pkgName, it.versionCode, checkCandidate = true) },
++            onPrivateRestored = { reconcilePackage(it) },
++        )
 +    }
 +
 +    private suspend fun repositoryStillAuthorized(identity: RepositoryIdentity): Boolean =
@@ -117572,7 +117615,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
       */
      private fun enableAdditionalSubLanguages(extensions: List<Extension.Available>) {
          if (subLanguagesEnabledOnFirstRun || extensions.isEmpty()) {
-@@ -165,16 +347,16 @@ class ExtensionManager(
+@@ -165,16 +352,16 @@ class ExtensionManager(
          }
  
          // Use the source lang as some aren't present on the extension level.
@@ -117596,7 +117639,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
  
          preferences.enabledLanguages.set(defaultLanguages + languagesToEnable)
          subLanguagesEnabledOnFirstRun = true
-@@ -185,63 +367,71 @@ class ExtensionManager(
+@@ -185,63 +372,71 @@ class ExtensionManager(
       *
       * @param availableExtensions The list of extensions given by the [api].
       */
@@ -117708,7 +117751,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
      }
  
      fun cancelInstallUpdateExtension(extension: Extension) {
-@@ -267,7 +457,7 @@ class ExtensionManager(
+@@ -267,7 +462,7 @@ class ExtensionManager(
       * @param extension The extension to uninstall.
       */
      fun uninstallExtension(extension: Extension) {
@@ -117717,7 +117760,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
      }
  
      /**
-@@ -277,92 +467,111 @@ class ExtensionManager(
+@@ -277,92 +472,123 @@ class ExtensionManager(
       * @param extension the extension to trust
       */
      suspend fun trust(extension: Extension.Untrusted) {
@@ -117839,7 +117882,11 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
 -        override fun onPackageUninstalled(pkgName: String) {
 -            ExtensionLoader.uninstallPrivateExtension(context, pkgName)
 -            unregisterExtension(pkgName)
-+    private suspend fun reconcilePackage(pkgName: String, expectedVersion: Long? = null): Boolean {
++    private suspend fun reconcilePackage(
++        pkgName: String,
++        expectedVersion: Long? = null,
++        checkCandidate: Boolean = false,
++    ): Boolean {
 +        isInitialized.first { it }
 +        return packageLock.withLock {
 +            val loaded = try {
@@ -117852,9 +117899,17 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
 +            }
 +            val accepted = when (loaded) {
 +                is LoadResult.Success -> {
-+                    registerNewExtension(loaded.extension)
-+                    expectedVersion == null || (!loaded.extension.isShared && loaded.extension.sources.isNotEmpty() &&
-+                        loaded.extension.versionCode >= expectedVersion)
++                    val candidate = loaded.extension
++                    val compatible = expectedVersion == null || (!candidate.isShared &&
++                        candidate.sources.isNotEmpty() && candidate.versionCode >= expectedVersion)
++                    if (checkCandidate) {
++                        if (!compatible) return@withLock false
++                        for (source in candidate.sources.filter { it.isAstratoons() }) {
++                            if (source !is HttpSource || !checkAstratoonsCandidate(source)) return@withLock false
++                        }
++                    }
++                    registerNewExtension(candidate)
++                    compatible
 +                }
 +                is LoadResult.Untrusted -> {
 +                    installedExtensionMapFlow.update { it - pkgName }
@@ -117899,7 +117954,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..45f8231860ba6dbf79cd386f5e55f022
      }
  
      private fun updatePendingUpdatesCount() {
-@@ -373,9 +582,13 @@ class ExtensionManager(
+@@ -373,9 +599,13 @@ class ExtensionManager(
          }
      }
  
@@ -119244,7 +119299,7 @@ index ff8acf43c4bd0134033fd6cd04f7a4862d2070b0..4ff1240c874febea7eb40d4496c722c0
              notify(context, pkgName, ACTION_EXTENSION_REPLACED)
          }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
-index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..353726baf43e19fed1279204fdab023c9e8e9ce7 100644
+index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..ca8d3365b08b1fbb3011b4d2a01025af56fa221b 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionInstaller.kt
 @@ -2,22 +2,30 @@ package eu.kanade.tachiyomi.extension.util
@@ -119292,12 +119347,13 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..353726baf43e19fed1279204fdab023c
  
  /**
   * The installer which installs, updates and uninstalls the extensions.
-@@ -34,14 +46,15 @@ import java.io.File
+@@ -34,14 +46,16 @@ import java.io.File
   */
  internal class ExtensionInstaller(
      private val context: Context,
 +    private val httpClient: OkHttpClient = Injekt.get<NetworkHelper>().client,
 +    private val onPrivateInstalled: suspend (Extension) -> Boolean,
++    private val onPrivateRestored: suspend (String) -> Unit,
  ) {
  
      private val scope = CoroutineScope(Dispatchers.IO)
@@ -119313,7 +119369,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..353726baf43e19fed1279204fdab023c
  
      /**
       * Adds the given extension to the downloads queue and returns an observable containing its
-@@ -49,116 +62,146 @@ internal class ExtensionInstaller(
+@@ -49,116 +63,146 @@ internal class ExtensionInstaller(
       *
       * @param url The url of the apk.
       * @param extension The extension to install.
@@ -119495,7 +119551,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..353726baf43e19fed1279204fdab023c
 +                    if (replaced && !accepted) {
 +                        withContext(NonCancellable) {
 +                            PrivateExtensionFiles.restore(target, previous)
-+                            onPrivateInstalled(extension)
++                            onPrivateRestored(extension.pkgName)
 +                        }
 +                    } else {
 +                        previous?.delete()
@@ -119532,7 +119588,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..353726baf43e19fed1279204fdab023c
      }
  
      /**
-@@ -166,15 +209,17 @@ internal class ExtensionInstaller(
+@@ -166,15 +210,17 @@ internal class ExtensionInstaller(
       *
       * @param pkgName The package name of the extension to uninstall
       */
@@ -119554,7 +119610,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..353726baf43e19fed1279204fdab023c
          }
      }
  
-@@ -189,6 +234,7 @@ internal class ExtensionInstaller(
+@@ -189,6 +235,7 @@ internal class ExtensionInstaller(
      }
  
      companion object {
