@@ -117206,10 +117206,10 @@ index 0000000000000000000000000000000000000000..297e0d47fe745089fdd8e374fa26223f
 +    false
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbcb7bd748d 100644
+index 699e074634d5f0745e3c71bcf2fddd4f0625b257..d063affea6cb9e14fc4b7cc862ad9ac8ff53db4c 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-@@ -1,18 +1,32 @@
+@@ -1,18 +1,33 @@
  package eu.kanade.tachiyomi.extension
  
  import android.content.Context
@@ -117229,6 +117229,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
 +import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.source.website.WebsiteSourceStore
 +import eu.kanade.tachiyomi.source.website.isAstratoons
++import eu.kanade.tachiyomi.source.website.ASTRATOONS_SOURCE_ID
 +import eu.kanade.tachiyomi.source.website.isAstratoonsIdentity
  import eu.kanade.tachiyomi.extension.model.LoadResult
 +import eu.kanade.tachiyomi.extension.preparation.ExtensionPreparationQueue
@@ -117243,7 +117244,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.SupervisorJob
  import kotlinx.coroutines.flow.Flow
-@@ -20,17 +34,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -20,17 +35,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
  import kotlinx.coroutines.flow.SharingStarted
  import kotlinx.coroutines.flow.StateFlow
  import kotlinx.coroutines.flow.asStateFlow
@@ -117271,7 +117272,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
  
  /**
   * The manager of extensions installed as another apk which extend the available sources. It handles
-@@ -45,119 +67,284 @@ class ExtensionManager(
+@@ -45,119 +68,305 @@ class ExtensionManager(
      private val trustExtension: TrustExtension = Injekt.get(),
  ) {
  
@@ -117297,7 +117298,12 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
 +    private val installer by lazy {
 +        ExtensionInstaller(
 +            context,
-+            onPrivateInstalled = { reconcilePackage(it.pkgName, it.versionCode, checkCandidate = true) },
++            onPrivateInstalled = {
++                reconcilePackage(
++                    it.pkgName, it.versionCode, checkCandidate = true,
++                    requireAstratoons = it is Extension.Available && it.offersAstratoonsTrial(),
++                )
++            },
 +            onPrivateRestored = { reconcilePackage(it) },
 +        )
 +    }
@@ -117315,7 +117321,23 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
 +    private fun repairProtects(extension: Extension.Installed): Boolean =
 +        extension.sources.any { it.isAstratoons() } && astratoonsRepairActive()
 +
++    private fun Extension.Available.offersAstratoonsTrial(): Boolean =
++        sources.singleOrNull()?.id == ASTRATOONS_SOURCE_ID
++
++    private val astratoonsApproval by lazy {
++        context.getSharedPreferences("polaris_astratoons_approval", Context.MODE_PRIVATE)
++    }
++
++    internal fun approvedAstratoons(extension: Extension.Installed): HttpSource? {
++        if (extension.isShared || extension.securityDigest.isNullOrBlank() ||
++            astratoonsApproval.getString(extension.pkgName, null) != extension.securityDigest
++        ) return null
++        return extension.sources.filterIsInstance<HttpSource>()
++            .singleOrNull { it.id == ASTRATOONS_SOURCE_ID && it.isAstratoons() }
++    }
++
 +    private fun repairProtects(extension: Extension.Available): Boolean {
++        if (extension.offersAstratoonsTrial()) return false
 +        val installed = installedExtensionMapFlow.value[extension.pkgName]
 +        if (installed?.let(::repairProtects) == true) return true
 +        return extension.sources.isNotEmpty() && extension.sources.all {
@@ -117615,7 +117637,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
       */
      private fun enableAdditionalSubLanguages(extensions: List<Extension.Available>) {
          if (subLanguagesEnabledOnFirstRun || extensions.isEmpty()) {
-@@ -165,16 +352,16 @@ class ExtensionManager(
+@@ -165,16 +374,16 @@ class ExtensionManager(
          }
  
          // Use the source lang as some aren't present on the extension level.
@@ -117639,7 +117661,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
  
          preferences.enabledLanguages.set(defaultLanguages + languagesToEnable)
          subLanguagesEnabledOnFirstRun = true
-@@ -185,63 +372,71 @@ class ExtensionManager(
+@@ -185,63 +394,72 @@ class ExtensionManager(
       *
       * @param availableExtensions The list of extensions given by the [api].
       */
@@ -117668,14 +117690,15 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
 -                    installedExtensionsMap[pkgName] = extension.copy(
 -                        store = availableExt.store,
 -                    )
--                }
--                changed = true
 +    private fun updatedInstalledExtensionsStatuses(availableByPackage: Map<String, List<Extension.Available>>) {
 +        installedExtensionMapFlow.update { installed ->
 +            installed.mapValues { (pkgName, extension) ->
-+                if (repairProtects(extension)) return@mapValues extension.copy(hasUpdate = false, isObsolete = false)
 +                val candidates = availableByPackage[pkgName].orEmpty()
 +                val available = ExtensionUpdateCandidate.choose(extension, candidates)
++                if (available?.let(::repairProtects) ?: repairProtects(extension)) {
++                    return@mapValues extension.copy(hasUpdate = false, isObsolete = false)
+                 }
+-                changed = true
 +                if (available != null) {
 +                    extension.copy(hasUpdate = extension.updateExists(available), isObsolete = false, store = available.store)
 +                } else if (availableByPackage.isNotEmpty()) {
@@ -117720,7 +117743,6 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
 -        val isUpdateForPrivatelyInstalled = !extension.isShared
 -        return installer.downloadAndInstall(availableExt.apkUrl, availableExt, isUpdateForPrivatelyInstalled)
 +        if (!risk.isAcknowledged) return kotlinx.coroutines.flow.flowOf(InstallStep.Error)
-+        if (repairProtects(extension)) return kotlinx.coroutines.flow.flowOf(InstallStep.RepairActive)
 +        val availableExt = ExtensionUpdateCandidate.choose(extension, catalogByPackage.value[extension.pkgName].orEmpty())
 +            ?: return kotlinx.coroutines.flow.flowOf(InstallStep.RepositoryUnavailable)
 +        return installVerifiedExtension(availableExt)
@@ -117751,7 +117773,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
      }
  
      fun cancelInstallUpdateExtension(extension: Extension) {
-@@ -267,7 +462,7 @@ class ExtensionManager(
+@@ -267,7 +485,7 @@ class ExtensionManager(
       * @param extension The extension to uninstall.
       */
      fun uninstallExtension(extension: Extension) {
@@ -117760,7 +117782,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
      }
  
      /**
-@@ -277,92 +472,128 @@ class ExtensionManager(
+@@ -277,92 +495,137 @@ class ExtensionManager(
       * @param extension the extension to trust
       */
      suspend fun trust(extension: Extension.Untrusted) {
@@ -117888,6 +117910,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
 +        expectedVersion: Long? = null,
 +        checkCandidate: Boolean = false,
 +        reviewed: ReviewedPrivateExtension? = null,
++        requireAstratoons: Boolean = false,
 +    ): Boolean {
 +        isInitialized.first { it }
 +        return packageLock.withLock {
@@ -117906,9 +117929,17 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
 +                        candidate.sources.isNotEmpty() && candidate.versionCode >= expectedVersion)
 +                    if (checkCandidate) {
 +                        if (!compatible) return@withLock false
-+                        for (source in candidate.sources.filter { it.isAstratoons() }) {
++                        val astratoons = candidate.sources.filter { it.isAstratoons() }
++                        val stableSource = astratoons.singleOrNull() as? HttpSource
++                        val canPromote = !candidate.isShared && stableSource?.id == ASTRATOONS_SOURCE_ID &&
++                            !candidate.securityDigest.isNullOrBlank()
++                        if (requireAstratoons && !canPromote) return@withLock false
++                        for (source in astratoons) {
 +                            if (source !is HttpSource || !checkAstratoonsCandidate(source)) return@withLock false
 +                        }
++                        if (canPromote && !astratoonsApproval.edit()
++                                .putString(candidate.pkgName, candidate.securityDigest).commit()
++                        ) return@withLock false
 +                    }
 +                    if (reviewed != null) {
 +                        trustExtension.trust(reviewed.packageName, reviewed.versionCode, reviewed.signingKey)
@@ -117917,7 +117948,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
 +                    compatible
 +                }
 +                is LoadResult.Untrusted -> {
-+                    if (reviewed != null) return@withLock false
++                    if (reviewed != null || requireAstratoons) return@withLock false
 +                    installedExtensionMapFlow.update { it - pkgName }
 +                    untrustedExtensionMapFlow.update { it + loaded.extension }
 +                    expectedVersion == null || loaded.extension.versionCode >= expectedVersion
@@ -117961,7 +117992,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..18a90c117cfcc1cb9125755f2ca4dbbc
      }
  
      private fun updatePendingUpdatesCount() {
-@@ -373,9 +604,13 @@ class ExtensionManager(
+@@ -373,9 +636,13 @@ class ExtensionManager(
          }
      }
  
@@ -119630,7 +119661,7 @@ index 4d9493ff770e6f91571ce6a5c67db7e3e1b6f8bb..afc41610e76f045a0e0e7bb89af33e13
          const val EXTRA_DOWNLOAD_ID = "ExtensionInstaller.extra.DOWNLOAD_ID"
      }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
-index 962fafa5bec068eaaff7e9703dce2a81098731c2..8497fe184d5f4a48c6644f9e2e6ef2792a3e5bc9 100644
+index 962fafa5bec068eaaff7e9703dce2a81098731c2..44b40a3332fc3d129ae489478030fd031c53143f 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/util/ExtensionLoader.kt
 @@ -1,5 +1,6 @@
@@ -120089,7 +120120,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..8497fe184d5f4a48c6644f9e2e6ef279
          if (libVersion == null || libVersion !in SUPPORTED_LIB_VERSIONS) {
              logcat(LogPriority.WARN) {
                  "Lib version is $libVersion, while only version(s) ${SUPPORTED_LIB_VERSIONS.joinToString()} are supported"
-@@ -255,80 +331,136 @@ internal object ExtensionLoader {
+@@ -255,80 +331,137 @@ internal object ExtensionLoader {
              return LoadResult.Error
          }
  
@@ -120278,11 +120309,12 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..8497fe184d5f4a48c6644f9e2e6ef279
 +                executionMode =
 +                    if (pausedSelection) "isolation_paused" else "compatibility",
 +                signingCertSha256 = signatures.last(),
++                securityDigest = security.sha256,
 +            )
          return LoadResult.Success(extension)
      }
  
-@@ -338,27 +470,24 @@ internal object ExtensionLoader {
+@@ -338,27 +471,24 @@ internal object ExtensionLoader {
       * @param shared extension installed to system
       * @param private extension installed to data directory
       */
@@ -120322,7 +120354,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..8497fe184d5f4a48c6644f9e2e6ef279
      private fun isPackageAnExtension(pkgInfo: PackageInfo): Boolean {
          return pkgInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE }
      }
-@@ -371,23 +500,22 @@ internal object ExtensionLoader {
+@@ -371,23 +501,22 @@ internal object ExtensionLoader {
       */
      private fun getSignatures(pkgInfo: PackageInfo): List<String>? {
          return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -120355,7 +120387,7 @@ index 962fafa5bec068eaaff7e9703dce2a81098731c2..8497fe184d5f4a48c6644f9e2e6ef279
       */
      private fun ApplicationInfo.fixBasePaths(apkPath: String) {
          if (sourceDir == null) {
-@@ -398,8 +526,5 @@ internal object ExtensionLoader {
+@@ -398,8 +527,5 @@ internal object ExtensionLoader {
          }
      }
  
@@ -120714,7 +120746,7 @@ index 0000000000000000000000000000000000000000..43b5fc16adf176eeb0148703da6eb937
 +            .joinToString("") { "%02x".format(it) }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt b/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
-index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..463af3854cab4be445e9a0fcc2768e6f9ef31ee3 100644
+index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..c40840f4724bb881dde802177f428e3963fbdd40 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt
 @@ -4,17 +4,27 @@ import android.content.Context
@@ -120769,7 +120801,7 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..463af3854cab4be445e9a0fcc2768e6f
  
      private val scope = CoroutineScope(Job() + Dispatchers.IO)
  
-@@ -43,51 +54,87 @@ class AndroidSourceManager(
+@@ -43,51 +54,89 @@ class AndroidSourceManager(
  
      private val stubSourcesMap = ConcurrentHashMap<Long, StubSource>()
  
@@ -120830,7 +120862,9 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..463af3854cab4be445e9a0fcc2768e6f
 +                        // Other sites never replace an installed extension.
 +                        if (profile.repairAstratoons) {
 +                            val oldIds = mutableMap.values.filter { it.isAstratoons() }.map { it.id }
-+                            (oldIds + source.id).forEach { mutableMap[it] = source }
++                            val approved = mangaExtensions.mapNotNull(extensionManager::approvedAstratoons).singleOrNull()
++                            val active = approved ?: source
++                            (oldIds + source.id).forEach { mutableMap[it] = active }
 +                        } else mutableMap.putIfAbsent(source.id, source)
 +                    }
 +                    mutableMap
@@ -120889,7 +120923,7 @@ index 14c370ef6787c6b20f4a09b8c0ab7a73fefa9ead..463af3854cab4be445e9a0fcc2768e6f
          }
      }
  
-@@ -96,29 +143,41 @@ class AndroidSourceManager(
+@@ -96,29 +145,41 @@ class AndroidSourceManager(
      }
  
      override fun getOrStub(sourceKey: Long): Source {
@@ -194284,20 +194318,21 @@ index cd42533e4e3368ac1a18437f3a67318c1aa45760..ddb14097f38c07a8f2c8aaee4e3ad803
      compilerOptions {
          freeCompilerArgs.add("-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi")
 diff --git a/domain/src/main/java/eu/kanade/tachiyomi/extension/model/Extension.kt b/domain/src/main/java/eu/kanade/tachiyomi/extension/model/Extension.kt
-index 2d6d2041e3feb42781825baabbf3c774cec7714a..69bf692d9aba289763eeef2be900b758267a42e7 100644
+index 2d6d2041e3feb42781825baabbf3c774cec7714a..054c3b7f7b46be85a8bfdf3e73ff658b07a44d8e 100644
 --- a/domain/src/main/java/eu/kanade/tachiyomi/extension/model/Extension.kt
 +++ b/domain/src/main/java/eu/kanade/tachiyomi/extension/model/Extension.kt
-@@ -30,6 +30,9 @@ sealed class Extension {
+@@ -30,6 +30,10 @@ sealed class Extension {
          val isObsolete: Boolean = false,
          val isShared: Boolean,
          val store: ExtensionStore? = null,
 +        val securityWarnings: List<String> = emptyList(),
 +        val executionMode: String = "compatibility",
 +        val signingCertSha256: String? = null,
++        val securityDigest: String? = null,
      ) : Extension()
  
      data class Available(
-@@ -46,18 +49,9 @@ sealed class Extension {
+@@ -46,18 +50,9 @@ sealed class Extension {
          val store: ExtensionStore,
      ) : Extension() {
  
@@ -194318,7 +194353,7 @@ index 2d6d2041e3feb42781825baabbf3c774cec7714a..69bf692d9aba289763eeef2be900b758
              }
          }
      }
-@@ -69,6 +63,8 @@ sealed class Extension {
+@@ -69,6 +64,8 @@ sealed class Extension {
          override val versionCode: Long,
          override val libVersion: Double,
          val signatureHash: String,
