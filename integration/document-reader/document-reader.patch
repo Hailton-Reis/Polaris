@@ -89174,10 +89174,10 @@ index d861014ea0afe453c0f47c1cfa99dbfd2f99925c..65d124a8ec04f23b5d52fb25e2368d7e
 +        preferenceStore.getBoolean("migration_hide_without_updates", false)
  }
 diff --git a/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt b/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
-index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..1577402be1300fbb5bb261d8b321304496037843 100644
+index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..f96a73e9a5e1a540e2e41a9077482c9224f98811 100644
 --- a/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
 +++ b/app/src/main/java/eu/kanade/domain/ui/UiPreferences.kt
-@@ -1,46 +1,80 @@
+@@ -1,46 +1,82 @@
  package eu.kanade.domain.ui
  
  import eu.kanade.domain.ui.model.AppTheme
@@ -89195,13 +89195,12 @@ index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..1577402be1300fbb5bb261d8b3213044
 +import tachiyomi.core.common.preference.Preference
 +import tachiyomi.core.common.preference.PreferenceStore
 +import tachiyomi.core.common.preference.getEnum
++
++class UiPreferences(preferenceStore: PreferenceStore) {
  
 -class UiPreferences(
 -    preferenceStore: PreferenceStore,
 -) {
-+class UiPreferences(preferenceStore: PreferenceStore) {
- 
--    val themeMode: Preference<ThemeMode> = preferenceStore.getEnum("pref_theme_mode_key", ThemeMode.SYSTEM)
 +    val unlockedLauncherIcons =
 +        preferenceStore.getStringSet(
 +            "polaris_unlocked_launcher_icons_v1",
@@ -89213,6 +89212,9 @@ index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..1577402be1300fbb5bb261d8b3213044
 +            eu.kanade.tachiyomi.data.profile.ProfileAchievements.PREFERENCE_KEY
 +        )
  
+-    val themeMode: Preference<ThemeMode> = preferenceStore.getEnum("pref_theme_mode_key", ThemeMode.SYSTEM)
++    val profileProgressForIcons = preferenceStore.getString("polaris_profile_progress_v1")
+ 
 -    val appTheme: Preference<AppTheme> = preferenceStore.getEnum(
 -        "pref_app_theme",
 -        if (DeviceUtil.isDynamicColorAvailable) {
@@ -89220,10 +89222,10 @@ index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..1577402be1300fbb5bb261d8b3213044
 -        } else {
 -            AppTheme.DEFAULT
 -        },
-+    val profileProgressForIcons = preferenceStore.getString("polaris_profile_progress_v1")
-+
 +    val purchasedJourneyIcons = preferenceStore.getStringSet("polaris_journey_icon_purchases")
 +    val revisedJourneyIconPurchases = preferenceStore.getStringSet("polaris_journey_icon_purchases_v2")
++
++    val purchasedJourneyThemes = preferenceStore.getStringSet("polaris_journey_theme_purchases")
 +
 +    val journeyFrame = preferenceStore.getEnum(
 +        "polaris_journey_frame",
@@ -89280,12 +89282,15 @@ index 84e405dee827b4d9fd47f2ca6cba7938c31b5cb4..1577402be1300fbb5bb261d8b3213044
      }
  }
 diff --git a/app/src/main/java/eu/kanade/domain/ui/model/AppTheme.kt b/app/src/main/java/eu/kanade/domain/ui/model/AppTheme.kt
-index abc8e279af348df1bb4454b93dbaa3bb77085120..b2f6c226ba55c6e72b944d6e1377f6915afee6a3 100644
+index abc8e279af348df1bb4454b93dbaa3bb77085120..c4c64dffa77781513f3178c5583aa46dc4b172c5 100644
 --- a/app/src/main/java/eu/kanade/domain/ui/model/AppTheme.kt
 +++ b/app/src/main/java/eu/kanade/domain/ui/model/AppTheme.kt
-@@ -5,6 +5,9 @@ import tachiyomi.i18n.MR
+@@ -3,8 +3,11 @@ package eu.kanade.domain.ui.model
+ import dev.icerock.moko.resources.StringResource
+ import tachiyomi.i18n.MR
  
- enum class AppTheme(val titleRes: StringResource?) {
+-enum class AppTheme(val titleRes: StringResource?) {
++enum class AppTheme(val titleRes: StringResource?, val journeyPrice: Int = 0) {
      DEFAULT(MR.strings.label_default),
 +    POLARIS_NORTH(tachiyomi.i18n.at.ATMR.strings.polaris_theme_north),
 +    POLARIS_AURORA(tachiyomi.i18n.at.ATMR.strings.polaris_theme_aurora),
@@ -89293,6 +89298,21 @@ index abc8e279af348df1bb4454b93dbaa3bb77085120..b2f6c226ba55c6e72b944d6e1377f691
      MONET(MR.strings.theme_monet),
      CATPPUCCIN(MR.strings.theme_catppuccin),
      GREEN_APPLE(MR.strings.theme_greenapple),
+@@ -25,8 +28,13 @@ enum class AppTheme(val titleRes: StringResource?) {
+     ORCHID(MR.strings.theme_orchid),
+     AUTUMN(MR.strings.theme_autumn),
+ 
++    POLARIS_GLACIAL(tachiyomi.i18n.at.ATMR.strings.polaris_theme_glacial, 160),
++    POLARIS_ECLIPSE(tachiyomi.i18n.at.ATMR.strings.polaris_theme_eclipse, 220),
++
+     // Deprecated
+     DARK_BLUE(null),
+     HOT_PINK(null),
+-    BLUE(null),
++    BLUE(null);
++
++    fun isAvailable(owned: Set<String>): Boolean = journeyPrice == 0 || name in owned
+ }
 diff --git a/app/src/main/java/eu/kanade/domain/ui/model/LauncherIcon.kt b/app/src/main/java/eu/kanade/domain/ui/model/LauncherIcon.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..ca532d6c6b9efd68073e314059d74aa771391d93
@@ -89387,10 +89407,10 @@ index 0000000000000000000000000000000000000000..ca532d6c6b9efd68073e314059d74aa7
 +}
 diff --git a/app/src/main/java/eu/kanade/domain/ui/model/LauncherIconRewards.kt b/app/src/main/java/eu/kanade/domain/ui/model/LauncherIconRewards.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..bb6a6b5630f59e28445678dcb33dabfe4c0444ae
+index 0000000000000000000000000000000000000000..1961572aa0600cf80ad6bc5d6538a7af4fb0167a
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/domain/ui/model/LauncherIconRewards.kt
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,48 @@
 +package eu.kanade.domain.ui.model
 +
 +import eu.kanade.tachiyomi.data.profile.PolarisLevelManager
@@ -89411,7 +89431,12 @@ index 0000000000000000000000000000000000000000..bb6a6b5630f59e28445678dcb33dabfe
 +            }
 +            .getOrDefault(0)
 +
-+    fun journeyBalance(xp: Long, owned: Set<String>, revisedPurchases: Set<String> = emptySet()): Long =
++    fun journeyBalance(
++        xp: Long,
++        owned: Set<String>,
++        revisedPurchases: Set<String> = emptySet(),
++        purchasedThemes: Set<String> = emptySet(),
++    ): Long =
 +        (xp.coerceIn(0L, PolarisLevelManager.MAX_XP) / PolarisLevelManager.XP_PER_CHAPTER_READ -
 +            LauncherIcon.entries.sumOf {
 +                when (it.name) {
@@ -89419,7 +89444,7 @@ index 0000000000000000000000000000000000000000..bb6a6b5630f59e28445678dcb33dabfe
 +                    in owned -> it.legacyJourneyPrice
 +                    else -> 0
 +                }
-+            }).coerceAtLeast(0L)
++            } - AppTheme.entries.filter { it.name in purchasedThemes }.sumOf { it.journeyPrice }).coerceAtLeast(0L)
 +
 +    fun unlocked(
 +        xp: Long,
@@ -94630,10 +94655,10 @@ index 0000000000000000000000000000000000000000..f61bcab8f58986516baf1fb96a51cffe
 +private fun GrimoireAchievement.fraction(xp: Long, progress: AchievementProgress): Float =
 +    value(xp, progress).coerceAtMost(target).toFloat() / target
 diff --git a/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt b/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt
-index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f5660a9e7311 100644
+index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..2a49d350c90efd553e15f0172c1d559ffb9caa89 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/more/profile/UserProfileScreen.kt
-@@ -3,68 +3,37 @@ package eu.kanade.presentation.more.profile
+@@ -3,68 +3,38 @@ package eu.kanade.presentation.more.profile
  import android.net.Uri
  import androidx.activity.compose.rememberLauncherForActivityResult
  import androidx.activity.result.contract.ActivityResultContracts
@@ -94708,6 +94733,7 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
 -import eu.kanade.tachiyomi.data.profile.YomotsuAchievement
 -import eu.kanade.tachiyomi.data.profile.YomotsuLevelManager
 -import eu.kanade.tachiyomi.data.profile.YomotsuTitle
++import eu.kanade.domain.ui.model.AppTheme
 +import eu.kanade.domain.ui.model.LauncherIcon
 +import eu.kanade.tachiyomi.data.profile.PolarisLevelManager
 +import eu.kanade.tachiyomi.data.profile.PolarisTitle
@@ -94717,7 +94743,7 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
  
  @OptIn(ExperimentalMaterial3Api::class)
  @Composable
-@@ -72,293 +41,383 @@ fun UserProfileScreen(
+@@ -72,293 +42,435 @@ fun UserProfileScreen(
      navigateUp: () -> Unit,
      username: String,
      totalXp: Long,
@@ -94741,6 +94767,10 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
 +    activeFrame: LauncherIcon = LauncherIcon.DEFAULT,
 +    onSelectFrame: (LauncherIcon) -> Unit = {},
 +    journeyBalance: Long = 0,
++    ownedThemes: Set<String> = emptySet(),
++    activeTheme: AppTheme = AppTheme.DEFAULT,
++    onSelectTheme: (AppTheme) -> Unit = {},
++    onRedeemTheme: (AppTheme) -> Unit = {},
 +    onRedeemIcon: (LauncherIcon) -> Unit = {},
 +    activeIcon: eu.kanade.domain.ui.model.LauncherIcon = eu.kanade.domain.ui.model.LauncherIcon.DEFAULT,
 +    onSelectIcon: ((eu.kanade.domain.ui.model.LauncherIcon) -> Unit)? = null,
@@ -94771,11 +94801,29 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
 -
 -    val bannerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
 -        uri?.let { onBannerSelected(it.toString()) }
--    }
++    var redeemIcon by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<LauncherIcon?>(null) }
++    var redeemTheme by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<AppTheme?>(null) }
++    val colors = MaterialTheme.colorScheme
++    redeemTheme?.let { theme ->
++        AlertDialog(
++            onDismissRequest = { redeemTheme = null },
++            title = { Text(stringResource(requireNotNull(theme.titleRes))) },
++            text = { Text(stringResource(MR.strings.polaris_journey_theme_confirm, theme.journeyPrice)) },
++            confirmButton = {
++                TextButton(onClick = {
++                    redeemTheme = null
++                    onRedeemTheme(theme)
++                }) { Text(stringResource(MR.strings.polaris_journey_redeem)) }
++            },
++            dismissButton = {
++                TextButton(onClick = { redeemTheme = null }) {
++                    Text(stringResource(tachiyomi.i18n.MR.strings.action_cancel))
++                }
++            },
++        )
+     }
 -    val avatarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
 -        uri?.let { onAvatarSelected(it.toString()) }
-+    var redeemIcon by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<LauncherIcon?>(null) }
-+    val colors = MaterialTheme.colorScheme
 +    redeemIcon?.let { icon ->
 +        AlertDialog(
 +            onDismissRequest = { redeemIcon = null },
@@ -95119,12 +95167,24 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
 -                        modifier = Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(50)),
 -                        color = equippedTitle.colorEnd,
 -                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+-                    )
+-                    Spacer(modifier = Modifier.height(8.dp))
+-                    Text("$totalXp / $nextLevelXp XP", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
 +                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
 +                    Text(stringResource(MR.strings.polaris_journey_icon_shop), style = MaterialTheme.typography.titleLarge)
 +                    Text(stringResource(MR.strings.polaris_journey_balance, journeyBalance))
 +                    Text(stringResource(MR.strings.polaris_journey_points_help), style = MaterialTheme.typography.bodySmall)
-+                }
-+            }
+                 }
+-                Spacer(modifier = Modifier.height(32.dp))
+             }
+-
+-            // ESTATÍSTICAS
+-            item {
+-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+-                    StatBox(Icons.Outlined.MenuBook, totalChaptersRead.toString(), "Lidos")
+-                    StatBox(Icons.Outlined.CollectionsBookmark, totalMangas.toString(), "Na Biblioteca")
+-                }
+-                Spacer(modifier = Modifier.height(32.dp))
 +            items(LauncherIcon.entries.filter { it.journeyPrice > 0 }, key = { it.name }) { icon ->
 +                ListItem(
 +                    headlineContent = { Text(stringResource(icon.title)) },
@@ -95143,14 +95203,53 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
 +                        }
 +                    },
 +                )
+             }
+-
+-            // TÍTULO CONQUISTAS
+             item {
+                 Text(
+-                    text = "Sala de Troféus (${unlockedAchievements.size}/${unlockedAchievements.size + lockedAchievements.size})",
+-                    fontSize = 20.sp,
+-                    fontWeight = FontWeight.Bold,
+-                    modifier = Modifier.padding(horizontal = 24.dp)
++                    stringResource(MR.strings.polaris_journey_theme_shop),
++                    Modifier.padding(horizontal = 16.dp),
++                    style = MaterialTheme.typography.titleLarge,
+                 )
+-                Spacer(modifier = Modifier.height(16.dp))
+             }
+-
+-            // CONQUISTAS DESBLOQUEADAS
+-            items(unlockedAchievements) { achievement ->
+-                Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
+-                    AchievementItem(achievement, isUnlocked = true)
++            items(AppTheme.entries.filter { it.journeyPrice > 0 }, key = { it.name }) { theme ->
++                ListItem(
++                    headlineContent = { Text(stringResource(requireNotNull(theme.titleRes))) },
++                    supportingContent = {
++                        if (theme.name !in ownedThemes) {
++                            Text(stringResource(MR.strings.polaris_journey_price, theme.journeyPrice))
++                        }
++                    },
++                    trailingContent = {
++                        when {
++                            theme == activeTheme -> Text(stringResource(tachiyomi.i18n.MR.strings.selected))
++                            theme.name in ownedThemes -> TextButton(onClick = { onSelectTheme(theme) }) {
++                                Text(stringResource(MR.strings.polaris_journey_apply_theme))
++                            }
++                            else -> TextButton(
++                                enabled = journeyBalance >= theme.journeyPrice,
++                                onClick = { redeemTheme = theme },
++                            ) { Text(stringResource(MR.strings.polaris_journey_redeem)) }
++                        }
++                    },
++                )
 +            }
 +            item {
 +                Column(Modifier.padding(horizontal = 16.dp)) {
 +                    GrimoireAchievements(
 +                        totalXp, achievementProgress, unlockedIcons, activeIcon = activeIcon, onSelectIcon = onSelectIcon,
-                     )
--                    Spacer(modifier = Modifier.height(8.dp))
--                    Text("$totalXp / $nextLevelXp XP", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
++                    )
 +                    Text(
 +                        stringResource(MR.strings.polaris_journey_frames),
 +                        Modifier.padding(top = 16.dp),
@@ -95169,14 +95268,13 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
 +                        )
 +                    }
                  }
--                Spacer(modifier = Modifier.height(32.dp))
              }
 -
--            // ESTATÍSTICAS
-             item {
--                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
--                    StatBox(Icons.Outlined.MenuBook, totalChaptersRead.toString(), "Lidos")
--                    StatBox(Icons.Outlined.CollectionsBookmark, totalMangas.toString(), "Na Biblioteca")
+-            // CONQUISTAS BLOQUEADAS
+-            items(lockedAchievements) { achievement ->
+-                Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
+-                    AchievementItem(achievement, isUnlocked = false)
++            item {
 +                Column(
 +                    Modifier.padding(horizontal = 16.dp),
 +                    verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -95191,10 +95289,7 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
 +                        color = colors.onSurfaceVariant,
 +                    )
                  }
--                Spacer(modifier = Modifier.height(32.dp))
              }
--
--            // TÍTULO CONQUISTAS
 +            items(PolarisLevelManager.ALL_TITLES, key = { it.id }) { title ->
 +                val unlocked = unlockedTitles.any { it.id == title.id }
 +                ListItem(
@@ -95228,33 +95323,14 @@ index 1ac6581c39f5dfb0ad368b1adc05f56f10ae9375..e6da833f0bdd7a6005cd93a4dd84f566
 +                    },
 +                )
 +            }
-             item {
-                 Text(
--                    text = "Sala de Troféus (${unlockedAchievements.size}/${unlockedAchievements.size + lockedAchievements.size})",
--                    fontSize = 20.sp,
--                    fontWeight = FontWeight.Bold,
--                    modifier = Modifier.padding(horizontal = 24.dp)
++            item {
++                Text(
 +                    stringResource(MR.strings.polaris_profile_local_images),
 +                    Modifier.padding(horizontal = 16.dp),
 +                    style = MaterialTheme.typography.bodySmall,
 +                    color = colors.onSurfaceVariant,
-                 )
--                Spacer(modifier = Modifier.height(16.dp))
--            }
--
--            // CONQUISTAS DESBLOQUEADAS
--            items(unlockedAchievements) { achievement ->
--                Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
--                    AchievementItem(achievement, isUnlocked = true)
--                }
--            }
--
--            // CONQUISTAS BLOQUEADAS
--            items(lockedAchievements) { achievement ->
--                Box(modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
--                    AchievementItem(achievement, isUnlocked = false)
--                }
-             }
++                )
++            }
          }
      }
  }
@@ -100981,6 +101057,31 @@ index 0000000000000000000000000000000000000000..e64cdd1ec627843bf72fa4aaca3f679e
 +        eu.kanade.presentation.more.profile.GrimoireAchievements(xp, achievements, availableIcons)
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/widget/AppThemePreferenceWidget.kt b/app/src/main/java/eu/kanade/presentation/more/settings/widget/AppThemePreferenceWidget.kt
+index 5e3f76efe6e106e108eb7bf1598d78a52a41c07b..2b572578e45d8b2eddb042371aa73ac0ef31b7d6 100644
+--- a/app/src/main/java/eu/kanade/presentation/more/settings/widget/AppThemePreferenceWidget.kt
++++ b/app/src/main/java/eu/kanade/presentation/more/settings/widget/AppThemePreferenceWidget.kt
+@@ -52,6 +52,7 @@ import tachiyomi.core.common.preference.InMemoryPreferenceStore
+ import tachiyomi.i18n.MR
+ import tachiyomi.presentation.core.components.material.padding
+ import tachiyomi.presentation.core.i18n.stringResource
++import tachiyomi.presentation.core.util.collectAsState
+ import tachiyomi.presentation.core.util.secondaryItemAlpha
+ import uy.kohesive.injekt.Injekt
+ import uy.kohesive.injekt.api.fullType
+@@ -80,8 +81,11 @@ private fun AppThemesList(
+     onItemClick: (AppTheme) -> Unit,
+ ) {
+     val context = LocalContext.current
+-    val appThemes = remember {
++    val uiPreferences = remember { Injekt.get<eu.kanade.domain.ui.UiPreferences>() }
++    val owned by uiPreferences.purchasedJourneyThemes.collectAsState()
++    val appThemes = remember(owned) {
+         AppTheme.entries
++            .filter { it.isAvailable(owned) }
+             .filterNot { it.titleRes == null || (it == AppTheme.MONET && !DeviceUtil.isDynamicColorAvailable) }
+     }
+     LazyRow(
 diff --git a/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenContent.kt b/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenContent.kt
 index 415f72ae5f8b821001bc17875ae0e04f606862d6..5350f8df94028149ce6f54a23be03fad49e758b2 100644
 --- a/app/src/main/java/eu/kanade/presentation/more/stats/StatsScreenContent.kt
@@ -101268,7 +101369,7 @@ index 0000000000000000000000000000000000000000..7f8387040fcd96ac561e8f311a34c2d5
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/theme/TachiyomiTheme.kt b/app/src/main/java/eu/kanade/presentation/theme/TachiyomiTheme.kt
-index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b026e01c2 100644
+index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..ba6dfb00ad8bcf9c70a5058f270c6498e5b69cb1 100644
 --- a/app/src/main/java/eu/kanade/presentation/theme/TachiyomiTheme.kt
 +++ b/app/src/main/java/eu/kanade/presentation/theme/TachiyomiTheme.kt
 @@ -1,14 +1,18 @@
@@ -101290,7 +101391,7 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
  import eu.kanade.presentation.theme.colorscheme.BaseColorScheme
  import eu.kanade.presentation.theme.colorscheme.CatppuccinColorScheme
  import eu.kanade.presentation.theme.colorscheme.GreenAppleColorScheme
-@@ -16,20 +20,24 @@ import eu.kanade.presentation.theme.colorscheme.LavenderColorScheme
+@@ -16,20 +20,26 @@ import eu.kanade.presentation.theme.colorscheme.LavenderColorScheme
  import eu.kanade.presentation.theme.colorscheme.MidnightDuskColorScheme
  import eu.kanade.presentation.theme.colorscheme.MonetColorScheme
  import eu.kanade.presentation.theme.colorscheme.MonochromeColorScheme
@@ -101299,6 +101400,8 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
 +import eu.kanade.presentation.theme.colorscheme.OnyxColorScheme
 +import eu.kanade.presentation.theme.colorscheme.OrchidColorScheme
 +import eu.kanade.presentation.theme.colorscheme.PolarisAmberColorScheme
++import eu.kanade.presentation.theme.colorscheme.PolarisGlacialColorScheme
++import eu.kanade.presentation.theme.colorscheme.PolarisEclipseColorScheme
 +import eu.kanade.presentation.theme.colorscheme.PolarisAuroraColorScheme
 +import eu.kanade.presentation.theme.colorscheme.PolarisNorthColorScheme
  import eu.kanade.presentation.theme.colorscheme.StrawberryColorScheme
@@ -101320,7 +101423,7 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
  
-@@ -39,12 +47,18 @@ fun TachiyomiTheme(
+@@ -39,12 +49,20 @@ fun TachiyomiTheme(
      amoled: Boolean? = null,
      content: @Composable () -> Unit,
  ) {
@@ -101332,12 +101435,14 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
 -    )
 +    val uiPreferences = remember { Injekt.get<UiPreferences>() }
 +    val context = LocalContext.current
++    val selectedTheme by uiPreferences.appTheme.collectAsState()
++    val ownedThemes by uiPreferences.purchasedJourneyThemes.collectAsState()
 +    val depthMode by uiPreferences.polarisDepthMode.collectAsState()
 +    val capableDevice = remember(context) { DeviceWorkloadPolicy.current(context).imageDecoders > 1 }
 +    val depthMotion = depthMode.allowsMotion(capableDevice, ValueAnimator.areAnimatorsEnabled())
 +    CompositionLocalProvider(LocalPolarisDepthMotion provides depthMotion) {
 +        BaseTachiyomiTheme(
-+            appTheme = appTheme ?: uiPreferences.appTheme.get(),
++            appTheme = appTheme ?: selectedTheme.takeIf { it.isAvailable(ownedThemes) } ?: AppTheme.DEFAULT,
 +            isAmoled = amoled ?: uiPreferences.themeDarkAmoled.get(),
 +            content = content,
 +        )
@@ -101345,7 +101450,7 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
  }
  
  @Composable
-@@ -63,14 +77,15 @@ private fun BaseTachiyomiTheme(
+@@ -63,14 +81,15 @@ private fun BaseTachiyomiTheme(
      val context = LocalContext.current
      val isDark = isSystemInDarkTheme()
      MaterialExpressiveTheme(
@@ -101369,7 +101474,7 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
          content = content,
      )
  }
-@@ -81,11 +96,12 @@ private fun getThemeColorScheme(
+@@ -81,11 +100,12 @@ private fun getThemeColorScheme(
      isDark: Boolean,
      isAmoled: Boolean,
  ): ColorScheme {
@@ -101387,7 +101492,7 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
      return colorScheme.getColorScheme(
          isDark = isDark,
          isAmoled = isAmoled,
-@@ -93,24 +109,28 @@ private fun getThemeColorScheme(
+@@ -93,24 +113,30 @@ private fun getThemeColorScheme(
      )
  }
  
@@ -101418,6 +101523,8 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
 +        AppTheme.POLARIS_NORTH to PolarisNorthColorScheme,
 +        AppTheme.POLARIS_AURORA to PolarisAuroraColorScheme,
 +        AppTheme.POLARIS_AMBER to PolarisAmberColorScheme,
++        AppTheme.POLARIS_GLACIAL to PolarisGlacialColorScheme,
++        AppTheme.POLARIS_ECLIPSE to PolarisEclipseColorScheme,
 +        AppTheme.CATPPUCCIN to CatppuccinColorScheme,
 +        AppTheme.TOKYONIGHT to TokyoNightColorScheme,
 +        AppTheme.GREEN_APPLE to GreenAppleColorScheme,
@@ -101439,10 +101546,10 @@ index d0e607fc5ba8ecdce19a5e948ff46f68f7f7d160..4a68dd9b648b4ef6caae153f5169d83b
 +    )
 diff --git a/app/src/main/java/eu/kanade/presentation/theme/colorscheme/PolarisColorSchemes.kt b/app/src/main/java/eu/kanade/presentation/theme/colorscheme/PolarisColorSchemes.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..59585d95f33604db0556b167324b27febfdfccbd
+index 0000000000000000000000000000000000000000..d42de5172512c7bd9eaa7329f991d47f9217866f
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/theme/colorscheme/PolarisColorSchemes.kt
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,178 @@
 +package eu.kanade.presentation.theme.colorscheme
 +
 +import androidx.compose.material3.darkColorScheme
@@ -101594,6 +101701,32 @@ index 0000000000000000000000000000000000000000..59585d95f33604db0556b167324b27fe
 +            onSurface = Color(0xFFEFE1D1),
 +            surfaceTint = Color(0xFFF2BE64),
 +        )
++}
++
++internal object PolarisGlacialColorScheme : BaseColorScheme() {
++    override val lightScheme = PolarisNorthColorScheme.lightScheme.copy(
++        primary = Color(0xFF006080), primaryContainer = Color(0xFFC3EBFF),
++        onPrimaryContainer = Color(0xFF001E2C), surfaceTint = Color(0xFF006080),
++        surface = Color(0xFFF3FAFF), background = Color(0xFFF3FAFF),
++    )
++    override val darkScheme = PolarisNorthColorScheme.darkScheme.copy(
++        primary = Color(0xFF7DD0F5), onPrimary = Color(0xFF003547),
++        primaryContainer = Color(0xFF004C65), onPrimaryContainer = Color(0xFFC3EBFF),
++        surfaceTint = Color(0xFF7DD0F5), surface = Color(0xFF0B1B24), background = Color(0xFF0B1B24),
++    )
++}
++
++internal object PolarisEclipseColorScheme : BaseColorScheme() {
++    override val lightScheme = PolarisAmberColorScheme.lightScheme.copy(
++        primary = Color(0xFF754180), primaryContainer = Color(0xFFFAD6FF),
++        onPrimaryContainer = Color(0xFF300A3A), surfaceTint = Color(0xFF754180),
++        surface = Color(0xFFFFF7FD), background = Color(0xFFFFF7FD),
++    )
++    override val darkScheme = PolarisAmberColorScheme.darkScheme.copy(
++        primary = Color(0xFFE4A8F0), onPrimary = Color(0xFF45204F),
++        primaryContainer = Color(0xFF5C3267), onPrimaryContainer = Color(0xFFFAD6FF),
++        surfaceTint = Color(0xFFE4A8F0), surface = Color(0xFF201323), background = Color(0xFF201323),
++    )
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt b/app/src/main/java/eu/kanade/presentation/translation/TranslationGlossaryScreen.kt
 index 0086c137e10c68b50d8568de534577710099b9fb..ac35386041c00c8d84c54df3c106ad6b2b41eb4d 100644
@@ -105235,7 +105368,7 @@ index 5257fdeb8a6398ede0ca4992d131da99cc5e0965..257a5581bb814ffd43a73110ba56449e
          if (toInsert.isEmpty()) return
          toInsert.forEach { database.excluded_scanlatorsQueries.insert(manga.id, it) }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt b/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt
-index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..f924473a8c3223d4efd80c984b3c6a1441426896 100644
+index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..b8817a92c013abe31168be489aa02ca5d77a29d6 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/backup/restore/restorers/PreferenceRestorer.kt
 @@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
@@ -105277,7 +105410,7 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..f924473a8c3223d4efd80c984b3c6a14
          toRestore: List<BackupPreference>,
          preferenceStore: PreferenceStore,
          backupCategories: List<BackupCategory>? = null,
-@@ -58,18 +59,67 @@ class PreferenceRestorer(
+@@ -58,18 +59,76 @@ class PreferenceRestorer(
          val allCategories = if (backupCategories != null) getCategories.await() else emptyList()
          val categoriesByName = allCategories.associateBy { it.name }
          val backupCategoriesById = backupCategories?.associateBy { it.id.toString() }.orEmpty()
@@ -105289,6 +105422,7 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..f924473a8c3223d4efd80c984b3c6a14
 +                            "polaris_profile_achievements_v1",
 +                            "polaris_unlocked_launcher_icons_v1",
 +                            "polaris_journey_icon_purchases_v2",
++                            "polaris_journey_theme_purchases",
 +                            "polaris_launcher_icon",
 +                        )
 +                }
@@ -105304,6 +105438,14 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..f924473a8c3223d4efd80c984b3c6a14
 +                        preferenceStore,
 +                        value.value,
 +                    )
++                return@forEach
++            }
++            if (cosmeticRestore && key == "polaris_journey_theme_purchases") {
++                if (value is StringSetPreferenceValue) {
++                    eu.kanade.tachiyomi.util.system.LauncherIconManager.retainThemes(
++                        eu.kanade.domain.ui.UiPreferences(preferenceStore), value.value,
++                    )
++                }
 +                return@forEach
 +            }
 +            if (cosmeticRestore && key == "polaris_journey_icon_purchases_v2") {
@@ -105351,7 +105493,7 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..f924473a8c3223d4efd80c984b3c6a14
  
                              newValue?.let { preferenceStore.getInt(key).set(it) }
                          }
-@@ -96,13 +146,14 @@ class PreferenceRestorer(
+@@ -96,13 +155,14 @@ class PreferenceRestorer(
                      }
                      is StringSetPreferenceValue -> {
                          if (prefs[key] is Set<*>?) {
@@ -105373,7 +105515,7 @@ index 0417a69635cc94be44d9a3f88d88dc5b90b0f97b..f924473a8c3223d4efd80c984b3c6a14
                              if (!restored) preferenceStore.getStringSet(key).set(value.value)
                          }
                      }
-@@ -120,14 +171,16 @@ class PreferenceRestorer(
+@@ -120,14 +180,16 @@ class PreferenceRestorer(
          backupCategoriesById: Map<String, BackupCategory>,
          categoriesByName: Map<String, Category>,
      ): Boolean {
@@ -133600,10 +133742,10 @@ index 3e8a36bf3274ce9c8cc53c86788bc278ff4a9bc1..0a5f113a932778b66ac7703ce9d2c748
                  SearchableSettings.highlightKey = restoreSettingKey
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..4a94641f18b2da86c38a2984ad9b56228b68f2bf
+index 0000000000000000000000000000000000000000..375c49ae8fc684382a40f50773b51f4d3b99af84
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/profile/PolarisProfileScreen.kt
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,101 @@
 +package eu.kanade.tachiyomi.ui.profile
 +
 +import androidx.compose.material3.Text
@@ -133640,6 +133782,8 @@ index 0000000000000000000000000000000000000000..4a94641f18b2da86c38a2984ad9b5622
 +        val retainedIcons by preferences.unlockedLauncherIcons.collectAsState()
 +        val purchasedIcons by preferences.purchasedJourneyIcons.collectAsState()
 +        val revisedPurchases by preferences.revisedJourneyIconPurchases.collectAsState()
++        val ownedThemes by preferences.purchasedJourneyThemes.collectAsState()
++        val activeTheme by preferences.appTheme.collectAsState()
 +        val context = LocalContext.current
 +        val scope = rememberCoroutineScope()
 +        when (val current = state) {
@@ -133665,7 +133809,20 @@ index 0000000000000000000000000000000000000000..4a94641f18b2da86c38a2984ad9b5622
 +                    unlockedIcons = LauncherIconRewards.unlocked(
 +                        current.totalXp, retainedIcons + purchasedIcons + revisedPurchases, selectedIcon, current.achievementProgress,
 +                    ),
-+                    journeyBalance = LauncherIconRewards.journeyBalance(current.totalXp, retainedIcons + purchasedIcons, revisedPurchases),
++                    journeyBalance = LauncherIconRewards.journeyBalance(
++                        current.totalXp, retainedIcons + purchasedIcons, revisedPurchases, ownedThemes,
++                    ),
++                    ownedThemes = ownedThemes,
++                    activeTheme = activeTheme,
++                    onSelectTheme = { theme ->
++                        if (theme.isAvailable(preferences.purchasedJourneyThemes.get())) {
++                            preferences.appTheme.set(theme)
++                        }
++                    },
++                    onRedeemTheme = { theme ->
++                        if (LauncherIconManager.redeemTheme(theme, preferences)) preferences.appTheme.set(theme)
++                        else context.toast(MR.strings.polaris_journey_theme_failed)
++                    },
 +                    onRedeemIcon = { icon ->
 +                        if (!LauncherIconManager.redeem(icon, preferences)) context.toast(MR.strings.polaris_journey_redeem_failed)
 +                    },
@@ -137575,10 +137732,10 @@ index 0000000000000000000000000000000000000000..d7d35c9c48dd8bf8782ef811f35a26a1
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/util/system/LauncherIconManager.kt b/app/src/main/java/eu/kanade/tachiyomi/util/system/LauncherIconManager.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..2e602995a409bfc58c8786d540f675077997f69e
+index 0000000000000000000000000000000000000000..df6353f6292927a37884b4c2c3dd82c494df4523
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/util/system/LauncherIconManager.kt
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,124 @@
 +package eu.kanade.tachiyomi.util.system
 +
 +import android.content.ComponentName
@@ -137586,6 +137743,8 @@ index 0000000000000000000000000000000000000000..2e602995a409bfc58c8786d540f67507
 +import android.content.pm.PackageManager
 +import eu.kanade.domain.ui.UiPreferences
 +import eu.kanade.domain.ui.model.LauncherIcon
++import eu.kanade.domain.ui.model.AppTheme
++import eu.kanade.domain.ui.model.LauncherIconRewards
 +import eu.kanade.domain.ui.model.LauncherIconSwitch
 +
 +object LauncherIconManager {
@@ -137649,12 +137808,29 @@ index 0000000000000000000000000000000000000000..2e602995a409bfc58c8786d540f67507
 +        val owned = refreshRewards(preferences).mapTo(mutableSetOf()) { it.name } + purchased
 +        if (choice.name in owned) return@synchronized true
 +        val xp = eu.kanade.domain.ui.model.LauncherIconRewards.xp(preferences.profileProgressForIcons.get())
-+        if (eu.kanade.domain.ui.model.LauncherIconRewards.journeyBalance(xp, owned, purchased) < choice.journeyPrice) {
++        if (LauncherIconRewards.journeyBalance(xp, owned, purchased, preferences.purchasedJourneyThemes.get()) < choice.journeyPrice) {
 +            return@synchronized false
 +        }
 +        preferences.revisedJourneyIconPurchases.set(purchased + choice.name)
 +        refreshRewards(preferences)
 +        true
++    }
++
++    fun redeemTheme(theme: AppTheme, preferences: UiPreferences): Boolean = synchronized(lock) {
++        if (theme.journeyPrice <= 0 || theme.titleRes == null) return@synchronized false
++        val purchased = preferences.purchasedJourneyThemes.get()
++        if (theme.name in purchased) return@synchronized true
++        val icons = refreshRewards(preferences).mapTo(hashSetOf()) { it.name }
++        val xp = LauncherIconRewards.xp(preferences.profileProgressForIcons.get())
++        val balance = LauncherIconRewards.journeyBalance(xp, icons, preferences.revisedJourneyIconPurchases.get(), purchased)
++        if (balance < theme.journeyPrice) return@synchronized false
++        preferences.purchasedJourneyThemes.set(purchased + theme.name)
++        true
++    }
++
++    fun retainThemes(preferences: UiPreferences, restored: Set<String>) = synchronized(lock) {
++        val valid = AppTheme.entries.filter { it.journeyPrice > 0 }.mapTo(hashSetOf()) { it.name }
++        preferences.purchasedJourneyThemes.set((preferences.purchasedJourneyThemes.get() + restored).intersect(valid))
 +    }
 +
 +    fun change(context: Context, choice: LauncherIcon, preferences: UiPreferences): Result<Unit> =
@@ -177408,10 +177584,10 @@ index 0000000000000000000000000000000000000000..dd169b64452e99a76169e23f5ea8fb6c
 +}
 diff --git a/app/src/test/java/eu/kanade/domain/ui/model/LauncherIconRewardsTest.kt b/app/src/test/java/eu/kanade/domain/ui/model/LauncherIconRewardsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..0a2baaf0abd3c9ce2e6151ba91ea1c1fcd3914af
+index 0000000000000000000000000000000000000000..1dcf6344f65222a01b1cfbfc2ae64d290ab5eb56
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/domain/ui/model/LauncherIconRewardsTest.kt
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,94 @@
 +package eu.kanade.domain.ui.model
 +
 +import eu.kanade.tachiyomi.data.profile.ProfileProgress
@@ -177473,6 +177649,17 @@ index 0000000000000000000000000000000000000000..0a2baaf0abd3c9ce2e6151ba91ea1c1f
 +        assertEquals(8L, LauncherIconRewards.journeyBalance(5400L, owned))
 +        assertEquals(45L, LauncherIconRewards.journeyBalance(18_000L, owned, setOf(LauncherIcon.STARS.name)))
 +        assertEquals(0L, LauncherIconRewards.journeyBalance(8100L, emptySet(), setOf(LauncherIcon.DRAGON.name)))
++    }
++
++    @Test
++    fun `themes and grimoires share a balance and require ownership`() {
++        val themes = setOf(AppTheme.POLARIS_GLACIAL.name)
++        assertEquals(50L, LauncherIconRewards.journeyBalance(
++            27_000L, emptySet(), setOf(LauncherIcon.DRAGON.name), themes,
++        ))
++        assertTrue(AppTheme.POLARIS_GLACIAL.isAvailable(themes))
++        assertFalse(AppTheme.POLARIS_ECLIPSE.isAvailable(themes))
++        assertTrue(AppTheme.POLARIS_AURORA.isAvailable(emptySet()))
 +    }
 +
 +    @Test
@@ -205056,7 +205243,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..5d40965036270a5c64b9b25c5c7e09cef14c7dec 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..4edca706d6dcc61473829ac28bd391ff6740059e 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -205068,7 +205255,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..5d40965036270a5c64b9b25c5c7e09ce
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -54,4 +54,524 @@
+@@ -54,4 +54,530 @@
      <string name="translation_notification_text_progress">Translating the text from %1$d pages</string>
      <string name="translation_notification_chapter_progress">Chapter %1$d of %2$d</string>
      <string name="translation_notification_error">Could not finish the translation</string>
@@ -205578,6 +205765,12 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..5d40965036270a5c64b9b25c5c7e09ce
 +    <string name="polaris_icon_dragon">Dragon Grimoire</string>
 +    <string name="polaris_icon_stars">Star Grimoire</string>
 +    <string name="polaris_icon_cross">Cross Grimoire</string>
++    <string name="polaris_theme_glacial">Polaris Glacial</string>
++    <string name="polaris_theme_eclipse">Polaris Eclipse</string>
++    <string name="polaris_journey_theme_shop">Themes</string>
++    <string name="polaris_journey_theme_confirm">Redeem this theme for %1$d points?</string>
++    <string name="polaris_journey_apply_theme">Apply theme</string>
++    <string name="polaris_journey_theme_failed">Could not redeem this theme.</string>
 +    <string name="polaris_journey_icon_shop">Grimoire covers</string>
 +    <string name="polaris_journey_balance">%1$d points available</string>
 +    <string name="polaris_journey_points_help">Earn 1 point per 90 reading XP. Points can be used here for icon rewards.</string>
@@ -205594,7 +205787,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..5d40965036270a5c64b9b25c5c7e09ce
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..c2619b5e28e6e1a70033e5274818a6883df5f512 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..88ab052736a44fdbfd07d4e40ea626320e66df2b 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -205606,7 +205799,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..c2619b5e28e6e1a70033e5274818a688
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -54,4 +54,524 @@
+@@ -54,4 +54,530 @@
      <string name="translation_notification_text_progress">Traduzindo os textos de %1$d páginas</string>
      <string name="translation_notification_chapter_progress">Capítulo %1$d de %2$d</string>
      <string name="translation_notification_error">Não foi possível concluir a tradução</string>
@@ -206116,6 +206309,12 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..c2619b5e28e6e1a70033e5274818a688
 +    <string name="polaris_icon_dragon">Grimório do Dragão</string>
 +    <string name="polaris_icon_stars">Grimório das Estrelas</string>
 +    <string name="polaris_icon_cross">Grimório da Cruz</string>
++    <string name="polaris_theme_glacial">Polaris Glacial</string>
++    <string name="polaris_theme_eclipse">Polaris Eclipse</string>
++    <string name="polaris_journey_theme_shop">Temas resgatáveis</string>
++    <string name="polaris_journey_theme_confirm">Resgatar este tema por %1$d pontos?</string>
++    <string name="polaris_journey_apply_theme">Aplicar tema</string>
++    <string name="polaris_journey_theme_failed">Não foi possível resgatar este tema.</string>
 +    <string name="polaris_journey_icon_shop">Capas de grimório</string>
 +    <string name="polaris_journey_balance">%1$d pontos disponíveis</string>
 +    <string name="polaris_journey_points_help">A cada 90 XP de leitura, você ganha 1 ponto para resgatar ícones.</string>
