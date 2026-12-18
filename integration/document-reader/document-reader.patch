@@ -117097,7 +117097,7 @@ index db32951e4904ed80e74e6f1d23804af535bae6f5..7f8ae20149d003612780c5f430d70ff3
          addSingletonFactory { ExtensionManager(app) }
          addSingletonFactory { eu.kanade.tachiyomi.extension.novel.NovelExtensionManager(app, get(), get(), get()) }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
-index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bcfbf5c7cc 100644
+index 699e074634d5f0745e3c71bcf2fddd4f0625b257..68fb160123914d09419228726cec1cac4e93689a 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/ExtensionManager.kt
 @@ -1,18 +1,30 @@
@@ -117160,7 +117160,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
  
  /**
   * The manager of extensions installed as another apk which extend the available sources. It handles
-@@ -45,119 +65,263 @@ class ExtensionManager(
+@@ -45,119 +65,272 @@ class ExtensionManager(
      private val trustExtension: TrustExtension = Injekt.get(),
  ) {
  
@@ -117186,8 +117186,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
 +    private val installer by lazy {
 +        ExtensionInstaller(context, onPrivateInstalled = { reconcilePackage(it.pkgName, it.versionCode) })
 +    }
- 
--    private val iconMap = mutableMapOf<String, Drawable>()
++
 +    private suspend fun repositoryStillAuthorized(identity: RepositoryIdentity): Boolean =
 +        Injekt.get<ExtensionStoreRepository>().getAll().any {
 +            RepositoryIdentity.of(it) == identity
@@ -117201,6 +117200,8 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
 +
 +    private fun repairProtects(packageName: String): Boolean =
 +        installedExtensionMapFlow.value[packageName]?.let(::repairProtects) == true
++
++    private val preparationRejections = PreparationRejections()
 +
 +    val preparationQueue by lazy {
 +        ExtensionPreparationQueue(
@@ -117235,6 +117236,12 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
 +                    if (!risk.isAcknowledged) return@install PreparationStatus.FAILED
 +                    if (repairProtects(extension.pkgName)) return@install PreparationStatus.READY
 +                    val identity = RepositoryIdentity.of(extension.store)
++                    val installed = installedExtensionMapFlow.value[extension.pkgName]
++                    val attempt = PreparationRejections.Attempt(
++                        extension.pkgName, extension.versionCode, identity, extension.apkUrl,
++                        installed?.versionCode, installed?.signingCertSha256,
++                    )
++                    if (preparationRejections.isDeferred(attempt)) return@install PreparationStatus.FAILED
 +                    var terminal = InstallStep.Idle
 +                    installVerifiedExtension(extension)
 +                        .collect { step ->
@@ -117246,6 +117253,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
 +                            }
 +                        }
 +                    if (terminal != InstallStep.Installed) {
++                        preparationRejections.record(attempt, terminal)
 +                        AdvancedDiagnostics.record("preparation_install_error") {
 +                            listOf("package" to extension.pkgName, "step" to terminal.name)
 +                        }
@@ -117287,7 +117295,8 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
 +                },
 +        )
 +    }
-+
+ 
+-    private val iconMap = mutableMapOf<String, Drawable>()
 +    private val iconCache = LruCache<Pair<String, Long>, ImageBitmap>(48)
 +    private val iconLoadLock = Mutex()
  
@@ -117483,7 +117492,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
       */
      private fun enableAdditionalSubLanguages(extensions: List<Extension.Available>) {
          if (subLanguagesEnabledOnFirstRun || extensions.isEmpty()) {
-@@ -165,16 +329,16 @@ class ExtensionManager(
+@@ -165,16 +338,16 @@ class ExtensionManager(
          }
  
          // Use the source lang as some aren't present on the extension level.
@@ -117507,7 +117516,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
  
          preferences.enabledLanguages.set(defaultLanguages + languagesToEnable)
          subLanguagesEnabledOnFirstRun = true
-@@ -185,63 +349,68 @@ class ExtensionManager(
+@@ -185,63 +358,68 @@ class ExtensionManager(
       *
       * @param availableExtensions The list of extensions given by the [api].
       */
@@ -117616,7 +117625,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
      }
  
      fun cancelInstallUpdateExtension(extension: Extension) {
-@@ -267,7 +436,7 @@ class ExtensionManager(
+@@ -267,7 +445,7 @@ class ExtensionManager(
       * @param extension The extension to uninstall.
       */
      fun uninstallExtension(extension: Extension) {
@@ -117625,7 +117634,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
      }
  
      /**
-@@ -277,92 +446,111 @@ class ExtensionManager(
+@@ -277,92 +455,111 @@ class ExtensionManager(
       * @param extension the extension to trust
       */
      suspend fun trust(extension: Extension.Untrusted) {
@@ -117807,7 +117816,7 @@ index 699e074634d5f0745e3c71bcf2fddd4f0625b257..2cd7171dc86599aaf242291eb09072bc
      }
  
      private fun updatePendingUpdatesCount() {
-@@ -373,9 +561,13 @@ class ExtensionManager(
+@@ -373,9 +570,13 @@ class ExtensionManager(
          }
      }
  
@@ -117889,6 +117898,56 @@ index 0000000000000000000000000000000000000000..78c3306f75a014fdb66ab22260267d62
 +                .thenBy { it.store.indexUrl == installed.store?.indexUrl }
 +                .thenBy { it.store.indexUrl },
 +        )
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/PreparationRejections.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/PreparationRejections.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa376f10bdd3c9b4b7742f44bf36c40aec920abe
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/extension/PreparationRejections.kt
+@@ -0,0 +1,44 @@
++package eu.kanade.tachiyomi.extension
++
++import android.os.SystemClock
++import eu.kanade.tachiyomi.extension.model.InstallStep
++import eu.kanade.tachiyomi.extension.preparation.RepositoryIdentity
++
++/** Give an unchanged repository package time to be corrected before downloading it again. */
++internal class PreparationRejections(
++    private val elapsedTime: () -> Long = SystemClock::elapsedRealtime,
++) {
++    data class Attempt(
++        val packageName: String,
++        val version: Long,
++        val repository: RepositoryIdentity,
++        val apkUrl: String,
++        val installedVersion: Long?,
++        val installedSigner: String?,
++    )
++
++    private val rejectedUntil = linkedMapOf<Attempt, Long>()
++
++    @Synchronized
++    fun isDeferred(attempt: Attempt): Boolean {
++        val until = rejectedUntil[attempt] ?: return false
++        if (elapsedTime() < until) return true
++        rejectedUntil.remove(attempt)
++        return false
++    }
++
++    @Synchronized
++    fun record(attempt: Attempt, step: InstallStep) {
++        if (step != InstallStep.VersionMismatch && step != InstallStep.SignatureMismatch) return
++        val now = elapsedTime()
++        rejectedUntil.entries.removeAll { it.value <= now }
++        rejectedUntil.remove(attempt)
++        rejectedUntil[attempt] = now + RETRY_DELAY_MS
++        if (rejectedUntil.size > LIMIT) rejectedUntil.remove(rejectedUntil.keys.first())
++    }
++
++    private companion object {
++        const val RETRY_DELAY_MS = 30 * 60 * 1000L
++        const val LIMIT = 512
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/api/ExtensionApi.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/api/ExtensionApi.kt
@@ -176229,6 +176288,51 @@ index 0000000000000000000000000000000000000000..0d73f26e469ab1e7299f06625d10b9ea
 +        val safe = candidate(signer.uppercase(), 2)
 +        assertEquals(safe, ExtensionUpdateCandidate.choose(installed, listOf(mismatch, safe)))
 +        assertNull(ExtensionUpdateCandidate.choose(installed, listOf(mismatch)))
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/extension/PreparationRejectionsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/extension/PreparationRejectionsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..bbfab468e53cbcd708626a3faba9c6dcf909bc25
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/extension/PreparationRejectionsTest.kt
+@@ -0,0 +1,39 @@
++package eu.kanade.tachiyomi.extension
++
++import eu.kanade.tachiyomi.extension.model.InstallStep
++import eu.kanade.tachiyomi.extension.preparation.RepositoryIdentity
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class PreparationRejectionsTest {
++    private var time = 0L
++    private val rejections = PreparationRejections { time }
++    private val attempt = PreparationRejections.Attempt(
++        "example.extension", 17, RepositoryIdentity("https://example.org/index", "a".repeat(64)),
++        "https://example.org/extension.apk", 16, "a".repeat(64),
++    )
++
++    @Test
++    fun `version mismatch is deferred for thirty minutes`() {
++        rejections.record(attempt, InstallStep.VersionMismatch)
++        assertTrue(rejections.isDeferred(attempt))
++        time = 30 * 60 * 1000L
++        assertFalse(rejections.isDeferred(attempt))
++    }
++
++    @Test
++    fun `corrected package or installation is eligible immediately`() {
++        rejections.record(attempt, InstallStep.SignatureMismatch)
++        assertFalse(rejections.isDeferred(attempt.copy(version = 18)))
++        assertFalse(rejections.isDeferred(attempt.copy(apkUrl = "https://example.org/fixed.apk")))
++        assertFalse(rejections.isDeferred(attempt.copy(repository = attempt.repository.copy(signingKey = "b".repeat(64)))))
++        assertFalse(rejections.isDeferred(attempt.copy(installedVersion = null, installedSigner = null)))
++    }
++
++    @Test
++    fun `download transport errors remain eligible`() {
++        rejections.record(attempt, InstallStep.DownloadError)
++        assertFalse(rejections.isDeferred(attempt))
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/extension/novel/NovelPluginPathsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/extension/novel/NovelPluginPathsTest.kt
