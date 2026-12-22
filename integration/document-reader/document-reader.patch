@@ -99868,10 +99868,10 @@ index 2d1e6b24c8eb44a0c71e0e4f842f9c42452a5717..08a857efbc711d0cc5b4360a7b64f337
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c385fdb28dd
+index 0000000000000000000000000000000000000000..cbc6d1f0dfe0fa7def67fc2cf97395aacdafb9ce
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,218 @@
 +package eu.kanade.presentation.more.settings.screen.data
 +
 +import android.app.Activity
@@ -99907,6 +99907,10 @@ index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c38
 +import eu.kanade.tachiyomi.data.diagnostics.DailyDiagnosticsJob
 +import eu.kanade.tachiyomi.data.sync.AutomaticLibrarySync
 +import eu.kanade.tachiyomi.data.sync.DriveLibrarySyncStore
++import dev.icerock.moko.resources.StringResource
++import java.io.InterruptedIOException
++import java.net.SocketException
++import java.net.UnknownHostException
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.tasks.await
@@ -99931,7 +99935,7 @@ index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c38
 +    val sending by remember(context) { DailyDiagnosticsJob.observe(context) }
 +        .collectAsStateWithLifecycle(DailyDiagnosticsJob.status(context))
 +    var busy by remember { mutableStateOf(false) }
-+    var error by remember { mutableStateOf(false) }
++    var error by remember { mutableStateOf<StringResource?>(null) }
 +    var review by remember { mutableStateOf(false) }
 +    var sent by remember { mutableStateOf(false) }
 +
@@ -99955,8 +99959,8 @@ index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c38
 +                if (result.resultCode == Activity.RESULT_OK) finish(auth.getAuthorizationResultFromIntent(result.data))
 +            } catch (cancelled: CancellationException) {
 +                throw cancelled
-+            } catch (_: Exception) {
-+                error = true
++            } catch (failure: Exception) {
++                error = diagnosticErrorMessage(failure)
 +            } finally {
 +                busy = false
 +            }
@@ -99965,7 +99969,7 @@ index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c38
 +
 +    fun authorize() {
 +        busy = true
-+        error = false
++        error = null
 +        sent = false
 +        scope.launch {
 +            try {
@@ -99981,8 +99985,8 @@ index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c38
 +                }
 +            } catch (cancelled: CancellationException) {
 +                throw cancelled
-+            } catch (_: Exception) {
-+                error = true
++            } catch (failure: Exception) {
++                error = diagnosticErrorMessage(failure)
 +                busy = false
 +            }
 +        }
@@ -99999,7 +100003,7 @@ index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c38
 +            }
 +            val feedback = when {
 +                busy -> ATMR.strings.polaris_diagnostics_sending
-+                error -> ATMR.strings.polaris_diagnostics_daily_failed
++                error != null -> error
 +                sent -> ATMR.strings.polaris_diagnostics_sent
 +                !sync.connected -> ATMR.strings.polaris_diagnostics_daily_needs_account
 +                !collect -> ATMR.strings.polaris_diagnostics_daily_needs_collection
@@ -100039,10 +100043,10 @@ index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c38
 +                    Text(stringResource(ATMR.strings.polaris_diagnostics_daily_folder))
 +                }
 +            }
-+            if (error || sending.enabled && sending.error != null) {
++            if (error != null || sending.enabled && sending.error != null) {
 +                Text(
 +                    stringResource(
-+                        if (sending.error == "reconnect") ATMR.strings.polaris_diagnostics_daily_reconnect
++                        error ?: if (sending.error == "reconnect") ATMR.strings.polaris_diagnostics_daily_reconnect
 +                        else ATMR.strings.polaris_diagnostics_daily_failed,
 +                    ),
 +                )
@@ -100077,6 +100081,14 @@ index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c38
 +            },
 +        )
 +    }
++}
++
++private fun diagnosticErrorMessage(error: Exception): StringResource = when {
++    error is DriveLibrarySyncStore.SyncFailure && error.kind == DriveLibrarySyncStore.SyncFailure.Kind.RECONNECT ->
++        ATMR.strings.polaris_diagnostics_daily_reconnect
++    error is InterruptedIOException || error is SocketException || error is UnknownHostException ->
++        ATMR.strings.polaris_diagnostics_network_failed
++    else -> ATMR.strings.polaris_diagnostics_daily_failed
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 new file mode 100644
@@ -106614,10 +106626,10 @@ index 0000000000000000000000000000000000000000..e44cba61fdd6bd39f7865010246a5b82
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..edbe64168f8227a4e394002155ffd4b42e73216c
+index 0000000000000000000000000000000000000000..2b506fb01f0f8580398fa3b351483e8c32a0d3e1
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,227 @@
 +package eu.kanade.tachiyomi.data.diagnostics
 +
 +import android.content.Context
@@ -106748,12 +106760,21 @@ index 0000000000000000000000000000000000000000..edbe64168f8227a4e394002155ffd4b4
 +                    AutomaticLibrarySync.connectedAccount(context) == account && AdvancedDiagnostics.isCollecting
 +
 +                check(authorized())
-+                val folder = store.diagnosticFolder()
-+                val id = store.reserveDiagnosticId()
-+                check(uploadReport(
-+                    context, store, id, folder, AutomaticLibrarySync.deviceId(context),
-+                    LocalDate.now(ZoneOffset.UTC), manual = true, authorized = ::authorized,
-+                ))
++                val timing = WorkTiming.start("manual_diagnostic_upload")
++                val folder = try {
++                    val destination = WorkTiming.measure(timing, "resolve_folder") { store.diagnosticFolder() }
++                    val id = WorkTiming.measure(timing, "reserve_file_id") { store.reserveDiagnosticId() }
++                    check(uploadReport(
++                        context, store, id, destination, AutomaticLibrarySync.deviceId(context),
++                        LocalDate.now(ZoneOffset.UTC), manual = true, timing = timing, authorized = ::authorized,
++                    ))
++                    destination
++                } catch (error: DriveLibrarySyncStore.SyncFailure) {
++                    timing?.mark("drive_rejected") {
++                        listOf("http_status" to error.httpStatus, "reason" to error.reason.name)
++                    }
++                    throw error
++                }
 +                check(authorized())
 +                recordManualUpload(preferences(context), account, folder, System.currentTimeMillis())
 +            }
@@ -106773,17 +106794,22 @@ index 0000000000000000000000000000000000000000..edbe64168f8227a4e394002155ffd4b4
 +            device: String,
 +            day: LocalDate,
 +            manual: Boolean = false,
++            timing: WorkTiming? = null,
 +            authorized: () -> Boolean,
 +        ): Boolean {
 +            if (!authorized()) return false
 +            val export = File.createTempFile("drive-diagnostic-", ".json", context.cacheDir)
 +            try {
-+                AdvancedDiagnostics.export(
-+                    context, export.toUri(), Injekt.get<ExtensionStoreRepository>(),
-+                    Injekt.get<MangaRepository>(), Injekt.get<SourceManager>(),
-+                )
++                WorkTiming.measure(timing, "export_report") {
++                    AdvancedDiagnostics.export(
++                        context, export.toUri(), Injekt.get<ExtensionStoreRepository>(),
++                        Injekt.get<MangaRepository>(), Injekt.get<SourceManager>(),
++                    )
++                }
 +                if (!authorized()) return false
-+                store.publishDiagnostic(id, folder, device, day, export, manual, authorized)
++                WorkTiming.measure(timing, "upload_report") {
++                    store.publishDiagnostic(id, folder, device, day, export, manual, authorized)
++                }
 +                return authorized()
 +            } finally {
 +                export.delete()
@@ -113192,10 +113218,10 @@ index 0000000000000000000000000000000000000000..f655044a9415c8f3843add47d24bd9fa
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..88676589cfff1c216f7723a882bee667b190498c
+index 0000000000000000000000000000000000000000..aadb57f66244107626af7eab405156f1dbbf5c7f
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
-@@ -0,0 +1,406 @@
+@@ -0,0 +1,423 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
@@ -113204,6 +113230,7 @@ index 0000000000000000000000000000000000000000..88676589cfff1c216f7723a882bee667
 +import java.time.Instant
 +import java.util.concurrent.TimeUnit
 +import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
 +import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
@@ -113432,15 +113459,28 @@ index 0000000000000000000000000000000000000000..88676589cfff1c216f7723a882bee667
 +            .addPart(guarded).build()
 +        val url = uploadUrl.newBuilder().addQueryParameter("uploadType", "multipart")
 +            .addQueryParameter("fields", "id").build()
++        fun upload() {
++            check(authorized())
++            val call = client.newCall(request(url).post(body).build())
++            call.timeout().timeout(120, TimeUnit.SECONDS)
++            try {
++                check(parseDiagnosticId(execute(call) { it.readLimited(MAX_METADATA) }) == id)
++            } catch (error: SyncFailure) {
++                // Reuse the reserved ID and verify the metadata if the first upload already landed.
++                if (error.httpStatus != 409) throw error
++                val existingUrl = filesUrl.newBuilder().addPathSegment(id)
++                    .addQueryParameter("fields", "id,name,mimeType,parents,trashed").build()
++                val existing = json.decodeFromString<DiagnosticMetadata>(execute(request(existingUrl).build(), MAX_METADATA))
++                if (existing.copy(trashed = null) != metadata || existing.trashed == true) throw error
++            }
++        }
 +        try {
-+            check(parseDiagnosticId(execute(request(url).post(body).build(), MAX_METADATA)) == id)
-+        } catch (error: SyncFailure) {
-+            // Retry ambiguous creates with the same Drive ID rather than creating another daily file.
-+            if (error.httpStatus != 409) throw error
-+            val existingUrl = filesUrl.newBuilder().addPathSegment(id)
-+                .addQueryParameter("fields", "id,name,mimeType,parents,trashed").build()
-+            val existing = json.decodeFromString<DiagnosticMetadata>(execute(request(existingUrl).build(), MAX_METADATA))
-+            if (existing.copy(trashed = null) != metadata || existing.trashed == true) throw error
++            upload()
++        } catch (error: IOException) {
++            val transient = error !is SyncFailure || error.httpStatus in setOf(408, 500, 502, 503, 504)
++            if (!manual || !transient || !authorized()) throw error
++            delay(1_000)
++            upload()
 +        }
 +    }
 +
@@ -113490,7 +113530,10 @@ index 0000000000000000000000000000000000000000..88676589cfff1c216f7723a882bee667
 +    private fun execute(request: Request, limit: Long): String = execute(request) { it.readLimited(limit) }
 +
 +    private fun <T> execute(request: Request, read: (ResponseBody) -> T): T =
-+        client.newCall(request).execute().use { response ->
++        execute(client.newCall(request), read)
++
++    private fun <T> execute(call: okhttp3.Call, read: (ResponseBody) -> T): T =
++        call.execute().use { response ->
 +            if (!response.isSuccessful) {
 +                val kind = when (response.code) {
 +                    401 -> SyncFailure.Kind.RECONNECT
@@ -182484,10 +182527,10 @@ index 0000000000000000000000000000000000000000..02815688257c59b12d0dcc33a45c2664
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..bcbdc05df3463030341231d2cf4667c9d6910d30
+index 0000000000000000000000000000000000000000..c4f7d3b0136ec057274466854c8efe1c35992a75
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,141 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import android.content.SharedPreferences
@@ -182496,7 +182539,9 @@ index 0000000000000000000000000000000000000000..bcbdc05df3463030341231d2cf4667c9
 +import io.mockk.mockk
 +import io.mockk.verify
 +import java.io.File
++import java.net.SocketTimeoutException
 +import java.time.LocalDate
++import java.util.concurrent.TimeUnit
 +import kotlinx.coroutines.test.runTest
 +import okhttp3.OkHttpClient
 +import okhttp3.Protocol
@@ -182527,6 +182572,40 @@ index 0000000000000000000000000000000000000000..bcbdc05df3463030341231d2cf4667c9
 +        verify(exactly = 1) { editor.apply() }
 +        verify(exactly = 0) { editor.putString("last_day_utc", any()) }
 +        verify(exactly = 0) { editor.clear() }
++    }
++
++    @Test
++    fun `manual upload retries a lost response without creating another report`() = runTest {
++        val day = LocalDate.parse("2026-12-22")
++        val id = "reserved-id"
++        val folder = "diagnostic-folder"
++        val name = "Polaris-diagnostico-aaaaaaaaaaaa-$day-manual-$id.json"
++        val report = File(temp, "manual.json").apply { writeText("""{"report":true}""") }
++        var uploads = 0
++        var checks = 0
++        val client = OkHttpClient.Builder().addInterceptor { chain ->
++            val request = chain.request()
++            val (status, json) = if (request.method == "POST") {
++                assertEquals(TimeUnit.SECONDS.toNanos(120), chain.call().timeout().timeoutNanos())
++                val wire = Buffer().also { requireNotNull(request.body).writeTo(it) }.readUtf8()
++                assertTrue(wire.contains(name))
++                uploads++
++                if (uploads == 1) throw SocketTimeoutException("Reply lost after receiving upload")
++                409 to "{}"
++            } else {
++                assertEquals(id, request.url.pathSegments.last())
++                checks++
++                200 to """{"id":"$id","name":"$name","mimeType":"application/json","parents":["$folder"],"trashed":false}"""
++            }
++            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
++                .code(status).message("Drive").body(json.toResponseBody()).build()
++        }.build()
++
++        DriveLibrarySyncStore("test-token", client)
++            .publishDiagnostic(id, folder, "a".repeat(64), day, report, manual = true) { true }
++
++        assertEquals(2, uploads)
++        assertEquals(1, checks)
 +    }
 +
 +    @Test
@@ -206159,7 +206238,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..e5505f9358ad55cfaca191cbce82405975f728ad 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..015f4044b7a8830a944fed749edbbfbada2c0178 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -206171,7 +206250,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..e5505f9358ad55cfaca191cbce824059
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -54,4 +54,533 @@
+@@ -54,4 +54,534 @@
      <string name="translation_notification_text_progress">Translating the text from %1$d pages</string>
      <string name="translation_notification_chapter_progress">Chapter %1$d of %2$d</string>
      <string name="translation_notification_error">Could not finish the translation</string>
@@ -206663,6 +206742,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..e5505f9358ad55cfaca191cbce824059
 +    <string name="polaris_diagnostics_daily_folder">Open diagnostics folder</string>
 +    <string name="polaris_diagnostics_daily_reconnect">Google needs authorization again.</string>
 +    <string name="polaris_diagnostics_daily_failed">The report could not be saved to Drive.</string>
++    <string name="polaris_diagnostics_network_failed">The connection to Google Drive failed. Try again on a stable network.</string>
 +    <string name="polaris_diagnostics_daily_allow">Authorize daily uploads</string>
 +    <string name="polaris_diagnostics_daily_consent">Polaris saves one JSON report per day in your Google Drive. Reports may include library titles, connected repositories, and diagnostic events. Enable on each device you want to send from.</string>
 +    <string name="polaris_private_extensions_title">Install extensions in Polaris</string>
@@ -206706,7 +206786,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..e5505f9358ad55cfaca191cbce824059
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..bfda41152715447d52f092f7919571de75024927 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..67225fbec0a88dcf9084200ad5055717abb9a8eb 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -206718,7 +206798,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..bfda41152715447d52f092f7919571de
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -54,4 +54,533 @@
+@@ -54,4 +54,534 @@
      <string name="translation_notification_text_progress">Traduzindo os textos de %1$d páginas</string>
      <string name="translation_notification_chapter_progress">Capítulo %1$d de %2$d</string>
      <string name="translation_notification_error">Não foi possível concluir a tradução</string>
@@ -207210,6 +207290,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..bfda41152715447d52f092f7919571de
 +    <string name="polaris_diagnostics_daily_folder">Abrir pasta dos diagnósticos</string>
 +    <string name="polaris_diagnostics_daily_reconnect">O Google precisa de autorização novamente.</string>
 +    <string name="polaris_diagnostics_daily_failed">O relatório não pôde ser salvo no Drive.</string>
++    <string name="polaris_diagnostics_network_failed">A conexão com o Google Drive falhou. Tente de novo em uma rede estável.</string>
 +    <string name="polaris_diagnostics_daily_allow">Autorizar envio diário</string>
 +    <string name="polaris_diagnostics_daily_consent">O Polaris salva um JSON por dia no seu Google Drive. Os relatórios podem incluir títulos da biblioteca, repositórios cadastrados e eventos de diagnóstico. Ative em cada aparelho que desejar.</string>
 +    <string name="polaris_private_extensions_title">Instalação pelo Polaris</string>
