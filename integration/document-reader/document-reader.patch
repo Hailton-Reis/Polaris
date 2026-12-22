@@ -125053,10 +125053,10 @@ index 0000000000000000000000000000000000000000..f9490a622c5e35b6eed29cfdd9988a4a
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d7f4e4f026818b83c3d5d3a13f5ed275b08bb190
+index 0000000000000000000000000000000000000000..d181626d998668fb6acb570141714017ebbb2963
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/website/WebsiteSource.kt
-@@ -0,0 +1,399 @@
+@@ -0,0 +1,412 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import eu.kanade.tachiyomi.source.selection.ReviewedLibraryTitles
@@ -125090,12 +125090,25 @@ index 0000000000000000000000000000000000000000..d7f4e4f026818b83c3d5d3a13f5ed275
 +import uy.kohesive.injekt.Injekt
 +import uy.kohesive.injekt.api.get
 +
++private fun configuredAstratoonsRepair(): HttpSource? =
++    Injekt.get<WebsiteSourceStore>().profiles.value.singleOrNull { it.repairAstratoons }?.let(::WebsiteSource)
++
++internal suspend fun HttpSource.repairAstratoonsImageList(
++    chapter: SChapter,
++    title: String?,
++    expectedPages: Int,
++    repairProvider: () -> HttpSource? = ::configuredAstratoonsRepair,
++): Pair<HttpSource, List<Page>>? {
++    if (this is WebsiteSource || !isAstratoons() || expectedPages <= 0) return null
++    val repair = repairProvider() ?: return null
++    val pages = if (repair is WebsiteSource) repair.getPageListForWork(chapter, title) else repair.getPageList(chapter)
++    return if (pages.size == expectedPages) repair to pages else null
++}
++
 +internal suspend fun HttpSource.loadWorkPages(
 +    chapter: SChapter,
 +    title: String?,
-+    repairProvider: () -> HttpSource? = {
-+        Injekt.get<WebsiteSourceStore>().profiles.value.singleOrNull { it.repairAstratoons }?.let(::WebsiteSource)
-+    },
++    repairProvider: () -> HttpSource? = ::configuredAstratoonsRepair,
 +): Pair<HttpSource, List<Page>> {
 +    if (this is WebsiteSource) return this to getPageListForWork(chapter, title)
 +    if (!isAstratoons()) return this to getPageList(chapter)
@@ -136523,10 +136536,10 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..36fe24f61dcd20b89b4ebe911b9dd6a9
  
      override suspend fun loadPage(page: ReaderPage) {
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
-index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a2535c5cd 100644
+index 81530afa36ad08b037af44275777d37da608faaf..36abdd82290f4a2076538ce1081bc677494d1841 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
-@@ -1,11 +1,21 @@
+@@ -1,11 +1,22 @@
  package eu.kanade.tachiyomi.ui.reader.loader
  
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -136538,6 +136551,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
 +import eu.kanade.tachiyomi.source.website.WebsiteSource
 +import eu.kanade.tachiyomi.source.website.isAstratoons
 +import eu.kanade.tachiyomi.source.website.loadWorkPages
++import eu.kanade.tachiyomi.source.website.repairAstratoonsImageList
  import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
  import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 +import java.util.concurrent.PriorityBlockingQueue
@@ -136548,7 +136562,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
  import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
-@@ -15,30 +25,40 @@ import kotlinx.coroutines.flow.filter
+@@ -15,30 +26,40 @@ import kotlinx.coroutines.flow.filter
  import kotlinx.coroutines.flow.flow
  import kotlinx.coroutines.runInterruptible
  import kotlinx.coroutines.suspendCancellableCoroutine
@@ -136600,7 +136614,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
      private val queue = PriorityBlockingQueue<PriorityPage>()
  
      private val preloadSize = 4
-@@ -46,16 +66,13 @@ internal class HttpPageLoader(
+@@ -46,16 +67,13 @@ internal class HttpPageLoader(
      init {
          scope.launchIO {
              flow {
@@ -136621,7 +136635,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
                  }
          }
      }
-@@ -67,14 +84,20 @@ internal class HttpPageLoader(
+@@ -67,14 +85,20 @@ internal class HttpPageLoader(
       * otherwise fallbacks to network.
       */
      override suspend fun getPages(): List<ReaderPage> {
@@ -136648,7 +136662,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
          return pages.mapIndexed { index, page ->
              // Don't trust sources and use our own indexing
              ReaderPage(index, page.url, page.imageUrl)
-@@ -82,13 +105,18 @@ internal class HttpPageLoader(
+@@ -82,13 +106,18 @@ internal class HttpPageLoader(
      }
  
      /**
@@ -136669,7 +136683,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
              page.status = Page.State.Queue
          }
  
-@@ -114,9 +142,7 @@ internal class HttpPageLoader(
+@@ -114,9 +143,7 @@ internal class HttpPageLoader(
          }
      }
  
@@ -136680,7 +136694,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
      override fun retryPage(page: ReaderPage) {
          if (page.status is Page.State.Error) {
              page.status = Page.State.Queue
-@@ -130,12 +156,16 @@ internal class HttpPageLoader(
+@@ -130,12 +157,16 @@ internal class HttpPageLoader(
          queue.clear()
  
          // Cache current page list progress for online chapters to allow a faster reopen
@@ -136700,7 +136714,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
                  } catch (e: Throwable) {
                      if (e is CancellationException) {
                          throw e
-@@ -155,56 +185,114 @@ internal class HttpPageLoader(
+@@ -155,56 +186,125 @@ internal class HttpPageLoader(
          val pages = currentPage.chapter.pages ?: return emptyList()
          if (pageIndex == pages.lastIndex) return emptyList()
  
@@ -136779,7 +136793,15 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
 +
 +    private suspend fun recoverPage(index: Int, failure: Exception): Page {
 +        if (failure !is java.io.IOException && (failure !is HttpException || failure.code == 429)) throw failure
-+        return refreshPageList(index) ?: throw failure
++        val refreshed = try {
++            refreshPageList(index)
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (error: Exception) {
++            if (error !== failure) failure.addSuppressed(error)
++            null
++        }
++        return refreshed ?: throw failure
 +    }
 +
 +    private suspend fun getPageImage(remote: Page, display: ReaderPage): okhttp3.Response {
@@ -136791,7 +136813,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
 +            }
 +        }
 +        val response = pageSource.getImage(requestPage)
-+        if (pageSource is WebsiteSource) {
++        if (pageSource is WebsiteSource || pageSource.isAstratoons()) {
 +            try {
 +                if (ImageUtil.findImageType(response.peekBody(4096).byteStream()) == null) {
 +                    throw java.io.IOException("A fonte não entregou uma imagem válida.")
@@ -136805,22 +136827,25 @@ index 81530afa36ad08b037af44275777d37da608faaf..a76b94d7956d80e89038691a8701be2a
 +    }
 +
 +    private suspend fun refreshPageList(index: Int): Page? {
-+        if (!usingCachedPages && pageSource !is WebsiteSource) return null
++        val provider = pageSource
++        if (!usingCachedPages && provider !is WebsiteSource && !provider.isAstratoons()) return null
 +        val now = android.os.SystemClock.elapsedRealtime()
 +        if (now < nextPageListRefreshAt) return null
 +        nextPageListRefreshAt = now + 30_000L
 +        val previous = sourcePages ?: return null
 +        val remote = chapter.chapter.toDomainChapter()!!.toRemoteSChapter()
-+        val provider = pageSource
-+        val refreshed = if (provider is WebsiteSource) {
-+            provider.getPageListForWork(remote, workTitle)
-+        } else {
-+            provider.getPageList(remote)
++        val (replacement, refreshed) = when {
++            provider is WebsiteSource -> provider to provider.getPageListForWork(remote, workTitle)
++            provider.isAstratoons() -> provider.repairAstratoonsImageList(remote, workTitle, previous.size) ?: return null
++            else -> provider to provider.getPageList(remote)
          }
 +        if (refreshed.size != previous.size) return null
++        val page = refreshed.getOrNull(index) ?: return null
++        if (page.imageUrl.isNullOrBlank()) page.imageUrl = replacement.getImageUrl(page)
 +        sourcePages = refreshed
++        pageSource = replacement
 +        usingCachedPages = false
-+        return refreshed.getOrNull(index)?.also { if (it.imageUrl.isNullOrBlank()) it.imageUrl = pageSource.getImageUrl(it) }
++        return page
      }
  }
  
@@ -191336,10 +191361,10 @@ index 0000000000000000000000000000000000000000..7d49e102eb6922bec577b3b0913cf560
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..0201ece9ce74aa62cf7b09fb8fcd76ff93113978
+index 0000000000000000000000000000000000000000..ab70c956d8aba4ca0e7196910e3057133dd8f54d
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/website/WebsiteSourceProfileTest.kt
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,189 @@
 +package eu.kanade.tachiyomi.source.website
 +
 +import eu.kanade.tachiyomi.source.model.Page
@@ -191382,6 +191407,20 @@ index 0000000000000000000000000000000000000000..0201ece9ce74aa62cf7b09fb8fcd76ff
 +        assertEquals(repaired to images, empty.loadWorkPages(legacy, "Title") { repaired })
 +        val healthy = pageProvider(ASTRATOONS_SOURCE_ID) { images }
 +        assertEquals(healthy to images, healthy.loadWorkPages(legacy, "Title") { error("Unexpected fallback") })
++    }
++
++    @Test
++    fun `Astratoons image recovery keeps the open chapter page positions`() = runTest {
++        val chapter = SChapter.create().apply { url = "/work/capitulo-253/" }
++        val images = listOf(Page(0, "/reader", "https://example.invalid/page.webp"))
++        val active = pageProvider(ASTRATOONS_SOURCE_ID) { error("The extension must not be queried again") }
++        val repair = pageProvider(2L) { requested ->
++            assertEquals(chapter.url, requested.url)
++            images
++        }
++        assertEquals(repair to images, active.repairAstratoonsImageList(chapter, "Work", 1) { repair })
++        assertNull(active.repairAstratoonsImageList(chapter, "Work", 2) { repair })
++        assertNull(repair.repairAstratoonsImageList(chapter, "Work", 1) { error("Unrelated source") })
 +    }
 +
 +    @Test
