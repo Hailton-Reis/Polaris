@@ -99868,7 +99868,7 @@ index 2d1e6b24c8eb44a0c71e0e4f842f9c42452a5717..08a857efbc711d0cc5b4360a7b64f337
  }
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..760e99529130947324f664bc788634168ed68fd1
+index 0000000000000000000000000000000000000000..ca8b02d65eebe82b410485e5959e3c385fdb28dd
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/DailyDiagnosticsPreference.kt
 @@ -0,0 +1,206 @@
@@ -100031,10 +100031,10 @@ index 0000000000000000000000000000000000000000..760e99529130947324f664bc78863416
 +                    },
 +                )
 +            }
-+            if (sending.enabled && sending.lastUpload > 0) {
++            if (sync.connected && sending.lastUpload > 0) {
 +                Text(stringResource(ATMR.strings.polaris_diagnostics_daily_last, relativeTimeSpanString(sending.lastUpload)))
 +            }
-+            if (sending.enabled && sending.folderId != null) {
++            if (sync.connected && sending.folderId != null) {
 +                TextButton(onClick = { openUri.openUri("https://drive.google.com/drive/folders/${sending.folderId}") }) {
 +                    Text(stringResource(ATMR.strings.polaris_diagnostics_daily_folder))
 +                }
@@ -100080,10 +100080,10 @@ index 0000000000000000000000000000000000000000..760e99529130947324f664bc78863416
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..978e19c1d824d5aeaa3b5944fd93cade5f5ddd7e
+index 0000000000000000000000000000000000000000..f5051c0017e4d98c32180d0e2a87c621967be58e
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
-@@ -0,0 +1,531 @@
+@@ -0,0 +1,535 @@
 +package eu.kanade.presentation.more.settings.screen.data
 +
 +import android.app.Activity
@@ -100384,6 +100384,9 @@ index 0000000000000000000000000000000000000000..978e19c1d824d5aeaa3b5944fd93cade
 +                            }
 +                        }
 +                    }
++                    if (status.pendingProgressWorks > 0) {
++                        Text(stringResource(ATMR.strings.polaris_sync_pending_progress, status.pendingProgressWorks))
++                    }
 +                    Text(stringResource(ATMR.strings.polaris_sync_auto_sources))
 +                    if (status.missingSources > 0) {
 +                        Text(
@@ -100579,6 +100582,7 @@ index 0000000000000000000000000000000000000000..978e19c1d824d5aeaa3b5944fd93cade
 +                                        AutomaticLibrarySync.connect(
 +                                            context, owner, result.pendingWorks, preview.missingSources, preview.pendingSources,
 +                                            pendingWithoutRoute = result.pendingWithoutRoute,
++                                            pendingProgressWorks = result.pendingProgressWorks,
 +                                        )
 +                                        result
 +                                    }
@@ -106610,10 +106614,10 @@ index 0000000000000000000000000000000000000000..e44cba61fdd6bd39f7865010246a5b82
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..9d8b1560ec249af01e57670794aa71a11ecb42f8
+index 0000000000000000000000000000000000000000..edbe64168f8227a4e394002155ffd4b42e73216c
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/diagnostics/DailyDiagnosticsJob.kt
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,213 @@
 +package eu.kanade.tachiyomi.data.diagnostics
 +
 +import android.content.Context
@@ -106750,7 +106754,16 @@ index 0000000000000000000000000000000000000000..9d8b1560ec249af01e57670794aa71a1
 +                    context, store, id, folder, AutomaticLibrarySync.deviceId(context),
 +                    LocalDate.now(ZoneOffset.UTC), manual = true, authorized = ::authorized,
 +                ))
++                check(authorized())
++                recordManualUpload(preferences(context), account, folder, System.currentTimeMillis())
 +            }
++
++        internal fun recordManualUpload(state: SharedPreferences, account: String, folder: String, sentAt: Long) {
++            val editor = state.edit()
++            if (state.getString(OWNER, null) != account) editor.clear()
++            editor.putString(OWNER, account).putString(FOLDER_ID, folder)
++                .putLong(LAST_UPLOAD, sentAt).apply()
++        }
 +
 +        private suspend fun uploadReport(
 +            context: Context,
@@ -112374,10 +112387,10 @@ index 0000000000000000000000000000000000000000..3e98d7aea6c7090eae7e19d9833ee971
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c6e1ab16e
+index 0000000000000000000000000000000000000000..0753ef7a26d9a1fed3c223232d3731d8d1e93522
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,420 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
@@ -112401,6 +112414,7 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +import tachiyomi.domain.manga.model.CategoryMembership
 +import tachiyomi.domain.manga.model.Manga
 +import tachiyomi.domain.manga.model.MangaUpdate
++import tachiyomi.domain.manga.model.WorkIdentity
 +import tachiyomi.domain.manga.model.WorkIdentityText
 +import tachiyomi.domain.manga.model.WorkSourceHint
 +import tachiyomi.domain.manga.model.WorkSources
@@ -112421,6 +112435,7 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +        val pendingWorks: Int,
 +        val newHints: Int,
 +        val pendingWithoutRoute: Int,
++        val pendingProgressWorks: Int,
 +    )
 +
 +    suspend fun apply(account: LibrarySyncSnapshot): Result = withContext(Dispatchers.IO) {
@@ -112439,8 +112454,8 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +            val matches = comparison.sharedWorks.toMutableList()
 +            val now = System.currentTimeMillis()
 +            val localSources = device.works.flatMap { it.sourceKeys }.toSet()
-+            val localTitles = library.map { WorkIdentityText.title(it.title) }.toSet()
-+            val accountTitles = account.works.groupingBy { WorkIdentityText.title(it.title) }.eachCount()
++            val localTitles = device.works.groupBy { WorkIdentityText.title(it.title) }
++            val accountTitles = account.works.groupBy { WorkIdentityText.title(it.title) }
 +            val accountCatalogs = account.works.mapNotNull { it.catalogId }.groupingBy { it }.eachCount()
 +            val accountSources = account.works.flatMap { it.sourceKeys }.groupingBy { it }.eachCount()
 +            var imported = 0
@@ -112455,8 +112470,13 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +                    continue
 +                }
 +                val title = WorkIdentityText.title(remote.title)
-+                if (title.isBlank() || title in localTitles ||
-+                    accountTitles[title] != 1 ||
++                val namesakes = localTitles[title].orEmpty() + accountTitles[title].orEmpty().filter { it !== remote }
++                val catalog = remote.catalogId?.takeIf(WorkIdentity::isCatalogId)
++                val ambiguousTitle = namesakes.any { other ->
++                    catalog == null || other.catalogId?.takeIf(WorkIdentity::isCatalogId) == null ||
++                        other.catalogId.equals(catalog, ignoreCase = true)
++                }
++                if (title.isBlank() || ambiguousTitle ||
 +                    remote.catalogId?.let { accountCatalogs[it] != 1 } == true ||
 +                    remote.sourceKeys.any { accountSources[it] != 1 || it in localSources }
 +                ) continue
@@ -112480,6 +112500,7 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +                matches += LibrarySyncComparison.Match(local, remote)
 +                if (cached == null || shouldAddFavorite(local, remote)) imported++
 +            }
++            val pendingProgressWorks = mutableSetOf<Long>()
 +            var changedChapters = 0
 +            val changedWorks = mutableSetOf<Long>()
 +            val declaredCategories = account.categories.toSet()
@@ -112600,7 +112621,10 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +                val updates = mutableMapOf<Long, ChapterUpdate>()
 +                val histories = mutableMapOf<Long, HistoryUpdate>()
 +                remote.progress.forEach incomingProgress@{ incoming ->
-+                    if (accountEditionCounts[incoming.editionKey] != 1) return@incomingProgress
++                    if (accountEditionCounts[incoming.editionKey] != 1) {
++                        pendingProgressWorks += manga.id
++                        return@incomingProgress
++                    }
 +                    val exact = byEdition[incoming.editionKey]?.singleOrNull()
 +                    val logical = incoming.chapterKey
 +                    val sameChapter = logical?.let { byNumber[it] }.orEmpty()
@@ -112649,6 +112673,11 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +                    }
 +                    if (target == null) {
 +                        // The chapter is identified, but no individual edition can safely receive a page or history entry.
++                        val sharedRead = sharedCatalog && sameChapter.isNotEmpty() &&
++                            (incoming.read || incoming.readChangedAt > 0L)
++                        if (!sharedRead || incoming.page >= 0 || incoming.bookmarked || incoming.lastReadAt > 0L) {
++                            pendingProgressWorks += manga.id
++                        }
 +                        for (edition in sharedReadTargets(incoming, sameChapter, sharedCatalog)) {
 +                            val pending = updates[edition.id] ?: ChapterUpdate(edition.id)
 +                            if (incoming.readChangedAt == 0L &&
@@ -112710,7 +112739,7 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +            }
 +            val pending = comparison.accountOnly.count { it.favorite } - imported +
 +                comparison.ambiguousAccountWorks.count { it.favorite }
-+            Result(changedWorks.size, changedChapters, pending, newHints, pendingWithoutRoute)
++            Result(changedWorks.size, changedChapters, pending, newHints, pendingWithoutRoute, pendingProgressWorks.size)
 +        }
 +        if (newlyRead.isNotEmpty()) {
 +            val downloads = Injekt.get<DeleteDownload>()
@@ -112784,10 +112813,10 @@ index 0000000000000000000000000000000000000000..2e8df0eb247ae17e9a0da09192aa0a3c
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a932f84fc52
+index 0000000000000000000000000000000000000000..1f556b36164b97e76816ba4b7cb09ec657f3e5ce
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,355 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
@@ -112874,7 +112903,7 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +                store.publishDevice(id, local.withAccountSources(remote))
 +                setOutcome(
 +                    context, expected, Outcome.SUCCESS, change?.pendingWorks,
-+                    plan.pendingCount, change?.pendingWithoutRoute,
++                    plan.pendingCount, change?.pendingWithoutRoute, change?.pendingProgressWorks,
 +                )
 +                val retrySources = restoreSourcesWithLibrary(context, expected, plan)
 +                if (remote != null && change != null) {
@@ -112885,6 +112914,7 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +                            "changed_works" to change.libraryWorks,
 +                            "pending_works" to change.pendingWorks,
 +                            "pending_without_route" to change.pendingWithoutRoute,
++                            "pending_progress_works" to change.pendingProgressWorks,
 +                            "pending_identity_conflicts" to (change.pendingWorks - change.pendingWithoutRoute),
 +                            "new_hints" to change.newHints,
 +                            "pending_repositories" to plan.inventory.repositories.size,
@@ -112973,6 +113003,7 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +        val outcome: Outcome?,
 +        val pendingWorks: Int,
 +        val pendingWithoutRoute: Int?,
++        val pendingProgressWorks: Int,
 +        val missingSources: Int,
 +        val sourcesPending: Boolean,
 +        val legacySources: Boolean,
@@ -112980,6 +113011,7 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +
 +    companion object {
 +        private const val PENDING_WORKS = "pending_works"
++        private const val PENDING_PROGRESS_WORKS = "pending_progress_works"
 +        private const val PENDING_WITHOUT_ROUTE = "pending_without_route"
 +        private const val MISSING_SOURCES = "missing_sources"
 +        private const val LAST_SUCCESS = "last_success"
@@ -113012,6 +113044,7 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +                outcome = Outcome.entries.firstOrNull { it.name == outcome },
 +                pendingWorks = preferences.getInt(PENDING_WORKS, 0),
 +                pendingWithoutRoute = preferences.getInt(PENDING_WITHOUT_ROUTE, -1).takeIf { it >= 0 },
++                pendingProgressWorks = preferences.getInt(PENDING_PROGRESS_WORKS, 0),
 +                missingSources = preferences.getInt(PENDING_EXTENSION_COUNT, 0),
 +                sourcesPending = preferences.contains(PENDING_SOURCES),
 +                legacySources = preferences.getBoolean(LEGACY_SOURCES, false),
@@ -113035,6 +113068,7 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +            pendingWorks: Int? = null,
 +            missingSources: Int = 0,
 +            pendingWithoutRoute: Int? = null,
++            pendingProgressWorks: Int? = null,
 +        ) {
 +            if (connectedAccount(context) != account) return
 +            val editor = prefs(context).edit().putString(OUTCOME, outcome.name)
@@ -113043,6 +113077,8 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +                    .putInt(MISSING_SOURCES, missingSources)
 +                if (pendingWorks != null) {
 +                    editor.putInt(PENDING_WORKS, pendingWorks)
++                    if (pendingProgressWorks != null) editor.putInt(PENDING_PROGRESS_WORKS, pendingProgressWorks)
++                    else editor.remove(PENDING_PROGRESS_WORKS)
 +                    if (pendingWithoutRoute != null) editor.putInt(PENDING_WITHOUT_ROUTE, pendingWithoutRoute)
 +                    else editor.remove(PENDING_WITHOUT_ROUTE)
 +                }
@@ -113060,12 +113096,16 @@ index 0000000000000000000000000000000000000000..279331266f6f4582e1860eced6277a93
 +            missingSources: Int = 0,
 +            pendingSources: PendingSyncSources = PendingSyncSources(),
 +            pendingWithoutRoute: Int? = null,
++            pendingProgressWorks: Int? = null,
 +        ) {
 +            prefs(context).edit()
 +                .putString(ACCOUNT, account.permissionId)
 +                .putString(ACCOUNT_NAME, account.emailAddress)
 +                .apply()
-+            setOutcome(context, account.permissionId, Outcome.SUCCESS, pendingWorks, missingSources, pendingWithoutRoute)
++            setOutcome(
++                context, account.permissionId, Outcome.SUCCESS, pendingWorks,
++                missingSources, pendingWithoutRoute, pendingProgressWorks,
++            )
 +            rememberPendingSources(context, account.permissionId, pendingSources)
 +            enqueue(context)
 +        }
@@ -180605,10 +180645,10 @@ index 0000000000000000000000000000000000000000..f10fe884f94a52535d25ab6fedbcfc97
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b397346923a648c75be6248def7eebf880cea412
+index 0000000000000000000000000000000000000000..2a48dd9b3b7ee4a26adb0ab65d1f91662102c7a6
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
-@@ -0,0 +1,704 @@
+@@ -0,0 +1,757 @@
 +package eu.kanade.tachiyomi.data.backup.restore
 +
 +import android.content.ContentResolver
@@ -180936,6 +180976,59 @@ index 0000000000000000000000000000000000000000..b397346923a648c75be6248def7eebf8
 +        }
 +        assertEquals(0, sync.apply(account).libraryWorks)
 +        assertEquals(6, mangas.getFavorites().size)
++    }
++
++    @Test
++    fun `Google restores homonyms with distinct catalog identities and keeps uncertain ones pending`() = runTest {
++        val snapshot = LibrarySyncSnapshot.fromBackup(Backup(
++            backupManga = (1..4).map { id ->
++                entry(0).apply {
++                    title = if (id <= 2) "Mesmo título" else "Título sem identidade"
++                    url = "/work-$id"
++                    categories = listOf(5)
++                }
++            },
++            backupCategories = listOf(BackupCategory("Finalizado", order = 5, id = 15, flags = 0)),
++        ))
++        val account = snapshot.copy(works = snapshot.works.mapIndexed { index, work ->
++            if (index >= 2) work
++            else work.copy(catalogId = "mangadex:00000000-0000-0000-0000-00000000000${index + 1}")
++        })
++        val sync = ApplyLibrarySync(
++            database, mangas, CategoryRepositoryImpl(database), ChapterRepositoryImpl(database),
++            HistoryRepositoryImpl(database),
++        )
++
++        val result = sync.apply(account)
++        assertEquals(2, result.libraryWorks)
++        assertEquals(2, result.pendingWorks)
++        val restored = mangas.getFavorites()
++        assertEquals(setOf("/work-1", "/work-2"), restored.map { it.url }.toSet())
++        for (work in restored) {
++            assertEquals(listOf("Finalizado"), categories.await(work.id).map { it.name })
++        }
++        assertEquals(0, sync.apply(account).libraryWorks)
++        assertEquals(2, mangas.getFavorites().size)
++    }
++
++    @Test
++    fun `Google shows pending progress until the chapter is available and then applies it`() = runTest {
++        val account = LibrarySyncSnapshot.fromBackup(Backup(backupManga = listOf(entry(4, bookmarked = true))))
++        val repository = ChapterRepositoryImpl(database)
++        val sync = ApplyLibrarySync(
++            database, mangas, CategoryRepositoryImpl(database), repository, HistoryRepositoryImpl(database),
++        )
++
++        val waiting = sync.apply(account)
++        assertEquals(0, waiting.pendingWorks)
++        assertEquals(1, waiting.pendingProgressWorks)
++        val work = mangas.getFavorites().single()
++        repository.addAll(listOf(tachiyomi.domain.chapter.model.Chapter.create().copy(
++            mangaId = work.id, url = "/work/ch-1", name = "Chapter 1", chapterNumber = 1.0,
++        )))
++
++        assertEquals(0, sync.apply(account).pendingProgressWorks)
++        assertTrue(repository.getChapterByMangaId(work.id).single().bookmark)
 +    }
 +
 +    @Test
@@ -182244,12 +182337,17 @@ index 0000000000000000000000000000000000000000..02815688257c59b12d0dcc33a45c2664
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..cd138a85883a7585f33e96095e741b90146db6dc
+index 0000000000000000000000000000000000000000..bcbdc05df3463030341231d2cf4667c9d6910d30
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveDailyDiagnosticsTest.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,105 @@
 +package eu.kanade.tachiyomi.data.sync
 +
++import android.content.SharedPreferences
++import eu.kanade.tachiyomi.data.diagnostics.DailyDiagnosticsJob
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
 +import java.io.File
 +import java.time.LocalDate
 +import kotlinx.coroutines.test.runTest
@@ -182265,6 +182363,24 @@ index 0000000000000000000000000000000000000000..cd138a85883a7585f33e96095e741b90
 +
 +class DriveDailyDiagnosticsTest {
 +    @TempDir lateinit var temp: File
++
++    @Test
++    fun `manual upload updates the visible timestamp without consuming the daily slot`() {
++        val state = mockk<SharedPreferences>()
++        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
++        every { state.getString("history_owner", null) } returns "account"
++        every { state.edit() } returns editor
++        every { editor.putString(any(), any()) } returns editor
++        every { editor.putLong(any(), any()) } returns editor
++
++        DailyDiagnosticsJob.recordManualUpload(state, "account", "folder", 123L)
++
++        verify(exactly = 1) { editor.putLong("last_upload", 123L) }
++        verify(exactly = 1) { editor.putString("folder_id", "folder") }
++        verify(exactly = 1) { editor.apply() }
++        verify(exactly = 0) { editor.putString("last_day_utc", any()) }
++        verify(exactly = 0) { editor.clear() }
++    }
 +
 +    @Test
 +    fun `manual upload uses the daily folder and a distinct name for every send`() = runTest {
@@ -204368,10 +204484,10 @@ index 0000000000000000000000000000000000000000..1643cc70e667a31ee2288976fce13e41
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/manga/model/WorkIdentity.kt b/domain/src/main/java/tachiyomi/domain/manga/model/WorkIdentity.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..bf961fce9a4ad3776183d4d9dde56fb5867e72fa
+index 0000000000000000000000000000000000000000..d46fd9bb2e6e97c5888269b0a84e25fafb184d1f
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/manga/model/WorkIdentity.kt
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,44 @@
 +package tachiyomi.domain.manga.model
 +
 +import kotlinx.serialization.Serializable
@@ -204410,6 +204526,8 @@ index 0000000000000000000000000000000000000000..bf961fce9a4ad3776183d4d9dde56fb5
 +
 +    companion object {
 +        private val COVER_FILE = Regex("[a-fA-F0-9-]{36}\\.(?:jpg|jpeg|png|webp)")
++        fun isCatalogId(value: String): Boolean = CATALOG_ID.matches(value)
++
 +        private val CATALOG_ID =
 +            Regex("mangadex:[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}")
 +    }
@@ -205773,7 +205891,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..43e19d547a399231ba016b8c43ef52d40be02175 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..e5505f9358ad55cfaca191cbce82405975f728ad 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -205785,7 +205903,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..43e19d547a399231ba016b8c43ef52d4
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -54,4 +54,532 @@
+@@ -54,4 +54,533 @@
      <string name="translation_notification_text_progress">Translating the text from %1$d pages</string>
      <string name="translation_notification_chapter_progress">Chapter %1$d of %2$d</string>
      <string name="translation_notification_error">Could not finish the translation</string>
@@ -206231,6 +206349,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..43e19d547a399231ba016b8c43ef52d4
 +    <string name="polaris_sync_disconnect">Disconnect</string>
 +    <string name="polaris_sync_last_success_label">Last sync</string>
 +    <string name="polaris_sync_pending_favorites">Pending favorites: %1$d</string>
++    <string name="polaris_sync_pending_progress">Reading progress awaiting matching chapters: %1$d works</string>
 +    <string name="polaris_sync_pending_no_route">Without a confirmed source: %1$d</string>
 +    <string name="polaris_sync_pending_identity">Work identity needs confirmation: %1$d</string>
 +    <string name="polaris_sync_missing_sources">Extensions pending on this device: %1$d</string>
@@ -206319,7 +206438,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..43e19d547a399231ba016b8c43ef52d4
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..6b01b4ab6b1d4411905ae987b1a2bcd77ce0be0f 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..bfda41152715447d52f092f7919571de75024927 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -206331,7 +206450,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..6b01b4ab6b1d4411905ae987b1a2bcd7
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -54,4 +54,532 @@
+@@ -54,4 +54,533 @@
      <string name="translation_notification_text_progress">Traduzindo os textos de %1$d páginas</string>
      <string name="translation_notification_chapter_progress">Capítulo %1$d de %2$d</string>
      <string name="translation_notification_error">Não foi possível concluir a tradução</string>
@@ -206777,6 +206896,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..6b01b4ab6b1d4411905ae987b1a2bcd7
 +    <string name="polaris_sync_disconnect">Desconectar</string>
 +    <string name="polaris_sync_last_success_label">Última sincronização</string>
 +    <string name="polaris_sync_pending_favorites">Favoritos pendentes: %1$d</string>
++    <string name="polaris_sync_pending_progress">Progresso aguardando capítulos correspondentes: %1$d obras</string>
 +    <string name="polaris_sync_pending_no_route">Sem fonte confirmada: %1$d</string>
 +    <string name="polaris_sync_pending_identity">Obras que precisam de confirmação: %1$d</string>
 +    <string name="polaris_sync_missing_sources">Extensões pendentes neste aparelho: %1$d</string>
