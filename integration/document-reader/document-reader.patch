@@ -112387,10 +112387,10 @@ index 0000000000000000000000000000000000000000..3e98d7aea6c7090eae7e19d9833ee971
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..0753ef7a26d9a1fed3c223232d3731d8d1e93522
+index 0000000000000000000000000000000000000000..5d42cd1d498899cc926d380b5d600f2aadca4ec0
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,435 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
@@ -112436,6 +112436,9 @@ index 0000000000000000000000000000000000000000..0753ef7a26d9a1fed3c223232d3731d8
 +        val newHints: Int,
 +        val pendingWithoutRoute: Int,
 +        val pendingProgressWorks: Int,
++        val pendingAmbiguousMatches: Int,
++        val pendingTitleConflicts: Int,
++        val pendingRouteConflicts: Int,
 +    )
 +
 +    suspend fun apply(account: LibrarySyncSnapshot): Result = withContext(Dispatchers.IO) {
@@ -112458,8 +112461,9 @@ index 0000000000000000000000000000000000000000..0753ef7a26d9a1fed3c223232d3731d8
 +            val accountTitles = account.works.groupBy { WorkIdentityText.title(it.title) }
 +            val accountCatalogs = account.works.mapNotNull { it.catalogId }.groupingBy { it }.eachCount()
 +            val accountSources = account.works.flatMap { it.sourceKeys }.groupingBy { it }.eachCount()
-+            var imported = 0
 +            var pendingWithoutRoute = 0
++            var pendingTitleConflicts = 0
++            var pendingRouteConflicts = 0
 +            var newHints = 0
 +            for (remote in comparison.accountOnly) {
 +                if (!remote.favorite) continue
@@ -112476,10 +112480,16 @@ index 0000000000000000000000000000000000000000..0753ef7a26d9a1fed3c223232d3731d8
 +                    catalog == null || other.catalogId?.takeIf(WorkIdentity::isCatalogId) == null ||
 +                        other.catalogId.equals(catalog, ignoreCase = true)
 +                }
-+                if (title.isBlank() || ambiguousTitle ||
-+                    remote.catalogId?.let { accountCatalogs[it] != 1 } == true ||
++                if (title.isBlank() || ambiguousTitle) {
++                    pendingTitleConflicts++
++                    continue
++                }
++                if (remote.catalogId?.let { accountCatalogs[it] != 1 } == true ||
 +                    remote.sourceKeys.any { accountSources[it] != 1 || it in localSources }
-+                ) continue
++                ) {
++                    pendingRouteConflicts++
++                    continue
++                }
 +                val cover = LibrarySyncSnapshot.shareableCover(remote.coverUrl)
 +                val cached = mangaRepository.getMangaByUrlAndSourceId(locator.path, locator.source)
 +                val manga = cached ?: mangaRepository.insertNetworkManga(
@@ -112495,10 +112505,12 @@ index 0000000000000000000000000000000000000000..0753ef7a26d9a1fed3c223232d3731d8
 +                    ),
 +                ).single()
 +                val local = LibrarySyncSnapshot.describe(manga.toBackupManga())
-+                if (!local.matches(remote)) continue
++                if (!local.matches(remote)) {
++                    pendingRouteConflicts++
++                    continue
++                }
 +                byWork[local] = manga
 +                matches += LibrarySyncComparison.Match(local, remote)
-+                if (cached == null || shouldAddFavorite(local, remote)) imported++
 +            }
 +            val pendingProgressWorks = mutableSetOf<Long>()
 +            var changedChapters = 0
@@ -112737,9 +112749,12 @@ index 0000000000000000000000000000000000000000..0753ef7a26d9a1fed3c223232d3731d8
 +                histories.values.forEach { database.historyQueries.upsert(it.chapterId, it.readAt, it.sessionReadDuration) }
 +                changedChapters += (updates.keys + histories.keys).distinct().size
 +            }
-+            val pending = comparison.accountOnly.count { it.favorite } - imported +
-+                comparison.ambiguousAccountWorks.count { it.favorite }
-+            Result(changedWorks.size, changedChapters, pending, newHints, pendingWithoutRoute, pendingProgressWorks.size)
++            val pendingAmbiguousMatches = comparison.ambiguousAccountWorks.count { it.favorite }
++            val pending = pendingWithoutRoute + pendingTitleConflicts + pendingRouteConflicts + pendingAmbiguousMatches
++            Result(
++                changedWorks.size, changedChapters, pending, newHints, pendingWithoutRoute, pendingProgressWorks.size,
++                pendingAmbiguousMatches, pendingTitleConflicts, pendingRouteConflicts,
++            )
 +        }
 +        if (newlyRead.isNotEmpty()) {
 +            val downloads = Injekt.get<DeleteDownload>()
@@ -112813,10 +112828,10 @@ index 0000000000000000000000000000000000000000..0753ef7a26d9a1fed3c223232d3731d8
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1f556b36164b97e76816ba4b7cb09ec657f3e5ce
+index 0000000000000000000000000000000000000000..f655044a9415c8f3843add47d24bd9fab000dc66
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,358 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
@@ -112916,6 +112931,9 @@ index 0000000000000000000000000000000000000000..1f556b36164b97e76816ba4b7cb09ec6
 +                            "pending_without_route" to change.pendingWithoutRoute,
 +                            "pending_progress_works" to change.pendingProgressWorks,
 +                            "pending_identity_conflicts" to (change.pendingWorks - change.pendingWithoutRoute),
++                            "pending_ambiguous_matches" to change.pendingAmbiguousMatches,
++                            "pending_title_conflicts" to change.pendingTitleConflicts,
++                            "pending_route_conflicts" to change.pendingRouteConflicts,
 +                            "new_hints" to change.newHints,
 +                            "pending_repositories" to plan.inventory.repositories.size,
 +                            "missing_sources" to plan.missingSourceIds.size,
@@ -113586,10 +113604,10 @@ index 0000000000000000000000000000000000000000..88676589cfff1c216f7723a882bee667
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncComparison.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncComparison.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b5938a145676ea640ac4e720b376121cc8522f2a
+index 0000000000000000000000000000000000000000..10744ce6941763539ed721b26d0461170e231f5f
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncComparison.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,81 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +/** First-connection preview. Ambiguous matches are kept for review. */
@@ -113604,14 +113622,18 @@ index 0000000000000000000000000000000000000000..b5938a145676ea640ac4e720b376121c
 +        val account: LibrarySyncSnapshot.Work,
 +    )
 +
-+    private class WorkIndex(works: List<LibrarySyncSnapshot.Work>) {
++    private class WorkIndex(private val works: List<LibrarySyncSnapshot.Work>) {
 +        private val byCatalog = mutableMapOf<String, MutableList<Int>>()
++        private val byLocator = mutableMapOf<LibrarySyncSnapshot.Locator, MutableList<Int>>()
 +        private val bySource = mutableMapOf<String, MutableList<Int>>()
 +        private val withoutCatalogBySource = mutableMapOf<String, MutableList<Int>>()
 +
 +        init {
 +            works.forEachIndexed { index, work ->
 +                work.catalogId?.let { byCatalog.getOrPut(it, ::mutableListOf).add(index) }
++                work.locator?.takeIf { it.belongsTo(work) }?.let {
++                    byLocator.getOrPut(it, ::mutableListOf).add(index)
++                }
 +                work.sourceKeys.forEach { key ->
 +                    bySource.getOrPut(key, ::mutableListOf).add(index)
 +                    if (work.catalogId == null) {
@@ -113623,9 +113645,15 @@ index 0000000000000000000000000000000000000000..b5938a145676ea640ac4e720b376121c
 +
 +        fun matches(work: LibrarySyncSnapshot.Work): List<Int> {
 +            val catalog = work.catalogId?.let { byCatalog[it] }.orEmpty()
++            val exact = work.locator?.takeIf { it.belongsTo(work) }?.let { byLocator[it] }.orEmpty()
++                .filter { work.catalogId == null || works[it].catalogId == null || works[it].catalogId == work.catalogId }
++            // A matching principal route or catalogue is stronger than an alternative source.
++            // Conflicting principal routes and catalogue claims still require review.
++            val confirmed = (catalog.asSequence() + exact.asSequence()).distinct().take(2).toList()
++            if (confirmed.isNotEmpty()) return confirmed
 +            val sources = if (work.catalogId == null) bySource else withoutCatalogBySource
 +            // Two distinct matches are enough to establish ambiguity.
-+            return (catalog.asSequence() + work.sourceKeys.asSequence().flatMap { sources[it].orEmpty() })
++            return work.sourceKeys.asSequence().flatMap { sources[it].orEmpty() }
 +                .distinct().take(2).toList()
 +        }
 +    }
@@ -180670,10 +180698,10 @@ index 0000000000000000000000000000000000000000..f10fe884f94a52535d25ab6fedbcfc97
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..2a48dd9b3b7ee4a26adb0ab65d1f91662102c7a6
+index 0000000000000000000000000000000000000000..0c3b9730d38ae624957749344d13cda8d99701f5
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
-@@ -0,0 +1,757 @@
+@@ -0,0 +1,799 @@
 +package eu.kanade.tachiyomi.data.backup.restore
 +
 +import android.content.ContentResolver
@@ -180703,6 +180731,7 @@ index 0000000000000000000000000000000000000000..2a48dd9b3b7ee4a26adb0ab65d1f9166
 +import java.util.zip.GZIPOutputStream
 +import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.test.runTest
++import kotlinx.serialization.json.JsonObject
 +import kotlinx.serialization.protobuf.ProtoBuf
 +import org.junit.jupiter.api.AfterEach
 +import org.junit.jupiter.api.Assertions.*
@@ -180725,6 +180754,7 @@ index 0000000000000000000000000000000000000000..2a48dd9b3b7ee4a26adb0ab65d1f9166
 +import tachiyomi.domain.history.interactor.GetHistory
 +import tachiyomi.domain.library.service.LibraryPreferences
 +import tachiyomi.domain.manga.interactor.FetchInterval
++import tachiyomi.domain.manga.model.WorkSource
 +import tachiyomi.domain.manga.model.WorkSources
 +import tachiyomi.domain.manga.interactor.GetMangaByUrlAndSourceId
 +import tachiyomi.domain.track.interactor.GetTracks
@@ -180994,6 +181024,9 @@ index 0000000000000000000000000000000000000000..2a48dd9b3b7ee4a26adb0ab65d1f9166
 +        assertEquals(6, change.libraryWorks)
 +        assertEquals(1, change.pendingWorks)
 +        assertEquals(1, change.pendingWithoutRoute)
++        assertEquals(0, change.pendingAmbiguousMatches)
++        assertEquals(0, change.pendingTitleConflicts)
++        assertEquals(0, change.pendingRouteConflicts)
 +        val finished = mangas.getFavorites()
 +        assertEquals(routes.toSet(), finished.map { it.url }.toSet())
 +        for (work in finished) {
@@ -181001,6 +181034,42 @@ index 0000000000000000000000000000000000000000..2a48dd9b3b7ee4a26adb0ab65d1f9166
 +        }
 +        assertEquals(0, sync.apply(account).libraryWorks)
 +        assertEquals(6, mangas.getFavorites().size)
++    }
++
++    @Test
++    fun `Google restores categories for existing works with overlapping alternative sources`() = runTest {
++        val first = entry(0).apply {
++            url = "/obra/um"
++            title = "Obra um"
++        }
++        val second = entry(0).apply {
++            url = "/obra/dois"
++            title = "Obra dois"
++        }
++        val oldAlternative = WorkSource(second.source, "Fonte", "pt-BR", second.url, second.title)
++        val originalMemo = first.memo
++        first.memo = MemoColumnAdapter.encode(WorkSources(candidates = listOf(oldAlternative)).attach(JsonObject(emptyMap())))
++        restorer.restore(first, emptyList())
++        restorer.restore(second, emptyList())
++        first.memo = originalMemo
++        first.categories = listOf(5)
++        val account = LibrarySyncSnapshot.fromBackup(Backup(
++            backupManga = listOf(first, second),
++            backupCategories = listOf(BackupCategory("Finalizado", order = 5, id = 15, flags = 0)),
++        ))
++        val sync = ApplyLibrarySync(
++            database, mangas, CategoryRepositoryImpl(database), ChapterRepositoryImpl(database),
++            HistoryRepositoryImpl(database),
++        )
++
++        val result = sync.apply(account)
++        assertEquals(0, result.pendingWorks)
++        assertEquals(1, result.libraryWorks)
++        val restored = mangas.getFavorites().associateBy { it.url }
++        assertEquals(2, restored.size)
++        assertEquals(listOf("Finalizado"), categories.await(restored.getValue(first.url).id).map { it.name })
++        assertTrue(categories.await(restored.getValue(second.url).id).isEmpty())
++        assertEquals(0, sync.apply(account).libraryWorks)
 +    }
 +
 +    @Test
@@ -181027,6 +181096,7 @@ index 0000000000000000000000000000000000000000..2a48dd9b3b7ee4a26adb0ab65d1f9166
 +        val result = sync.apply(account)
 +        assertEquals(2, result.libraryWorks)
 +        assertEquals(2, result.pendingWorks)
++        assertEquals(2, result.pendingTitleConflicts)
 +        val restored = mangas.getFavorites()
 +        assertEquals(setOf("/work-1", "/work-2"), restored.map { it.url }.toSet())
 +        for (work in restored) {
@@ -182868,10 +182938,10 @@ index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781d
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..dbf1a0fac44aaff25471b64be8850bb5d8ceacf6
+index 0000000000000000000000000000000000000000..49aee26b6d335363f0114705229d41cecabf50ca
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,312 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -183007,6 +183077,25 @@ index 0000000000000000000000000000000000000000..dbf1a0fac44aaff25471b64be8850bb5
 +        assertTrue(preview.deviceOnly.isEmpty())
 +        assertEquals(listOf("Overgeared", "Super Equipado"), preview.ambiguousAccountWorks.map { it.title })
 +        assertEquals(1, LibrarySyncComparison.compare(device, account).sharedWorks.size)
++    }
++
++    @Test
++    fun `Google matches unique principal routes even when older alternative routes overlap`() {
++        val account = LibrarySyncSnapshot.fromBackup(Backup(backupManga = listOf(
++            BackupManga(source = 100, url = "/obra/um", title = "Obra um", favorite = true),
++            BackupManga(source = 100, url = "/obra/dois", title = "Obra dois", favorite = true),
++        )))
++        val (first, second) = account.works
++        val device = account.copy(works = listOf(first.copy(sourceKeys = first.sourceKeys + second.sourceKeys), second))
++        val result = LibrarySyncComparison.compare(device, account)
++
++        assertEquals(device.works.zip(account.works) { local, remote -> LibrarySyncComparison.Match(local, remote) }, result.sharedWorks)
++        assertTrue(result.ambiguousAccountWorks.isEmpty())
++
++        val competingAccount = account.copy(works = account.works + first.copy(title = "Outra edição"))
++        val competing = LibrarySyncComparison.compare(device, competingAccount)
++        assertEquals(listOf(LibrarySyncComparison.Match(second, second)), competing.sharedWorks)
++        assertEquals(listOf(first, competingAccount.works.last()), competing.ambiguousAccountWorks)
 +    }
 +
 +    @Test
