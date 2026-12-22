@@ -118849,6 +118849,42 @@ index 0000000000000000000000000000000000000000..65a4f2c4d61d3e27bfd9542713fac4b6
 +        )
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/download/NovelDownloadManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/novel/download/NovelDownloadManager.kt
+index e80d27251a312b39576f96095df78fb7ca87a52a..d6ea5af832fd83cd5b3441039d92b79ef4b52105 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/download/NovelDownloadManager.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/extension/novel/download/NovelDownloadManager.kt
+@@ -21,6 +21,12 @@ import uy.kohesive.injekt.Injekt
+ import uy.kohesive.injekt.api.get
+ import java.io.File
+ 
++internal fun listDownloadedNovelChapterIds(directory: File): Set<Long> =
++    directory.list().orEmpty().mapNotNullTo(hashSetOf()) { name ->
++        val id = name.removeSuffix(".txt").toLongOrNull()
++        id?.takeIf { name == "$it.txt" }
++    }
++
+ object NovelDownloadManager {
+ 
+     private val app: Application by lazy { Injekt.get() }
+@@ -40,8 +46,6 @@ object NovelDownloadManager {
+         refreshDownloadedCache()
+     }
+ 
+-    fun isChapterDownloading(chapterId: Long): Boolean = _downloadingChapters.value.contains(chapterId)
+-
+     private fun getMangaDir(mangaId: Long): File = File(baseDir, mangaId.toString()).apply { mkdirs() }
+     private fun getChapterFile(mangaId: Long, chapterId: Long): File = File(getMangaDir(mangaId), "$chapterId.txt")
+ 
+@@ -65,6 +69,9 @@ object NovelDownloadManager {
+         return getChapterFile(mangaId, chapterId).exists()
+     }
+ 
++    fun downloadedChapterIds(mangaId: Long): Set<Long> =
++        listDownloadedNovelChapterIds(File(baseDir, mangaId.toString()))
++
+     fun getDownloadedChapterText(mangaId: Long, chapterId: Long): String? {
+         val file = getChapterFile(mangaId, chapterId)
+         return if (file.exists()) file.readText() else null
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/tts/NovelAudioPlayer.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/novel/tts/NovelAudioPlayer.kt
 index 0c58e7f0545ed41123b799171ddccdbee88fd92b..e583cf378a29f0545aa03f16b1ef701f30ceff0c 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/tts/NovelAudioPlayer.kt
@@ -131863,7 +131899,7 @@ index 7cc22641309ac6d11955fb04b31fe925c1893110..73499da782500da2b9673eb0882cd7c2
          val manga = manga_ ?: return
          val source = source_ as? HttpSource ?: return
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
-index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e5d70102d 100644
+index 19de11d724be6ce50b652f1dedb799104e8ecc00..155b87d282cf7ef22b9ac642c2690d9c30f60c8d 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 @@ -12,9 +12,11 @@ import androidx.lifecycle.viewModelScope
@@ -132540,7 +132576,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
          }
      }
  
-@@ -523,48 +695,56 @@ class MangaViewModel(
+@@ -523,48 +695,52 @@ class MangaViewModel(
  
      private fun observeDownloads() {
          viewModelScope.launchIO {
@@ -132590,6 +132626,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                  .collect { (downloaded, downloading) ->
                      val isNovel = successState?.source is eu.kanade.tachiyomi.source.INovelSource
                      if (!isNovel) return@collect
++                    val storedDownloads = NovelDownloadManager.downloadedChapterIds(mangaId)
  
                      updateSuccessState { state ->
 -                        val newChapters = state.chapters.map { item ->
@@ -132602,12 +132639,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
 -                                else -> Download.State.NOT_DOWNLOADED
 +                        val newChapters =
 +                            state.chapters.map { item ->
-+                                val isDl =
-+                                    downloaded.contains(item.chapter.id) ||
-+                                        NovelDownloadManager.isChapterDownloaded(
-+                                            mangaId,
-+                                            item.chapter.id,
-+                                        )
++                                val isDl = item.id in downloaded || item.id in storedDownloads
 +                                val isDling = downloading.contains(item.chapter.id)
 +                                val newState =
 +                                    when {
@@ -132624,7 +132656,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                          state.copy(chapters = newChapters)
                      }
                  }
-@@ -576,37 +756,43 @@ class MangaViewModel(
+@@ -576,79 +752,89 @@ class MangaViewModel(
              val modifiedIndex = successState.chapters.indexOfFirst { it.id == download.chapter.id }
              if (modifiedIndex < 0) return@updateSuccessState successState
  
@@ -132685,23 +132717,18 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
              successState.copy(chapters = newChapters)
          }
      }
-@@ -614,41 +800,42 @@ class MangaViewModel(
+ 
      private fun List<Chapter>.toChapterListItems(manga: Manga): List<ChapterList.Item> {
++        if (isEmpty()) return emptyList()
          val isLocal = manga.isLocal()
-         return map { chapter ->
+-        return map { chapter ->
 -            val activeDownload = if (isLocal) {
 -                null
 -            } else {
 -                downloadManager.getQueuedDownloadOrNull(chapter.id)
 -            }
-+            val activeDownload =
-+                if (isLocal) {
-+                    null
-+                } else {
-+                    downloadManager.getQueuedDownloadOrNull(chapter.id)
-+                }
-             val isNovelDownloaded = NovelDownloadManager.isChapterDownloaded(manga.id, chapter.id)
-             val isNovelDownloading = NovelDownloadManager.isChapterDownloading(chapter.id)
+-            val isNovelDownloaded = NovelDownloadManager.isChapterDownloaded(manga.id, chapter.id)
+-            val isNovelDownloading = NovelDownloadManager.isChapterDownloading(chapter.id)
 -            val downloaded = if (isLocal || isNovelDownloaded) {
 -                true
 -            } else {
@@ -132729,16 +132756,26 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
 -                )
 -            } else {
 -                Translation.State.NOT_TRANSLATED
--            }
++        val queued = if (isLocal) {
++            emptyMap()
++        } else {
++            buildMap {
++                downloadManager.queueState.value.forEach { putIfAbsent(it.chapter.id, it) }
+             }
++        }
++        val novelDownloads = NovelDownloadManager.downloadedChapterIds(manga.id)
++        val novelDownloading = NovelDownloadManager.downloadingChapters.value
++        return map { chapter ->
++            val activeDownload = queued[chapter.id]
 +            val downloaded =
-+                if (isLocal || isNovelDownloaded) {
++                if (isLocal || chapter.id in novelDownloads) {
 +                    true
 +                } else {
 +                    downloadManager.isChapterDownloaded(chapter, manga)
 +                }
 +            val downloadState =
 +                when {
-+                    isNovelDownloading -> Download.State.DOWNLOADING
++                    chapter.id in novelDownloading -> Download.State.DOWNLOADING
 +                    activeDownload != null -> activeDownload.status
 +                    downloaded -> Download.State.DOWNLOADED
 +                    else -> Download.State.NOT_DOWNLOADED
@@ -132761,7 +132798,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
  
              ChapterList.Item(
                  chapter = chapter,
-@@ -661,16 +848,19 @@ class MangaViewModel(
+@@ -661,16 +847,19 @@ class MangaViewModel(
      }
  
      /**
@@ -132787,7 +132824,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
       */
      private fun executeChapterSwipeAction(
          chapterItem: ChapterList.Item,
-@@ -685,56 +875,58 @@ class MangaViewModel(
+@@ -685,56 +874,58 @@ class MangaViewModel(
                  bookmarkChapters(listOf(chapter), !chapter.bookmark)
              }
              LibraryPreferences.ChapterSwipeAction.Download -> {
@@ -132872,7 +132909,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
          val successState = successState ?: return
  
          viewModelScope.launchNonCancellable {
-@@ -750,14 +942,13 @@ class MangaViewModel(
+@@ -750,14 +941,13 @@ class MangaViewModel(
              }
  
              if (!isFavorited && !successState.hasPromptedToAddBefore) {
@@ -132894,7 +132931,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                  if (result == SnackbarResult.ActionPerformed && !isFavorited) {
                      toggleFavorite()
                  }
-@@ -765,10 +956,7 @@ class MangaViewModel(
+@@ -765,10 +955,7 @@ class MangaViewModel(
          }
      }
  
@@ -132906,7 +132943,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
          when (action) {
              ChapterDownloadAction.START -> {
                  startDownload(items.map { it.chapter }, false)
-@@ -781,8 +969,7 @@ class MangaViewModel(
+@@ -781,8 +968,7 @@ class MangaViewModel(
                  startDownload(listOf(chapter), true)
              }
              ChapterDownloadAction.CANCEL -> {
@@ -132916,7 +132953,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
              }
              ChapterDownloadAction.DELETE -> {
                  deleteChapters(items.map { it.chapter })
-@@ -790,14 +977,24 @@ class MangaViewModel(
+@@ -790,14 +976,24 @@ class MangaViewModel(
          }
      }
  
@@ -132947,7 +132984,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                  viewModelScope.launchNonCancellable {
                      translationManager.translateChapter(
                          manga,
-@@ -807,24 +1004,39 @@ class MangaViewModel(
+@@ -807,24 +1003,39 @@ class MangaViewModel(
                  }
              }
              ChapterTranslationAction.CANCEL -> {
@@ -132997,7 +133034,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                                  currentState.copy(chapters = newChapters)
                              }
                          }
-@@ -837,37 +1049,54 @@ class MangaViewModel(
+@@ -837,37 +1048,54 @@ class MangaViewModel(
      }
  
      fun toggleAutomaticTranslation() {
@@ -133071,7 +133108,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
          if (chaptersToDownload.isNotEmpty()) {
              startDownload(chaptersToDownload, false)
          }
-@@ -889,19 +1118,31 @@ class MangaViewModel(
+@@ -889,19 +1117,31 @@ class MangaViewModel(
  
      /**
       * Mark the selected chapter list as read/unread.
@@ -133108,7 +133145,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                  return@launchIO
              }
  
-@@ -909,23 +1150,34 @@ class MangaViewModel(
+@@ -909,23 +1149,34 @@ class MangaViewModel(
  
              val tracks = getTracks.await(mangaId)
              val maxChapterNumber = chapters.maxOf { it.chapterNumber }
@@ -133151,7 +133188,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
  
              if (result == SnackbarResult.ActionPerformed) {
                  trackChapter.await(context, mangaId, maxChapterNumber)
-@@ -933,10 +1185,9 @@ class MangaViewModel(
+@@ -933,10 +1184,9 @@ class MangaViewModel(
          }
      }
  
@@ -133165,7 +133202,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
              .filter { it.first != null }
              .forEach { (track, e) ->
                  logcat(LogPriority.ERROR, e) {
-@@ -948,7 +1199,7 @@ class MangaViewModel(
+@@ -948,7 +1198,7 @@ class MangaViewModel(
                              MR.strings.track_error,
                              track!!.name,
                              e.message ?: "",
@@ -133174,7 +133211,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                      )
                  }
              }
-@@ -956,6 +1207,7 @@ class MangaViewModel(
+@@ -956,6 +1206,7 @@ class MangaViewModel(
  
      /**
       * Downloads the given list of chapters with the manager.
@@ -133182,7 +133219,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
       * @param chapters the list of chapters to download.
       */
      private fun downloadChapters(chapters: List<Chapter>) {
-@@ -966,9 +1218,11 @@ class MangaViewModel(
+@@ -966,9 +1217,11 @@ class MangaViewModel(
  
      /**
       * Bookmarks the given list of chapters.
@@ -133194,7 +133231,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
          viewModelScope.launchIO {
              chapters
                  .filterNot { it.bookmark == bookmarked }
-@@ -984,17 +1238,16 @@ class MangaViewModel(
+@@ -984,17 +1237,16 @@ class MangaViewModel(
       * @param chapters the list of chapters to delete.
       */
      fun deleteChapters(chapters: List<Chapter>) {
@@ -133217,7 +133254,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                      }
                  }
              } catch (e: Throwable) {
-@@ -1016,16 +1269,18 @@ class MangaViewModel(
+@@ -1016,16 +1268,18 @@ class MangaViewModel(
  
      /**
       * Sets the read filter and requests an UI update.
@@ -133241,7 +133278,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetUnreadFilter(manga, flag)
          }
-@@ -1033,16 +1288,18 @@ class MangaViewModel(
+@@ -1033,16 +1287,18 @@ class MangaViewModel(
  
      /**
       * Sets the download filter and requests an UI update.
@@ -133265,7 +133302,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetDownloadedFilter(manga, flag)
-@@ -1051,16 +1308,18 @@ class MangaViewModel(
+@@ -1051,16 +1307,18 @@ class MangaViewModel(
  
      /**
       * Sets the bookmark filter and requests an UI update.
@@ -133289,7 +133326,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetBookmarkFilter(manga, flag)
-@@ -1069,6 +1328,7 @@ class MangaViewModel(
+@@ -1069,6 +1327,7 @@ class MangaViewModel(
  
      /**
       * Sets the active display mode.
@@ -133297,7 +133334,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
       * @param mode the mode to set.
       */
      fun setDisplayMode(mode: Long) {
-@@ -1081,6 +1341,7 @@ class MangaViewModel(
+@@ -1081,6 +1340,7 @@ class MangaViewModel(
  
      /**
       * Sets the sorting method and requests an UI update.
@@ -133305,7 +133342,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
       * @param sort the sorting mode.
       */
      fun setSorting(sort: Long) {
-@@ -1098,86 +1359,96 @@ class MangaViewModel(
+@@ -1098,86 +1358,96 @@ class MangaViewModel(
              if (applyToExisting) {
                  setMangaDefaultChapterFlags.awaitAll()
              }
@@ -133458,7 +133495,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1186,10 +1457,13 @@ class MangaViewModel(
+@@ -1186,10 +1456,13 @@ class MangaViewModel(
  
      fun invertSelection() {
          updateSuccessState { successState ->
@@ -133476,7 +133513,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1205,15 +1479,19 @@ class MangaViewModel(
+@@ -1205,15 +1478,19 @@ class MangaViewModel(
  
          viewModelScope.launchIO {
              combine(
@@ -133505,7 +133542,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                  .distinctUntilChanged()
                  .collectLatest { (trackingCount, hasLoggedInTrackers) ->
                      updateSuccessState {
-@@ -1233,12 +1511,22 @@ class MangaViewModel(
+@@ -1233,12 +1510,22 @@ class MangaViewModel(
              val manga: Manga,
              val initialSelection: List<CheckboxState<Category>>,
          ) : Dialog
@@ -133529,7 +133566,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
          data object FullCover : Dialog
      }
  
-@@ -1250,6 +1538,43 @@ class MangaViewModel(
+@@ -1250,6 +1537,43 @@ class MangaViewModel(
          updateSuccessState { it.copy(dialog = Dialog.DeleteChapters(chapters)) }
      }
  
@@ -133573,7 +133610,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
      fun showSettingsDialog() {
          updateSuccessState { it.copy(dialog = Dialog.SettingsSheet) }
      }
-@@ -1268,14 +1593,11 @@ class MangaViewModel(
+@@ -1268,14 +1592,11 @@ class MangaViewModel(
      }
  
      fun setExcludedScanlators(excludedScanlators: Set<String>) {
@@ -133590,7 +133627,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
  
          @Immutable
          data class Success(
-@@ -1292,40 +1614,84 @@ class MangaViewModel(
+@@ -1292,40 +1613,84 @@ class MangaViewModel(
              val hasPromptedToAddBefore: Boolean = false,
              val hideMissingChapters: Boolean = false,
              val autoTranslateEnabled: Boolean = false,
@@ -133696,7 +133733,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
                                  count = missingCount,
                              )
                          }
-@@ -1339,24 +1705,35 @@ class MangaViewModel(
+@@ -1339,24 +1704,35 @@ class MangaViewModel(
                  get() = scanlatorFilterActive || manga.chaptersFiltered()
  
              val hasDownloadedChaptersToTranslate: Boolean
@@ -133737,7 +133774,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..b6113440a8cb215374cb7e2dafa5f49e
              }
          }
      }
-@@ -1364,11 +1741,7 @@ class MangaViewModel(
+@@ -1364,11 +1740,7 @@ class MangaViewModel(
  
  @Immutable
  sealed class ChapterList {
@@ -184767,6 +184804,41 @@ index 0000000000000000000000000000000000000000..3cda846186b15c558dde11ec45a499a8
 +                NovelPluginPaths.requireHttps(url)
 +            }
 +        }
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/extension/novel/download/NovelDownloadListingTest.kt b/app/src/test/java/eu/kanade/tachiyomi/extension/novel/download/NovelDownloadListingTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f00241f2ddbcc6480c0da7fe894a7f5fc67ec96
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/extension/novel/download/NovelDownloadListingTest.kt
+@@ -0,0 +1,29 @@
++package eu.kanade.tachiyomi.extension.novel.download
++
++import java.io.File
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.io.TempDir
++
++class NovelDownloadListingTest {
++    @TempDir
++    lateinit var directory: File
++
++    @Test
++    fun `a work without novel downloads does not acquire a folder`() {
++        val work = File(directory, "42")
++
++        assertEquals(emptySet<Long>(), listDownloadedNovelChapterIds(work))
++        assertFalse(work.exists())
++    }
++
++    @Test
++    fun `only native chapter filenames are listed as downloads`() {
++        for (name in listOf("12.txt", "13.txt", "014.txt", "15.txt.partial", "16.cbz", "17", "notes.txt")) {
++            File(directory, name).createNewFile()
++        }
++
++        assertEquals(setOf(12L, 13L), listDownloadedNovelChapterIds(directory))
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/extension/novel/tts/NovelSpeechSanitizerTest.kt b/app/src/test/java/eu/kanade/tachiyomi/extension/novel/tts/NovelSpeechSanitizerTest.kt
