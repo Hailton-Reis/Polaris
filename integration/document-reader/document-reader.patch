@@ -107666,7 +107666,7 @@ index abc60e9ce08208216819f874441423bbd517be6e..0f7cb44dbf60e5fd53292b162c476e35
  
              _isInitializing.emit(false)
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadJob.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadJob.kt
-index b503629d64216b21002af0f8add28c8739a829f4..e83d6fd158ad13a65828f6daeb62ed050cce11ba 100644
+index b503629d64216b21002af0f8add28c8739a829f4..29bbbf62c615ce35a4e93299fe62aa652f2e7ed7 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadJob.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadJob.kt
 @@ -4,9 +4,11 @@ import android.content.Context
@@ -107699,7 +107699,7 @@ index b503629d64216b21002af0f8add28c8739a829f4..e83d6fd158ad13a65828f6daeb62ed05
  import tachiyomi.domain.download.service.DownloadPreferences
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
-@@ -54,49 +58,51 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
+@@ -54,49 +58,52 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
      }
  
      override suspend fun doWork(): Result {
@@ -107751,6 +107751,7 @@ index b503629d64216b21002af0f8add28c8739a829f4..e83d6fd158ad13a65828f6daeb62ed05
 +                    select {
 +                        stopped.onAwait { Result.success() }
 +                        disconnected.onAwait { reason ->
++                            downloadManager.pauseActiveDownloader()
 +                            downloadManager.downloaderStop(applicationContext.getString(checkNotNull(reason)))
 +                            Result.retry()
 +                        }
@@ -107787,7 +107788,7 @@ index b503629d64216b21002af0f8add28c8739a829f4..e83d6fd158ad13a65828f6daeb62ed05
      }
  
      companion object {
-@@ -104,10 +110,11 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
+@@ -104,10 +111,11 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
  
          fun start(context: Context) {
              val request = OneTimeWorkRequestBuilder<DownloadJob>()
@@ -107800,7 +107801,7 @@ index b503629d64216b21002af0f8add28c8739a829f4..e83d6fd158ad13a65828f6daeb62ed05
          }
  
          fun stop(context: Context) {
-@@ -115,13 +122,6 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
+@@ -115,13 +123,6 @@ class DownloadJob(context: Context, workerParams: WorkerParameters) : CoroutineW
                  .cancelUniqueWork(TAG)
          }
  
@@ -107815,7 +107816,7 @@ index b503629d64216b21002af0f8add28c8739a829f4..e83d6fd158ad13a65828f6daeb62ed05
              return WorkManager.getInstance(context)
                  .getWorkInfosForUniqueWorkLiveData(TAG)
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt
-index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44ad817c95f 100644
+index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..2367420db4a5aea584931f41e8d090ccc55a0829 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadManager.kt
 @@ -1,9 +1,11 @@
@@ -107852,7 +107853,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
  import tachiyomi.domain.source.service.SourceManager
  import tachiyomi.i18n.MR
  import uy.kohesive.injekt.Injekt
-@@ -42,61 +47,60 @@ class DownloadManager(
+@@ -42,61 +47,65 @@ class DownloadManager(
      private val downloadPreferences: DownloadPreferences = Injekt.get(),
  ) {
  
@@ -107900,13 +107901,17 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
 +    /** Tells the downloader to begin downloads. */
      fun startDownloads() {
          if (downloader.isRunning) return
--
++        DownloadJob.start(context)
++    }
+ 
 -        if (DownloadJob.isRunning(context)) {
 -            downloader.start()
 -        } else {
 -            DownloadJob.start(context)
 -        }
-+        DownloadJob.start(context)
++    fun retryDownloads(chapterIds: Set<Long>? = null) {
++        downloader.retryFailed(chapterIds)
++        startDownloads()
      }
  
 -    /**
@@ -107936,7 +107941,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
       *
       * @param chapterId the chapter to check.
       */
-@@ -104,15 +108,12 @@ class DownloadManager(
+@@ -104,15 +113,13 @@ class DownloadManager(
          return queueState.value.find { it.chapter.id == chapterId }
      }
  
@@ -107954,11 +107959,12 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
 +        // Resolving a new chapter can suspend, so retain queue changes made during the lookup.
 +        val currentQueue = queueState.value
 +        val download = currentQueue.firstOrNull { it.chapter.id == chapterId } ?: candidate
++        downloader.retryFailed(setOf(chapterId))
 +        reorderQueue(listOf(download) + currentQueue.filterNot { it.chapter.id == chapterId })
          startDownloads()
      }
  
-@@ -133,7 +134,18 @@ class DownloadManager(
+@@ -133,7 +140,18 @@ class DownloadManager(
       * @param autoStart whether to start the downloader after enqueing the chapters.
       */
      fun downloadChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean = true) {
@@ -107978,7 +107984,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
      }
  
      /**
-@@ -147,27 +159,23 @@ class DownloadManager(
+@@ -147,27 +165,23 @@ class DownloadManager(
              addAll(0, downloads)
              reorderQueue(this)
          }
@@ -108014,7 +108020,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
              .mapIndexed { i, file ->
                  file.name!! to Page(i, uri = file.uri).apply { status = Page.State.Ready }
              }
-@@ -190,12 +198,29 @@ class DownloadManager(
+@@ -190,12 +204,29 @@ class DownloadManager(
          sourceId: Long,
          skipCache: Boolean = false,
      ): Boolean {
@@ -108048,7 +108054,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
      fun getDownloadCount(): Int {
          return cache.getTotalDownloadCount()
      }
-@@ -220,21 +245,94 @@ class DownloadManager(
+@@ -220,21 +251,94 @@ class DownloadManager(
       * @param manga the manga of the chapters.
       * @param source the source of the chapters.
       */
@@ -108149,7 +108155,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
                  deleteManga(manga, source, removeQueued = false)
              }
          }
-@@ -250,10 +348,18 @@ class DownloadManager(
+@@ -250,10 +354,18 @@ class DownloadManager(
      fun deleteManga(manga: Manga, source: Source, removeQueued: Boolean = true) {
          launchIO {
              if (removeQueued) {
@@ -108170,7 +108176,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
  
              // Delete source directory if empty
              val sourceDir = provider.findSourceDir(source)
-@@ -265,20 +371,8 @@ class DownloadManager(
+@@ -265,20 +377,8 @@ class DownloadManager(
      }
  
      private fun removeFromDownloadQueue(chapters: List<Chapter>) {
@@ -108193,7 +108199,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
      }
  
      /**
-@@ -291,14 +385,22 @@ class DownloadManager(
+@@ -291,14 +391,22 @@ class DownloadManager(
          pendingDeleter.addChapters(getChaptersToDelete(chapters, manga), manga)
      }
  
@@ -108222,7 +108228,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
          }
      }
  
-@@ -318,13 +420,17 @@ class DownloadManager(
+@@ -318,13 +426,17 @@ class DownloadManager(
          if (capitalizationChanged) {
              val tempName = newName + Downloader.TMP_DIR_SUFFIX
              if (!oldFolder.renameTo(tempName)) {
@@ -108242,7 +108248,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
          }
      }
  
-@@ -342,13 +448,18 @@ class DownloadManager(
+@@ -342,13 +454,18 @@ class DownloadManager(
          if (oldFolder.name == newName) return
  
          // just to be safe, don't allow downloads for this manga while renaming it
@@ -108262,7 +108268,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
                  return
              }
          }
-@@ -356,7 +467,9 @@ class DownloadManager(
+@@ -356,7 +473,9 @@ class DownloadManager(
          if (oldFolder.renameTo(newName)) {
              cache.renameManga(manga, oldFolder, newTitle)
          } else {
@@ -108273,7 +108279,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
          }
      }
  
-@@ -368,19 +481,28 @@ class DownloadManager(
+@@ -368,19 +487,28 @@ class DownloadManager(
       * @param oldChapter the existing chapter with the old name.
       * @param newChapter the target chapter with the new name.
       */
@@ -108312,7 +108318,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
          if (oldDownload.isFile && oldDownload.extension == "cbz") {
              newName += ".cbz"
          }
-@@ -391,22 +513,24 @@ class DownloadManager(
+@@ -391,22 +519,24 @@ class DownloadManager(
              cache.removeChapter(oldChapter, manga)
              cache.addChapter(newName, mangaDir, manga)
          } else {
@@ -108348,7 +108354,7 @@ index 921f8d006f93ad024fc2f0292ba8fd0c262cfb96..119739b78a5a6bdbcd33b2f8eb0db44a
  
          return if (!downloadPreferences.removeBookmarkedChapters.get()) {
              filteredCategoryManga.filterNot { it.bookmark }
-@@ -415,32 +539,29 @@ class DownloadManager(
+@@ -415,32 +545,29 @@ class DownloadManager(
          }
      }
  
@@ -108689,7 +108695,7 @@ index cd4d81a88bf54e0854559e7e7fb0069d3779c2f0..f4198447ed11927c2204c7f43deb53e7
      }
  
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
-index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c3892e0f5 100644
+index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..956e3a3b6988dd12cf90be888c24f1dd3c038851 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
 @@ -2,8 +2,9 @@ package eu.kanade.tachiyomi.data.download
@@ -108762,16 +108768,18 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
  
  /**
   * This class is the one in charge of downloading chapters.
-@@ -83,43 +80,63 @@ class Downloader(
+@@ -81,45 +78,63 @@ class Downloader(
+     private val xml: XML = Injekt.get(),
+     private val getCategories: GetCategories = Injekt.get(),
      private val getTracks: GetTracks = Injekt.get(),
++    private val store: DownloadStore = DownloadStore(context),
  ) {
  
 -    /**
 -     * Store for persisting downloads across restarts.
 -     */
-+    /** Store for persisting downloads across restarts. */
-     private val store = DownloadStore(context)
- 
+-    private val store = DownloadStore(context)
+-
 -    /**
 -     * Queue where active downloads are kept.
 -     */
@@ -108832,13 +108840,13 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
 +            removedDuringRestore.clear()
 +        }
 +    }
++
++    suspend fun awaitQueueRestored() = restoreJob.join()
  
 -    init {
 -        launchNow {
 -            val chapters = async { store.restore() }
 -            addAllToQueue(chapters.await())
-+    suspend fun awaitQueueRestored() = restoreJob.join()
-+
 +    suspend fun awaitStop() {
 +        var current = synchronized(this) { downloaderJob }
 +        while (current != null) {
@@ -108849,7 +108857,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          }
      }
  
-@@ -129,6 +146,7 @@ class Downloader(
+@@ -129,25 +144,36 @@ class Downloader(
       *
       * @return true if the downloader is started, false otherwise.
       */
@@ -108857,21 +108865,42 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
      fun start(): Boolean {
          if (isRunning || queueState.value.isEmpty()) {
              return false
-@@ -144,10 +162,9 @@ class Downloader(
-         return pending.isNotEmpty()
+         }
+ 
+-        val pending = queueState.value.filter { it.status != Download.State.DOWNLOADED }
++        val pending = queueState.value.filter { it.status.isPending }
++        if (pending.isEmpty()) return false
+         pending.forEach { if (it.status != Download.State.QUEUE) it.status = Download.State.QUEUE }
+ 
+         isPaused = false
+ 
+         launchDownloaderJob()
+ 
+-        return pending.isNotEmpty()
++        return true
      }
  
 -    /**
 -     * Stops the downloader.
 -     */
 -    fun stop(reason: String? = null) {
++    fun retryFailed(chapterIds: Set<Long>? = null) {
++        synchronized(queueLock) {
++            queueState.value.forEach { download ->
++                if (download.status == Download.State.ERROR && (chapterIds == null || download.chapter.id in chapterIds)) {
++                    download.status = Download.State.QUEUE
++                }
++            }
++        }
++    }
++
 +    /** Stops the downloader. */
 +    @Synchronized
 +    fun stop(reason: String? = null, cancelWork: Boolean = true) {
          cancelDownloaderJob()
          queueState.value
              .filter { it.status == Download.State.DOWNLOADING }
-@@ -166,12 +183,11 @@ class Downloader(
+@@ -166,12 +192,11 @@ class Downloader(
  
          isPaused = false
  
@@ -108887,7 +108916,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
      fun pause() {
          cancelDownloaderJob()
          queueState.value
-@@ -180,9 +196,7 @@ class Downloader(
+@@ -180,9 +205,7 @@ class Downloader(
          isPaused = true
      }
  
@@ -108898,7 +108927,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
      fun clearQueue() {
          cancelDownloaderJob()
  
-@@ -190,56 +204,61 @@ class Downloader(
+@@ -190,56 +213,59 @@ class Downloader(
          notifier.dismissProgress()
      }
  
@@ -108946,9 +108975,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
 +                                    queue
 +                                        .asSequence()
 +                                        // Ignore completed downloads, leave them in the queue
-+                                        .filter {
-+                                            it.status.value <= Download.State.DOWNLOADING.value
-+                                        }
++                                        .filter { it.status.isPending }
 +                                        .groupBy { it.source }
 +                                        .toList()
 +                                        .take(parallelCount)
@@ -109001,7 +109028,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
      }
  
      private fun CoroutineScope.launchDownloadJob(download: Download) = launchIO {
-@@ -251,19 +270,18 @@ class Downloader(
+@@ -251,19 +277,18 @@ class Downloader(
                  removeFromQueue(download)
              }
              if (areAllDownloadsFinished()) {
@@ -109025,7 +109052,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
      private fun cancelDownloaderJob() {
          downloaderJob?.cancel()
          downloaderJob = null
-@@ -279,33 +297,44 @@ class Downloader(
+@@ -279,33 +304,44 @@ class Downloader(
      fun queueChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean) {
          if (chapters.isEmpty()) return
  
@@ -109088,20 +109115,20 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
                  ) {
                      notifier.onWarning(
                          context.stringResource(
-@@ -316,9 +345,11 @@ class Downloader(
+@@ -316,9 +352,11 @@ class Downloader(
                          NotificationHandler.openUrl(context, LibraryUpdateNotifier.HELP_WARNING_URL),
                      )
                  }
 -                DownloadJob.start(context)
              }
          }
-+        if (autoStart && queueState.value.isNotEmpty() && !isRunning) {
++        if (autoStart && !isRunning && queueState.value.any { it.status.isPending }) {
 +            DownloadJob.start(context)
 +        }
      }
  
      /**
-@@ -326,32 +357,69 @@ class Downloader(
+@@ -326,32 +364,69 @@ class Downloader(
       *
       * @param download the chapter to be downloaded.
       */
@@ -109188,7 +109215,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
              return
          }
  
-@@ -361,6 +429,7 @@ class Downloader(
+@@ -361,6 +436,7 @@ class Downloader(
  
          val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
          if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
@@ -109196,7 +109223,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
              download.status = Download.State.ERROR
              notifier.onError(
                  context.stringResource(MR.strings.download_insufficient_space),
-@@ -374,39 +443,52 @@ class Downloader(
+@@ -374,39 +450,52 @@ class Downloader(
  
          try {
              // If the page list already exists, start from the file
@@ -109276,7 +109303,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
                  .collect {
                      // Do when page is downloaded.
                      notifier.onProgressChange(download)
-@@ -419,12 +501,7 @@ class Downloader(
+@@ -419,12 +508,7 @@ class Downloader(
                  return
              }
  
@@ -109290,7 +109317,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
  
              // Only rename the directory if it's downloaded
              if (downloadPreferences.saveChaptersAsCBZ.get()) {
-@@ -439,33 +516,40 @@ class Downloader(
+@@ -439,33 +523,40 @@ class Downloader(
              DiskUtil.createNoMediaFile(mangaDir, context)
              DiskUtil.createNoMediaFile(tmpDir, context)
  
@@ -109345,7 +109372,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          }
      }
  
-@@ -476,7 +560,7 @@ class Downloader(
+@@ -476,7 +567,7 @@ class Downloader(
       * @param download the download of the page.
       * @param tmpDir the temporary directory of the download.
       */
@@ -109354,7 +109381,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          // If the image URL is empty, do nothing
          if (page.imageUrl == null) {
              return
-@@ -486,19 +570,24 @@ class Downloader(
+@@ -486,19 +577,24 @@ class Downloader(
          val filename = "%0${digitCount}d".format(Locale.ENGLISH, page.number)
  
          // Try to find the image file
@@ -109389,7 +109416,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
  
              // When the page is ready, set page path, progress (just in case) and status
              splitTallImageIfNeeded(page, tmpDir)
-@@ -511,7 +600,12 @@ class Downloader(
+@@ -511,7 +607,12 @@ class Downloader(
              // Mark this page as error and allow to download the remaining
              page.progress = 0
              page.status = Page.State.Error(e)
@@ -109403,7 +109430,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          }
      }
  
-@@ -523,41 +617,40 @@ class Downloader(
+@@ -523,41 +624,40 @@ class Downloader(
       * @param tmpDir the temporary directory of the download.
       * @param filename the filename of the image.
       */
@@ -109474,7 +109501,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
              .first()
      }
  
-@@ -573,9 +666,7 @@ class Downloader(
+@@ -573,9 +673,7 @@ class Downloader(
          tmpDir.findFile("$filename.tmp")?.delete()
          val tmpFile = tmpDir.createFile("$filename.tmp")!!
          cacheFile.inputStream().use { input ->
@@ -109485,7 +109512,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          }
          val extension = ImageUtil.findImageType(cacheFile.inputStream()) ?: return tmpFile
          tmpFile.renameTo("$filename.${extension.extension}")
-@@ -591,7 +682,8 @@ class Downloader(
+@@ -591,7 +689,8 @@ class Downloader(
       * @param file the file where the image is already downloaded.
       */
      private fun getImageExtension(response: Response, file: UniFile): String {
@@ -109495,7 +109522,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          return ImageUtil.getExtensionFromMimeType(mime) { file.openInputStream() }
      }
  
-@@ -600,8 +692,14 @@ class Downloader(
+@@ -600,8 +699,14 @@ class Downloader(
  
          try {
              val filenamePrefix = "%03d".format(Locale.ENGLISH, page.number)
@@ -109512,7 +109539,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
  
              // If the original page was previously split, then skip
              if (imageFile.name.orEmpty().startsWith("${filenamePrefix}__")) return
-@@ -618,10 +716,7 @@ class Downloader(
+@@ -618,10 +723,7 @@ class Downloader(
       * @param download the download to check.
       * @param tmpDir the directory where the download is currently stored.
       */
@@ -109524,7 +109551,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          // Page list hasn't been initialized
          val downloadPageCount = download.pages?.size ?: return false
  
-@@ -631,16 +726,17 @@ class Downloader(
+@@ -631,16 +733,17 @@ class Downloader(
          }
  
          // Ensure that the chapter folder has all the pages
@@ -109551,7 +109578,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          return downloadedImagesCount == downloadPageCount
      }
  
-@@ -651,53 +747,38 @@ class Downloader(
+@@ -651,53 +754,38 @@ class Downloader(
       * @param pagePrefix Expected page prefix (e.g., "001")
       */
      private fun isDownloadedPageImage(fileName: String, pagePrefix: String): Boolean =
@@ -109623,7 +109650,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
  
          // Remove the old file
          dir.findFile(COMIC_INFO_FILE)?.delete()
-@@ -707,67 +788,82 @@ class Downloader(
+@@ -707,67 +795,82 @@ class Downloader(
          }
      }
  
@@ -109632,7 +109659,8 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
 -     */
 +    /** Returns true if all the queued downloads are in DOWNLOADED or ERROR state. */
      private fun areAllDownloadsFinished(): Boolean {
-         return queueState.value.none { it.status.value <= Download.State.DOWNLOADING.value }
+-        return queueState.value.none { it.status.value <= Download.State.DOWNLOADING.value }
++        return queueState.value.none { it.status.isPending }
      }
  
      private fun addAllToQueue(downloads: List<Download>) {
@@ -109726,7 +109754,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
              }
 -            store.clear()
 -            emptyList()
-+            replacement.forEach { it.status = Download.State.QUEUE }
++            replacement.filter { it.status != Download.State.ERROR }.forEach { it.status = Download.State.QUEUE }
 +            store.replaceAll(replacement)
 +            _queueState.value = replacement
          }
@@ -109736,7 +109764,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
      fun updateQueue(downloads: List<Download>) {
          val wasRunning = isRunning
  
-@@ -778,14 +874,21 @@ class Downloader(
+@@ -778,14 +881,21 @@ class Downloader(
          }
  
          pause()
@@ -109761,7 +109789,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..6aa7010e419d1e0cdf1c3a9f94fd111c
          const val TMP_DIR_SUFFIX = "_tmp"
          const val WARNING_NOTIF_TIMEOUT_MS = 30_000L
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/model/Download.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/model/Download.kt
-index de591386569347f1fc3977938f7c7c048b997c42..d3f3c7437a16dc5f52491a49a4f5b69ff7090be8 100644
+index de591386569347f1fc3977938f7c7c048b997c42..49da8db9f552426959912af72a403ed600113df7 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/model/Download.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/model/Download.kt
 @@ -1,7 +1,10 @@
@@ -109849,7 +109877,15 @@ index de591386569347f1fc3977938f7c7c048b997c42..d3f3c7437a16dc5f52491a49a4f5b69f
  
      val progress: Int
          get() {
-@@ -73,6 +86,13 @@ data class Download(
+@@ -69,10 +82,20 @@ data class Download(
+         QUEUE(1),
+         DOWNLOADING(2),
+         DOWNLOADED(3),
+-        ERROR(4),
++        ERROR(4);
++
++        internal val isPending: Boolean
++            get() = this == NOT_DOWNLOADED || this == QUEUE || this == DOWNLOADING
      }
  
      companion object {
@@ -109863,7 +109899,7 @@ index de591386569347f1fc3977938f7c7c048b997c42..d3f3c7437a16dc5f52491a49a4f5b69f
          suspend fun fromChapterId(
              chapterId: Long,
              getChapter: GetChapter = Injekt.get(),
-@@ -81,9 +101,7 @@ data class Download(
+@@ -81,9 +104,7 @@ data class Download(
          ): Download? {
              val chapter = getChapter.await(chapterId) ?: return null
              val manga = getManga.await(chapter.mangaId) ?: return null
@@ -111287,7 +111323,7 @@ index 966de7fe9209785437db5b3c197f3634d4075cec..272921a9081ab16e8e5815be27343ecb
      }
  
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt b/app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt
-index 7689f471feff51a49b9cd46246dd95dc367be9d1..91456efdf9404b4103dbc4e42b627dbc62ca35a8 100644
+index 7689f471feff51a49b9cd46246dd95dc367be9d1..7eaffa284dd330b0d8a1a6e182e12b23f5097b9b 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/notification/NotificationReceiver.kt
 @@ -6,6 +6,7 @@ import android.content.Context
@@ -111320,6 +111356,15 @@ index 7689f471feff51a49b9cd46246dd95dc367be9d1..91456efdf9404b4103dbc4e42b627dbc
      private val downloadManager: DownloadManager by injectLazy()
  
      override fun onReceive(context: Context, intent: Intent) {
+@@ -50,7 +46,7 @@ class NotificationReceiver : BroadcastReceiver() {
+             // Dismiss notification
+             ACTION_DISMISS_NOTIFICATION -> dismissNotification(context, intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
+             // Resume the download service
+-            ACTION_RESUME_DOWNLOADS -> downloadManager.startDownloads()
++            ACTION_RESUME_DOWNLOADS -> downloadManager.retryDownloads()
+             // Pause the download service
+             ACTION_PAUSE_DOWNLOADS -> downloadManager.pauseDownloads()
+             // Clear the download queue
 @@ -180,25 +176,9 @@ class NotificationReceiver : BroadcastReceiver() {
       * @param mangaId id of manga
       */
@@ -129999,6 +130044,19 @@ index 0000000000000000000000000000000000000000..408d0eb840843485df3b3092a68cffd7
 +            .putExtra("manga_id", mangaId).putExtra("chapter_id", chapterId)
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/download/DownloadQueueViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/download/DownloadQueueViewModel.kt
+index 5601ae07a37c0730cc3ab8180e6792aa0ebac2c4..633e02a614587fb379b8e12130821c80b312e546 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/download/DownloadQueueViewModel.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/download/DownloadQueueViewModel.kt
+@@ -147,7 +147,7 @@ class DownloadQueueViewModel(
+     fun getDownloadProgressFlow() = downloadManager.progressFlow()
+ 
+     fun startDownloads() {
+-        downloadManager.startDownloads()
++        downloadManager.retryDownloads()
+     }
+ 
+     fun pauseDownloads() {
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/home/HomeScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/home/HomeScreen.kt
 index a2fd5f6736e336cfc71ec0d95887136f1c7fb2d8..ed4797bb30b07afe2383cb470ae44c0540eefd49 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/home/HomeScreen.kt
@@ -131942,7 +132000,7 @@ index 7cc22641309ac6d11955fb04b31fe925c1893110..73499da782500da2b9673eb0882cd7c2
          val manga = manga_ ?: return
          val source = source_ as? HttpSource ?: return
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
-index 19de11d724be6ce50b652f1dedb799104e8ecc00..155b87d282cf7ef22b9ac642c2690d9c30f60c8d 100644
+index 19de11d724be6ce50b652f1dedb799104e8ecc00..0b75c6fdd521a7294bf0741ceddbf9e609c7cea8 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 @@ -12,9 +12,11 @@ import androidx.lifecycle.viewModelScope
@@ -132974,7 +133032,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..155b87d282cf7ef22b9ac642c2690d9c
                  if (result == SnackbarResult.ActionPerformed && !isFavorited) {
                      toggleFavorite()
                  }
-@@ -765,10 +955,7 @@ class MangaViewModel(
+@@ -765,15 +955,12 @@ class MangaViewModel(
          }
      }
  
@@ -132986,6 +133044,12 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..155b87d282cf7ef22b9ac642c2690d9c
          when (action) {
              ChapterDownloadAction.START -> {
                  startDownload(items.map { it.chapter }, false)
+                 if (items.any { it.downloadState == Download.State.ERROR }) {
+-                    downloadManager.startDownloads()
++                    downloadManager.retryDownloads(items.mapTo(hashSetOf()) { it.id })
+                 }
+             }
+             ChapterDownloadAction.START_NOW -> {
 @@ -781,8 +968,7 @@ class MangaViewModel(
                  startDownload(listOf(chapter), true)
              }
@@ -137828,10 +137892,16 @@ index 56b3eee1aeb36ddc7a33c2624cd02f161fd8f174..183f77c5ea18f83bf2db8687dd6ea0c6
              }
          }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/updates/UpdatesViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/updates/UpdatesViewModel.kt
-index ca8d8661ee0b5c07ad8ff38b3a00250a53770a0e..ce14e1b8ca2fa81753eeb37639040944a3fd8444 100644
+index ca8d8661ee0b5c07ad8ff38b3a00250a53770a0e..1b88fb73a8b76d2a2c6ecdb6bfe6393b1b7947e0 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/updates/UpdatesViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/updates/UpdatesViewModel.kt
-@@ -225,7 +225,7 @@ class UpdatesViewModel(
+@@ -220,12 +220,12 @@ class UpdatesViewModel(
+                 ChapterDownloadAction.START -> {
+                     downloadChapters(items)
+                     if (items.any { it.downloadStateProvider() == Download.State.ERROR }) {
+-                        downloadManager.startDownloads()
++                        downloadManager.retryDownloads(items.mapTo(hashSetOf()) { it.update.chapterId })
+                     }
                  }
                  ChapterDownloadAction.START_NOW -> {
                      val chapterId = items.singleOrNull()?.update?.chapterId ?: return@launch
@@ -182039,6 +182109,54 @@ index 0000000000000000000000000000000000000000..fc1b1e050b408fc01fab19f1bd28f024
 +            }
 +        }
 +        verify(exactly = 0) { preferences.edit() }
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/download/DownloaderRetryTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/download/DownloaderRetryTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe6f5a67f7306d109513b468665f93ca55e80b2e
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/data/download/DownloaderRetryTest.kt
+@@ -0,0 +1,42 @@
++package eu.kanade.tachiyomi.data.download
++
++import eu.kanade.tachiyomi.data.download.model.Download
++import io.mockk.coEvery
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.runTest
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Test
++import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.manga.model.Manga
++import tachiyomi.domain.source.service.SourceManager
++
++class DownloaderRetryTest {
++    @Test
++    fun `automatic starts and queue reordering leave failed downloads for explicit retry`() = runTest {
++        val manga = Manga.create().copy(id = 1)
++        val first = Download(mockk(), manga, Chapter.create().copy(id = 10))
++        val second = Download(mockk(), manga, Chapter.create().copy(id = 20))
++        val store = mockk<DownloadStore>(relaxed = true)
++        coEvery { store.restore() } returns listOf(first, second)
++        val sources = mockk<SourceManager>()
++        every { sources.isInitialized } returns MutableStateFlow(true)
++        val downloader = Downloader(
++            mockk(), mockk(), mockk(), sources, mockk(), mockk(), mockk(), mockk(), mockk(), store,
++        )
++        downloader.awaitQueueRestored()
++        first.status = Download.State.ERROR
++        second.status = Download.State.ERROR
++
++        repeat(3) { assertFalse(downloader.start()) }
++        downloader.updateQueue(listOf(second, first))
++        assertFalse(downloader.start())
++        assertEquals(listOf(Download.State.ERROR, Download.State.ERROR), downloader.queueState.value.map { it.status })
++
++        downloader.retryFailed(setOf(first.chapter.id))
++        assertEquals(Download.State.QUEUE, first.status)
++        assertEquals(Download.State.ERROR, second.status)
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/download/model/DownloadOriginRouteTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/download/model/DownloadOriginRouteTest.kt
