@@ -203951,10 +203951,10 @@ index 0000000000000000000000000000000000000000..1a4b64b63131e1a8c08396084dec0913
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..48868f4fc8dbdc43a796dc95d054cbac2dd2a2ee
+index 0000000000000000000000000000000000000000..c7259a7c915875185ba31de0ebfa60816bd17340
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterVersions.kt
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,280 @@
 +package tachiyomi.domain.chapter.model
 +
 +import java.math.BigDecimal
@@ -203989,6 +203989,10 @@ index 0000000000000000000000000000000000000000..48868f4fc8dbdc43a796dc95d054cbac
 +    private val absoluteEpisode = Regex(
 +        """^(?:chapter|chap|ch|capitulo|cap)[ ._:#-]*(\d+(?:[.,]\d+)?)(?:\s*[:-]\s*\(?s(?:eason)?[ .]*(\d+)\)?\s*(?:ep(?:isode)?[ .:#-]*|-))(\d+(?:[.,]\d+)?)\b""",
 +    )
++    private val repeatedEpisode = Regex(
++        """^\(s\d+\)\s+ep(?:isode)?[ .:#-]*(\d+(?:[.,]\d+)?)\s*[-–—:]\s*(.+)\s+\(ch(?:apter)?[ .:#-]*(\d+(?:[.,]\d+)?)\)$""",
++    )
++    private val numberedSubtitle = Regex("""^ch\.\s*(\d+(?:[.,]\d+)?)\s+[-–—]\s+(.+)$""", RegexOption.IGNORE_CASE)
 +    private val marks = Regex("\\p{M}+")
 +    private val whitespace = Regex("\\s+")
 +    private val standaloneNumber = Regex("\\b\\d+(?:[.,]\\d+)?\\b")
@@ -204049,6 +204053,7 @@ index 0000000000000000000000000000000000000000..48868f4fc8dbdc43a796dc95d054cbac
 +    }
 +
 +    fun key(chapter: Chapter): Key {
++        mangaFireSubtitleKey(chapter)?.let { return it }
 +        val label = chapter.name to chapter.chapterNumber
 +        synchronized(knownKeys) { knownKeys[label] }?.let { return it }
 +        val key = parseKey(chapter)
@@ -204059,11 +204064,37 @@ index 0000000000000000000000000000000000000000..48868f4fc8dbdc43a796dc95d054cbac
 +        return key
 +    }
 +
++    private fun mangaFireSubtitleKey(chapter: Chapter): Key? {
++        if (!chapter.name.startsWith("Ch.", ignoreCase = true) ||
++            !chapter.name.contains("Part ", ignoreCase = true)
++        ) return null
++        val label = numberedSubtitle.matchEntire(chapter.name.trim()) ?: return null
++        val subtitle = normalize(label.groupValues[2])
++        if (!part.containsMatchIn(subtitle) || season.containsMatchIn(subtitle) ||
++            volume.containsMatchIn(subtitle) || special.containsMatchIn(subtitle)
++        ) return null
++        // MangaFire supplies the chapter number independently and appends its title after "Ch. N -".
++        // Keep this provenance-dependent shortcut outside the shared title cache.
++        if (!ChapterOrigin.from(chapter.memo)?.sourceName.equals("MangaFire", ignoreCase = true)) return null
++        val number = decimal(label.groupValues[1]) ?: return null
++        if (!chapter.chapterNumber.isFinite() || decimal(chapter.chapterNumber.toString()) != number) return null
++        return Key(number, null, null, null, null)
++    }
++
 +    private fun parseKey(chapter: Chapter): Key {
 +        regularNumberedChapter.matchEntire(chapter.name)?.groupValues?.get(1)?.let { number ->
 +            return Key(decimal(number), null, null, null, null)
 +        }
 +        val title = normalize(chapter.name)
++        repeatedEpisode.matchEntire(title)?.let { label ->
++            val episode = decimal(label.groupValues[1])
++            val chapterNumber = decimal(label.groupValues[3])
++            if (episode != null && episode == chapterNumber &&
++                special.find(label.groupValues[2])?.value in setOf(null, "epilogue", "epilogo")
++            ) {
++                return Key(episode, null, null, null, null)
++            }
++        }
 +        absoluteEpisode.find(title)?.let { label ->
 +            val chapterNumber = decimal(label.groupValues[1])
 +            val episodeNumber = decimal(label.groupValues[3])
@@ -205959,10 +205990,10 @@ index 0000000000000000000000000000000000000000..d738c7f0edcbf39f7fcf1adfcf9b6e91
 +}
 diff --git a/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt b/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..174838d0cb74b60761c91bb32e1c421133e51a88
+index 0000000000000000000000000000000000000000..0b20e71e416a2fd6744464c89d06ac94802192f4
 --- /dev/null
 +++ b/domain/src/test/java/tachiyomi/domain/chapter/model/ChapterVersionsTest.kt
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,217 @@
 +package tachiyomi.domain.chapter.model
 +
 +import org.junit.jupiter.api.Assertions.assertEquals
@@ -206129,6 +206160,49 @@ index 0000000000000000000000000000000000000000..174838d0cb74b60761c91bb32e1c4211
 +        )
 +        assertEquals(listOf(1L, 3L, 4L), editions.map { it.chapter.id })
 +        assertEquals(ChapterVersions.key(pt), ChapterVersions.key(chapter(5, "Ch. 223 - S2-223", 223.0)))
++    }
++
++    @Test
++    fun `Onisciente groups Webtoons and MangaFire editions under the Portuguese chapter`() {
++        fun edition(id: Long, name: String, number: Int, source: String, language: String): Chapter {
++            val chapter = chapter(id, name, number.toDouble())
++            val sourceId = when (source) {
++                "Leitura Mangá" -> 1L
++                "MangaFire" -> 2L
++                else -> 3L
++            }
++            return chapter.copy(memo = ChapterOrigin(sourceId, source, language, "/work", chapter.url).attach(chapter.memo))
++        }
++        val list = listOf(
++            edition(1, "Capítulo 314", 314, "Leitura Mangá", "pt-BR"),
++            edition(2, "(S2) Ep. 314 - Chapter 51, Colossal Story (3) (ch. 314)", 314, "Webtoons.com", "en"),
++            edition(3, "Ch. 314 - Giant Fable (Part 3)", 314, "MangaFire", "en"),
++            edition(4, "Capítulo 315", 315, "Leitura Mangá", "pt-BR"),
++            edition(5, "(S2) Ep. 315 - Chapter 51, Colossal Story (4) (ch. 315)", 315, "Webtoons.com", "en"),
++            edition(6, "Ch. 315 - Giant Fable (Part 4)", 315, "MangaFire", "en").copy(read = true, bookmark = true),
++            edition(7, "Capítulo 316", 316, "Leitura Mangá", "pt-BR"),
++            edition(8, "Ch. 316 - Part 1", 316, "MangaFire", "en"),
++        )
++        val sequence = ChapterVersions.sequence(list, 1L, rootLanguage = "pt-BR", preferPortuguese = true)
++
++        assertEquals(listOf(1L, 4L, 7L), sequence.map { it.chapter.id })
++        assertEquals(listOf(3, 3, 2), sequence.map { it.group.versions.size })
++        assertEquals(true, sequence[1].group.read)
++        assertEquals(true, sequence[1].group.bookmarked)
++    }
++
++    @Test
++    fun `the source title rules preserve distinct parts and conflicting episode numbers`() {
++        val normal = ChapterVersions.key(chapter(1, "Capítulo 316", 316.0))
++        val anotherSource = chapter(2, "Ch. 316 - Part 1", 316.0)
++        val origin = ChapterOrigin(2, "MangaFire", "en", "/work", "/chapter/2")
++        val mangaFire = anotherSource.copy(memo = origin.attach(anotherSource.memo))
++        assertEquals(normal, ChapterVersions.key(mangaFire))
++        assertNotEquals(normal, ChapterVersions.key(anotherSource))
++        assertNotEquals(normal, ChapterVersions.key(mangaFire.copy(name = "Ch. 316.1 - Part 1", chapterNumber = 316.1)))
++        assertNotEquals(normal, ChapterVersions.key(mangaFire.copy(chapterNumber = 316.1)))
++        assertNotEquals(normal, ChapterVersions.key(chapter(3, "(S2) Ep. 316 - Chapter 51 (ch. 51)", 316.0)))
++        assertNotEquals(normal, ChapterVersions.key(chapter(4, "(S2) Ep. 316 - Side Story (ch. 316)", 316.0)))
 +    }
 +
 +    @Test fun `edition suffix is hidden without removing meaningful title words`() {
