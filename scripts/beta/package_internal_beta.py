@@ -14,8 +14,8 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 REVISION = 'P20261218.2'
-VERSION = '0.1.0-beta.46'
-VERSION_CODE = 148
+VERSION = '0.1.0-beta.47'
+VERSION_CODE = 149
 ARM_ABIS = ['arm64-v8a', 'armeabi-v7a']
 APPLICATION_ID = 'app.mihon.tachiyomiat.polaris'
 DISTRIBUTION_SIGNER = '982228a6741e33bed7bc0aaaf0f0757431c28410cf081377349067a4f39c064b'
