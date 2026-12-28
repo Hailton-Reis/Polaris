@@ -130446,7 +130446,7 @@ index a2fd5f6736e336cfc71ec0d95887136f1c7fb2d8..ed4797bb30b07afe2383cb470ae44c05
          }
      }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt
-index 50f5ee9b8757ed06754b6a9b668efe17d042f649..763118207cc4760df2c8f9d9ed6d388336774810 100644
+index 50f5ee9b8757ed06754b6a9b668efe17d042f649..57f1f7e75c134c3dadb8683d91e1820413e4195c 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryTab.kt
 @@ -4,7 +4,19 @@ import androidx.activity.compose.BackHandler
@@ -130469,7 +130469,15 @@ index 50f5ee9b8757ed06754b6a9b668efe17d042f649..763118207cc4760df2c8f9d9ed6d3883
  import androidx.compose.material.icons.Icons
  import androidx.compose.material.icons.automirrored.outlined.HelpOutline
  import androidx.compose.material3.SnackbarHost
-@@ -28,6 +40,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
+@@ -15,6 +27,7 @@ import androidx.compose.runtime.collectAsState
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.withFrameNanos
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+ import androidx.compose.ui.platform.LocalContext
+@@ -28,6 +41,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
  import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
  import cafe.adriel.voyager.navigator.tab.TabOptions
  import eu.kanade.presentation.category.components.ChangeCategoryDialog
@@ -130477,16 +130485,25 @@ index 50f5ee9b8757ed06754b6a9b668efe17d042f649..763118207cc4760df2c8f9d9ed6d3883
  import eu.kanade.presentation.library.DeleteLibraryMangaDialog
  import eu.kanade.presentation.library.LibrarySettingsDialog
  import eu.kanade.presentation.library.components.LibraryContent
-@@ -89,6 +102,8 @@ data object LibraryTab : Tab {
+@@ -36,6 +50,7 @@ import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
+ import eu.kanade.presentation.more.onboarding.GETTING_STARTED_URL
+ import eu.kanade.presentation.util.Tab
+ import eu.kanade.tachiyomi.R
++import eu.kanade.tachiyomi.data.diagnostics.WorkTiming
+ import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
+ import eu.kanade.tachiyomi.ui.category.CategoryScreen
+@@ -89,6 +104,9 @@ data object LibraryTab : Tab {
          val viewModel = viewModel<LibraryViewModel>()
          val settingsViewModel = viewModel<LibrarySettingsViewModel>()
          val state by viewModel.state.collectAsState()
++        val timing = remember { WorkTiming.start("runtime_library_tab") }
 +        val duplicateSuggestions by viewModel.possibleDuplicates.collectAsState()
 +        var reviewingDuplicates by remember { mutableStateOf(false) }
  
          val snackbarHostState = remember { SnackbarHostState() }
  
-@@ -112,33 +127,41 @@ data object LibraryTab : Tab {
+@@ -112,33 +130,41 @@ data object LibraryTab : Tab {
                      defaultCategoryTitle = stringResource(MR.strings.label_default),
                      page = state.coercedActiveCategoryIndex,
                  )
@@ -130553,7 +130570,7 @@ index 50f5ee9b8757ed06754b6a9b668efe17d042f649..763118207cc4760df2c8f9d9ed6d3883
              },
              bottomBar = {
                  LibraryBottomActionMenu(
-@@ -218,6 +241,46 @@ data object LibraryTab : Tab {
+@@ -218,6 +244,46 @@ data object LibraryTab : Tab {
              }
          }
  
@@ -130600,11 +130617,32 @@ index 50f5ee9b8757ed06754b6a9b668efe17d042f649..763118207cc4760df2c8f9d9ed6d3883
          val onDismissRequest = viewModel::closeDialog
          when (val dialog = state.dialog) {
              is LibraryViewModel.Dialog.SettingsSheet -> run {
+@@ -268,6 +334,16 @@ data object LibraryTab : Tab {
+         LaunchedEffect(state.isLoading) {
+             if (!state.isLoading) {
+                 (context as? MainActivity)?.ready = true
++                if (timing != null) {
++                    withFrameNanos {
++                        timing.mark("content_frame") {
++                            listOf(
++                                "works" to state.libraryData.favorites.size,
++                                "categories" to state.displayedCategories.size,
++                            )
++                        }
++                    }
++                }
+             }
+         }
+ 
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryViewModel.kt
-index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729ea99e8313 100644
+index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e9429230ad6040 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryViewModel.kt
-@@ -17,10 +17,18 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
+@@ -14,24 +14,32 @@ import eu.kanade.domain.manga.interactor.UpdateManga
+ import eu.kanade.presentation.library.components.LibraryToolbarTitle
+ import eu.kanade.presentation.manga.DownloadAction
+ import eu.kanade.tachiyomi.data.cache.CoverCache
++import eu.kanade.tachiyomi.data.diagnostics.WorkTiming
  import eu.kanade.tachiyomi.data.download.DownloadCache
  import eu.kanade.tachiyomi.data.download.DownloadManager
  import eu.kanade.tachiyomi.data.track.TrackerManager
@@ -130614,7 +130652,6 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  import eu.kanade.tachiyomi.util.chapter.getNextUnread
  import eu.kanade.tachiyomi.util.removeCovers
 +import kotlin.random.Random
-+import kotlin.time.Duration.Companion.seconds
 +import eu.kanade.tachiyomi.source.selection.LibraryDuplicateReview
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.flow.SharingStarted
@@ -130624,19 +130661,45 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  import kotlinx.coroutines.flow.Flow
  import kotlinx.coroutines.flow.collectLatest
  import kotlinx.coroutines.flow.combine
-@@ -65,8 +73,6 @@ import tachiyomi.domain.track.model.Track
+ import kotlinx.coroutines.flow.debounce
+ import kotlinx.coroutines.flow.distinctUntilChanged
+-import kotlinx.coroutines.flow.dropWhile
+ import kotlinx.coroutines.flow.flatMapLatest
+ import kotlinx.coroutines.flow.flowOf
+ import kotlinx.coroutines.flow.launchIn
+ import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.flow.onEach
++import kotlinx.coroutines.flow.shareIn
+ import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.flow.updateAndGet
+ import mihon.core.common.utils.mutate
+@@ -65,8 +73,12 @@ import tachiyomi.domain.track.model.Track
  import tachiyomi.source.local.isLocal
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
 -import kotlin.random.Random
 -import kotlin.time.Duration.Companion.seconds
++
++internal fun needsLibraryDownloadCounts(
++    downloadBadge: Boolean,
++    downloadedOnly: Boolean,
++    downloadFilter: TriState,
++): Boolean = downloadBadge || downloadedOnly || downloadFilter != TriState.DISABLED
  
  class LibraryViewModel(
      private val getLibraryManga: GetLibraryManga = Injekt.get(),
-@@ -87,44 +93,78 @@ class LibraryViewModel(
+@@ -87,72 +99,116 @@ class LibraryViewModel(
      private val trackerManager: TrackerManager = Injekt.get(),
  ) : StateViewModel<LibraryViewModel.State>(State()) {
  
++    private val libraryRows = getLibraryManga.subscribe()
++        .distinctUntilChanged()
++        .flowOn(Dispatchers.IO)
++        .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
++    private val itemPreferences = getLibraryItemPreferencesFlow()
++        .distinctUntilChanged()
++        .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
++
 +    internal val possibleDuplicates = Injekt.get<LibraryWorkRepository>().subscribeFavorites()
 +        .map { favorites -> LibraryDuplicateReview.suggestions(favorites.filter { !it.isLocal() }) }
 +        .distinctUntilChanged()
@@ -130652,6 +130715,17 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
          mutableState.update { state ->
              state.copy(activeCategoryIndex = libraryPreferences.lastUsedCategory.get())
          }
++        viewModelScope.launchIO {
++            libraryRows.collect { rows ->
++                try {
++                    eu.kanade.tachiyomi.data.profile.ProfileAchievementStore.record(Injekt.get(), rows)
++                } catch (cancelled: kotlinx.coroutines.CancellationException) {
++                    throw cancelled
++                } catch (error: Exception) {
++                    android.util.Log.w("PolarisProfile", "Profile achievements could not be refreshed", error)
++                }
++            }
++        }
          viewModelScope.launchIO {
              combine(
 -                state.map { it.searchQuery }.distinctUntilChanged().debounce(0.25.seconds),
@@ -130669,17 +130743,16 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
 -                        } else {
 -                            val queryNode = QueryNode.from(searchQuery)
 -                            libraryItems.filter { queryNode.matches(it) }
-+                    state.map { it.searchQuery }.distinctUntilChanged().debounce(0.25.seconds),
++                    state.map { it.searchQuery }.distinctUntilChanged()
++                        .debounce { query -> if (query.isNullOrEmpty()) 0L else 250L },
 +                    getCategories.subscribe(),
 +                    getFavoritesFlow(),
 +                    combine(getTracksPerManga.subscribe(), getTrackingFiltersFlow(), ::Pair),
-+                    getLibraryItemPreferencesFlow(),
 +                ) {
 +                    searchQuery,
 +                    categories,
-+                    favorites,
-+                    (tracksMap, trackingFilters),
-+                    itemPreferences ->
++                    (favorites, itemPreferences),
++                    (tracksMap, trackingFilters) ->
 +                    val projectedTracks =
 +                        tracksMap.toMutableMap().apply {
 +                            favorites.forEach { row ->
@@ -130722,33 +130795,48 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
 -                    loggedInTrackerIds = trackingFilters.keys,
 -                )
 -            }
+-                .distinctUntilChanged()
+-                .collectLatest { libraryData ->
+-                    mutableState.update { state ->
+-                        state.copy(libraryData = libraryData)
+-                    }
 +                    LibraryData(
-+                        isInitialized = true,
 +                        showSystemCategory = showSystemCategory,
 +                        categories = categories,
 +                        favorites = filteredFavorites,
 +                        tracksMap = projectedTracks,
 +                        loggedInTrackerIds = trackingFilters.keys,
 +                    )
-+                }
+                 }
+-        }
+-
+-        viewModelScope.launchIO {
+-            state
+-                .dropWhile { !it.libraryData.isInitialized }
+-                .map { it.libraryData }
                  .distinctUntilChanged()
-                 .collectLatest { libraryData ->
--                    mutableState.update { state ->
--                        state.copy(libraryData = libraryData)
--                    }
-+                    mutableState.update { state -> state.copy(libraryData = libraryData) }
-                 }
-         }
- 
-@@ -140,19 +180,18 @@ class LibraryViewModel(
-                 }
-                 .collectLatest {
+-                .map { data ->
+-                    data.favorites
+-                        .applyGrouping(data.categories, data.showSystemCategory)
+-                        .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
+-                }
+-                .collectLatest {
++                .collectLatest { data ->
++                    val timing = if (state.value.isLoading) WorkTiming.start("library_prepare") else null
++                    val groups = WorkTiming.measure(timing, "group_and_sort") {
++                        data.favorites
++                            .applyGrouping(data.categories, data.showSystemCategory)
++                            .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
++                    }
                      mutableState.update { state ->
 -                        state.copy(
 -                            isLoading = false,
 -                            groupedFavorites = it,
 -                        )
-+                        state.copy(isLoading = false, groupedFavorites = it)
++                        state.copy(isLoading = false, libraryData = data, groupedFavorites = groups)
++                    }
++                    timing?.mark("state_ready") {
++                        listOf("works" to data.favorites.size, "categories" to groups.size)
                      }
                  }
          }
@@ -130767,7 +130855,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              .onEach { (showCategoryTabs, showMangaCount, showMangaContinueButton) ->
                  mutableState.update { state ->
                      state.copy(
-@@ -164,27 +203,20 @@ class LibraryViewModel(
+@@ -164,27 +220,20 @@ class LibraryViewModel(
              }
              .launchIn(viewModelScope)
  
@@ -130791,7 +130879,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
 -                mutableState.update { state ->
 -                    state.copy(hasActiveFilters = it)
 -                }
-+        combine(getLibraryItemPreferencesFlow(), getTrackingFiltersFlow()) { prefs, trackFilters ->
++        combine(itemPreferences, getTrackingFiltersFlow()) { prefs, trackFilters ->
 +                listOf(
 +                        prefs.filterDownloaded,
 +                        prefs.filterUnread,
@@ -130808,7 +130896,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              .launchIn(viewModelScope)
      }
  
-@@ -195,7 +227,8 @@ class LibraryViewModel(
+@@ -195,7 +244,8 @@ class LibraryViewModel(
      ): List<LibraryItem> {
          val downloadedOnly = preferences.globalFilterDownloaded
          val skipOutsideReleasePeriod = preferences.skipOutsideReleasePeriod
@@ -130818,7 +130906,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
          val filterUnread = preferences.filterUnread
          val filterStarted = preferences.filterStarted
          val filterBookmarked = preferences.filterBookmarked
-@@ -204,8 +237,10 @@ class LibraryViewModel(
+@@ -204,8 +254,10 @@ class LibraryViewModel(
  
          val isNotLoggedInAnyTrack = trackingFilter.isEmpty()
  
@@ -130831,7 +130919,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
          val trackFiltersIsIgnored = includedTracks.isEmpty() && excludedTracks.isEmpty()
  
          val filterFnDownloaded: (LibraryItem) -> Boolean = {
-@@ -225,7 +260,9 @@ class LibraryViewModel(
+@@ -225,7 +277,9 @@ class LibraryViewModel(
          }
  
          val filterFnCompleted: (LibraryItem) -> Boolean = {
@@ -130842,7 +130930,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
          }
  
          val filterFnIntervalCustom: (LibraryItem) -> Boolean = {
-@@ -241,8 +278,10 @@ class LibraryViewModel(
+@@ -241,8 +295,10 @@ class LibraryViewModel(
  
              val mangaTracks = trackMap[item.id].orEmpty().map { it.trackerId }
  
@@ -130855,7 +130943,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  
              !isExcluded && isIncluded
          }
-@@ -268,7 +307,8 @@ class LibraryViewModel(
+@@ -268,7 +324,8 @@ class LibraryViewModel(
                  groupCache.getOrPut(categoryId) { mutableListOf() }.add(item.id)
              }
          }
@@ -130865,7 +130953,22 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              .associateWith { groupCache[it.id]?.toList().orEmpty() }
      }
  
-@@ -306,15 +346,21 @@ class LibraryViewModel(
+@@ -277,10 +334,11 @@ class LibraryViewModel(
+         trackMap: Map<Long, List<Track>>,
+         loggedInTrackerIds: Set<Long>,
+     ): Map<Category, List</* LibraryItem */ Long>> {
++        val lowercaseTitles by lazy {
++            favoritesById.mapValues { (_, item) -> item.libraryManga.manga.title.lowercase() }
++        }
+         val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { manga1, manga2 ->
+-            val title1 = manga1.libraryManga.manga.title.lowercase()
+-            val title2 = manga2.libraryManga.manga.title.lowercase()
+-            title1.compareToWithCollator(title2)
++            lowercaseTitles.getValue(manga1.id).compareToWithCollator(lowercaseTitles.getValue(manga2.id))
+         }
+ 
+         val defaultTrackerScoreSortValue = -1.0
+@@ -306,15 +364,21 @@ class LibraryViewModel(
                      manga1.libraryManga.lastRead.compareTo(manga2.libraryManga.lastRead)
                  }
                  LibrarySort.Type.LastUpdate -> {
@@ -130895,7 +130998,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
                  LibrarySort.Type.TotalChapters -> {
                      manga1.libraryManga.totalChapters.compareTo(manga2.libraryManga.totalChapters)
                  }
-@@ -322,10 +368,14 @@ class LibraryViewModel(
+@@ -322,10 +386,14 @@ class LibraryViewModel(
                      manga1.libraryManga.latestUpload.compareTo(manga2.libraryManga.latestUpload)
                  }
                  LibrarySort.Type.ChapterFetchDate -> {
@@ -130912,7 +131015,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
                  }
                  LibrarySort.Type.TrackerMean -> {
                      val item1Score = trackerScores[manga1.id] ?: defaultTrackerScoreSortValue
-@@ -345,9 +395,11 @@ class LibraryViewModel(
+@@ -345,9 +413,11 @@ class LibraryViewModel(
  
              val manga = value.mapNotNull { favoritesById[it] }
  
@@ -130927,7 +131030,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  
              manga.sortedWith(comparator).map { it.id }
          }
-@@ -360,7 +412,6 @@ class LibraryViewModel(
+@@ -360,7 +430,6 @@ class LibraryViewModel(
              libraryPreferences.localBadge.changes(),
              libraryPreferences.languageBadge.changes(),
              libraryPreferences.autoUpdateMangaRestrictions.changes(),
@@ -130935,7 +131038,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              preferences.downloadedOnly.changes(),
              libraryPreferences.filterDownloaded.changes(),
              libraryPreferences.filterUnread.changes(),
-@@ -374,7 +425,8 @@ class LibraryViewModel(
+@@ -374,7 +443,8 @@ class LibraryViewModel(
                  unreadBadge = it[1] as Boolean,
                  localBadge = it[2] as Boolean,
                  languageBadge = it[3] as Boolean,
@@ -130945,47 +131048,28 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
                  globalFilterDownloaded = it[5] as Boolean,
                  filterDownloaded = it[6] as TriState,
                  filterUnread = it[7] as TriState,
-@@ -388,39 +440,42 @@ class LibraryViewModel(
+@@ -386,45 +456,40 @@ class LibraryViewModel(
+         }
+     }
  
-     private fun getFavoritesFlow(): Flow<List<LibraryItem>> {
+-    private fun getFavoritesFlow(): Flow<List<LibraryItem>> {
++    private fun getFavoritesFlow(): Flow<Pair<List<LibraryItem>, ItemPreferences>> {
          return combine(
 -            getLibraryManga.subscribe(),
-+            getLibraryManga.subscribe().onEach { rows ->
-+                try {
-+                    eu.kanade.tachiyomi.data.profile.ProfileAchievementStore.record(
-+                        Injekt.get(),
-+                        rows,
-+                    )
-+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-+                    throw cancelled
-+                } catch (error: Exception) {
-+                    android.util.Log.w(
-+                        "PolarisProfile",
-+                        "Profile achievements could not be refreshed",
-+                        error,
-+                    )
-+                }
-+            },
-             getLibraryItemPreferencesFlow(),
+-            getLibraryItemPreferencesFlow(),
++            libraryRows,
++            itemPreferences,
              downloadCache.changes,
          ) { libraryManga, preferences, _ ->
-+            val sources = mutableMapOf<Long, Source>()
-             libraryManga.map { manga ->
-+                val source = sources.getOrPut(manga.manga.source) { sourceManager.getOrStub(manga.manga.source) }
-+                val downloadCount = manga.editions.sumOf { downloadManager.getDownloadCount(it) }
-+                val isLocal = manga.manga.isLocal()
-                 LibraryItem(
-                     libraryManga = manga,
+-            libraryManga.map { manga ->
+-                LibraryItem(
+-                    libraryManga = manga,
 -                    downloadCount = downloadManager.getDownloadCount(manga.manga),
-+                    downloadCount = downloadCount,
-                     unreadCount = manga.unreadCount,
+-                    unreadCount = manga.unreadCount,
 -                    isLocal = manga.manga.isLocal(),
 -                    sourceName = sourceManager.getOrStub(manga.manga.source).name.lowercase(),
 -                    sourceLanguage = sourceManager.getOrStub(manga.manga.source).lang,
-+                    isLocal = isLocal,
-+                    sourceName = source.name.lowercase(),
-+                    sourceLanguage = source.lang,
-                     badges = LibraryItem.Badges(
+-                    badges = LibraryItem.Badges(
 -                        downloadCount = if (preferences.downloadBadge) {
 -                            downloadManager.getDownloadCount(manga.manga)
 -                        } else {
@@ -131006,14 +131090,41 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
 -                        } else {
 -                            ""
 -                        },
-+                        downloadCount = if (preferences.downloadBadge) downloadCount else 0,
-+                        unreadCount = if (preferences.unreadBadge) manga.unreadCount else 0,
-+                        isLocal = preferences.localBadge && isLocal,
-+                        sourceLanguage = if (preferences.languageBadge) source.lang else "",
-                     ),
-                 )
+-                    ),
+-                )
++            val sources = mutableMapOf<Long, Source>()
++            val countDownloads = needsLibraryDownloadCounts(
++                preferences.downloadBadge, preferences.globalFilterDownloaded, preferences.filterDownloaded,
++            )
++            val timing = if (state.value.isLoading) WorkTiming.start("library_prepare") else null
++            val items = WorkTiming.measure(timing, "prepare_rows") {
++                libraryManga.map { manga ->
++                    val source = sources.getOrPut(manga.manga.source) { sourceManager.getOrStub(manga.manga.source) }
++                    val downloadCount = if (countDownloads) manga.editions.sumOf { downloadManager.getDownloadCount(it) } else 0
++                    val isLocal = manga.manga.isLocal()
++                    LibraryItem(
++                        libraryManga = manga,
++                        downloadCount = downloadCount,
++                        unreadCount = manga.unreadCount,
++                        isLocal = isLocal,
++                        sourceName = source.name.lowercase(),
++                        sourceLanguage = source.lang,
++                        badges = LibraryItem.Badges(
++                            downloadCount = if (preferences.downloadBadge) downloadCount else 0,
++                            unreadCount = if (preferences.unreadBadge) manga.unreadCount else 0,
++                            isLocal = preferences.localBadge && isLocal,
++                            sourceLanguage = if (preferences.languageBadge) source.lang else "",
++                        ),
++                    )
++                }
              }
-@@ -437,9 +492,12 @@ class LibraryViewModel(
+-        }
++            items to preferences
++        }.distinctUntilChanged()
+     }
+ 
+     /**
+@@ -437,9 +502,12 @@ class LibraryViewModel(
              if (loggedInTrackers.isEmpty()) {
                  flowOf(emptyMap())
              } else {
@@ -131029,7 +131140,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
                  combine(filterFlows) { it.toMap() }
              }
          }
-@@ -452,13 +510,15 @@ class LibraryViewModel(
+@@ -452,13 +520,15 @@ class LibraryViewModel(
       */
      private suspend fun getCommonCategories(mangas: List<Manga>): Collection<Category> {
          if (mangas.isEmpty()) return emptyList()
@@ -131047,7 +131158,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
      }
  
      /**
-@@ -468,14 +528,12 @@ class LibraryViewModel(
+@@ -468,14 +538,12 @@ class LibraryViewModel(
       */
      private suspend fun getMixCategories(mangas: List<Manga>): Collection<Category> {
          if (mangas.isEmpty()) return emptyList()
@@ -131064,7 +131175,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
      fun performDownloadAction(action: DownloadAction) {
          when (action) {
              DownloadAction.NEXT_1_CHAPTER -> downloadNextChapters(1)
-@@ -492,18 +550,14 @@ class LibraryViewModel(
+@@ -492,18 +560,14 @@ class LibraryViewModel(
          val mangas = state.value.selectedManga
          viewModelScope.launchNonCancellable {
              mangas.forEach { manga ->
@@ -131091,7 +131202,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  
                  downloadManager.downloadChapters(manga, chapters)
              }
-@@ -514,34 +568,21 @@ class LibraryViewModel(
+@@ -514,34 +578,21 @@ class LibraryViewModel(
          val mangas = state.value.selectedManga
          viewModelScope.launchNonCancellable {
              mangas.forEach { manga ->
@@ -131131,7 +131242,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
          }
          clearSelection()
      }
-@@ -553,23 +594,30 @@ class LibraryViewModel(
+@@ -553,23 +604,30 @@ class LibraryViewModel(
       * @param deleteFromLibrary whether to delete manga from library.
       * @param deleteChapters whether to delete downloaded chapters.
       */
@@ -131171,7 +131282,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
                          downloadManager.deleteManga(manga, source)
                      }
                  }
-@@ -584,14 +632,20 @@ class LibraryViewModel(
+@@ -584,14 +642,20 @@ class LibraryViewModel(
       * @param addCategories the categories to add for all mangas.
       * @param removeCategories the categories to remove in all mangas.
       */
@@ -131199,7 +131310,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  
                  setMangaCategories.await(manga.id, categoryIds)
              }
-@@ -603,7 +657,8 @@ class LibraryViewModel(
+@@ -603,7 +667,8 @@ class LibraryViewModel(
      }
  
      fun getColumnsForOrientation(isLandscape: Boolean): PreferenceMutableState<Int> {
@@ -131209,7 +131320,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              .asState(viewModelScope)
      }
  
-@@ -625,9 +680,8 @@ class LibraryViewModel(
+@@ -625,9 +690,8 @@ class LibraryViewModel(
  
      fun toggleSelection(category: Category, manga: LibraryManga) {
          mutableState.update { state ->
@@ -131221,7 +131332,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              lastSelectionCategory = category.id.takeIf { newSelection.isNotEmpty() }
              state.copy(selection = newSelection)
          }
-@@ -639,25 +693,27 @@ class LibraryViewModel(
+@@ -639,25 +703,27 @@ class LibraryViewModel(
       */
      fun toggleRangeSelection(category: Category, manga: LibraryManga) {
          mutableState.update { state ->
@@ -131265,7 +131376,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              lastSelectionCategory = category.id
              state.copy(selection = newSelection)
          }
-@@ -666,9 +722,13 @@ class LibraryViewModel(
+@@ -666,9 +732,13 @@ class LibraryViewModel(
      fun selectAll() {
          lastSelectionCategory = null
          mutableState.update { state ->
@@ -131282,7 +131393,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              state.copy(selection = newSelection)
          }
      }
-@@ -676,12 +736,14 @@ class LibraryViewModel(
+@@ -676,12 +746,14 @@ class LibraryViewModel(
      fun invertSelection() {
          lastSelectionCategory = null
          mutableState.update { state ->
@@ -131303,7 +131414,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
              state.copy(selection = newSelection)
          }
      }
-@@ -691,10 +753,10 @@ class LibraryViewModel(
+@@ -691,10 +763,10 @@ class LibraryViewModel(
      }
  
      fun updateActiveCategoryIndex(index: Int) {
@@ -131318,7 +131429,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  
          libraryPreferences.lastUsedCategory.set(newIndex)
      }
-@@ -711,8 +773,8 @@ class LibraryViewModel(
+@@ -711,8 +783,8 @@ class LibraryViewModel(
              val common = getCommonCategories(mangaList)
              // Get indexes of the mix categories to preselect.
              val mix = getMixCategories(mangaList)
@@ -131329,7 +131440,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
                      when (it) {
                          in common -> CheckboxState.State.Checked(it)
                          in mix -> CheckboxState.TriState.Exclude(it)
-@@ -734,6 +796,7 @@ class LibraryViewModel(
+@@ -734,6 +806,7 @@ class LibraryViewModel(
  
      sealed interface Dialog {
          data object SettingsSheet : Dialog
@@ -131337,7 +131448,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
          data class ChangeCategory(
              val manga: List<Manga>,
              val initialSelection: List<CheckboxState<Category>>,
-@@ -749,7 +812,6 @@ class LibraryViewModel(
+@@ -749,7 +822,6 @@ class LibraryViewModel(
          val localBadge: Boolean,
          val languageBadge: Boolean,
          val skipOutsideReleasePeriod: Boolean,
@@ -131345,7 +131456,15 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
          val globalFilterDownloaded: Boolean,
          val filterDownloaded: TriState,
          val filterUnread: TriState,
-@@ -788,10 +850,11 @@ class LibraryViewModel(
+@@ -761,7 +833,6 @@ class LibraryViewModel(
+ 
+     @Immutable
+     data class LibraryData(
+-        val isInitialized: Boolean = false,
+         val showSystemCategory: Boolean = false,
+         val categories: List<Category> = emptyList(),
+         val favorites: List<LibraryItem> = emptyList(),
+@@ -788,10 +859,11 @@ class LibraryViewModel(
      ) {
          val displayedCategories: List<Category> = groupedFavorites.keys.toList()
  
@@ -131361,7 +131480,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  
          val activeCategory: Category? = displayedCategories.getOrNull(coercedActiveCategoryIndex)
  
-@@ -799,7 +862,9 @@ class LibraryViewModel(
+@@ -799,7 +871,9 @@ class LibraryViewModel(
  
          val selectionMode = selection.isNotEmpty()
  
@@ -131372,7 +131491,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
  
          fun getItemsForCategoryId(categoryId: Long?): List<LibraryItem> {
              if (categoryId == null) return emptyList()
-@@ -812,7 +877,9 @@ class LibraryViewModel(
+@@ -812,7 +886,9 @@ class LibraryViewModel(
          }
  
          fun getItemCountForCategory(category: Category): Int? {
@@ -131383,7 +131502,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..95cf8762c4846807a4ad17932d0a729e
          }
  
          fun getToolbarTitle(
-@@ -820,17 +887,18 @@ class LibraryViewModel(
+@@ -820,17 +896,18 @@ class LibraryViewModel(
              defaultCategoryTitle: String,
              page: Int,
          ): LibraryToolbarTitle {
@@ -194760,6 +194879,29 @@ index 0000000000000000000000000000000000000000..a588cab741e6f0efe0ed7e61933cf9bc
 +        }
 +        assertFalse(DocumentFormat.fromName("BOOK.EPUB") == null)
 +        assertNull(DocumentFormat.fromName("installer.apk"))
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/library/LibraryDownloadCountsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/library/LibraryDownloadCountsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4331cc84be1946d9c10b968f2a8876d8609de538
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/ui/library/LibraryDownloadCountsTest.kt
+@@ -0,0 +1,17 @@
++package eu.kanade.tachiyomi.ui.library
++
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++import tachiyomi.core.common.preference.TriState
++
++class LibraryDownloadCountsTest {
++    @Test
++    fun `download counts are only needed for badges and download filters`() {
++        assertFalse(needsLibraryDownloadCounts(false, false, TriState.DISABLED))
++        assertTrue(needsLibraryDownloadCounts(true, false, TriState.DISABLED))
++        assertTrue(needsLibraryDownloadCounts(false, true, TriState.DISABLED))
++        assertTrue(needsLibraryDownloadCounts(false, false, TriState.ENABLED_IS))
++        assertTrue(needsLibraryDownloadCounts(false, false, TriState.ENABLED_NOT))
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/manga/MangaChapterSequenceTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/manga/MangaChapterSequenceTest.kt
