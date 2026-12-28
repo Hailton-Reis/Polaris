@@ -130635,7 +130635,7 @@ index 50f5ee9b8757ed06754b6a9b668efe17d042f649..57f1f7e75c134c3dadb8683d91e18204
          }
  
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryViewModel.kt
-index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e9429230ad6040 100644
+index a52f2fb18bdff864073aa61750807c5b766d3b5a..dcf46c48034d10406ddcef04b7a22005583df6c0 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/library/LibraryViewModel.kt
 @@ -14,24 +14,32 @@ import eu.kanade.domain.manga.interactor.UpdateManga
@@ -130688,7 +130688,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
  
  class LibraryViewModel(
      private val getLibraryManga: GetLibraryManga = Injekt.get(),
-@@ -87,72 +99,116 @@ class LibraryViewModel(
+@@ -87,72 +99,119 @@ class LibraryViewModel(
      private val trackerManager: TrackerManager = Injekt.get(),
  ) : StateViewModel<LibraryViewModel.State>(State()) {
  
@@ -130699,6 +130699,9 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
 +    private val itemPreferences = getLibraryItemPreferencesFlow()
 +        .distinctUntilChanged()
 +        .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
++    private val displayModeState by lazy { libraryPreferences.displayMode.asState(viewModelScope) }
++    private val landscapeColumnsState by lazy { libraryPreferences.landscapeColumns.asState(viewModelScope) }
++    private val portraitColumnsState by lazy { libraryPreferences.portraitColumns.asState(viewModelScope) }
 +
 +    internal val possibleDuplicates = Injekt.get<LibraryWorkRepository>().subscribeFavorites()
 +        .map { favorites -> LibraryDuplicateReview.suggestions(favorites.filter { !it.isLocal() }) }
@@ -130855,7 +130858,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
              .onEach { (showCategoryTabs, showMangaCount, showMangaContinueButton) ->
                  mutableState.update { state ->
                      state.copy(
-@@ -164,27 +220,20 @@ class LibraryViewModel(
+@@ -164,27 +223,20 @@ class LibraryViewModel(
              }
              .launchIn(viewModelScope)
  
@@ -130896,7 +130899,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
              .launchIn(viewModelScope)
      }
  
-@@ -195,7 +244,8 @@ class LibraryViewModel(
+@@ -195,7 +247,8 @@ class LibraryViewModel(
      ): List<LibraryItem> {
          val downloadedOnly = preferences.globalFilterDownloaded
          val skipOutsideReleasePeriod = preferences.skipOutsideReleasePeriod
@@ -130906,7 +130909,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          val filterUnread = preferences.filterUnread
          val filterStarted = preferences.filterStarted
          val filterBookmarked = preferences.filterBookmarked
-@@ -204,8 +254,10 @@ class LibraryViewModel(
+@@ -204,8 +257,10 @@ class LibraryViewModel(
  
          val isNotLoggedInAnyTrack = trackingFilter.isEmpty()
  
@@ -130919,7 +130922,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          val trackFiltersIsIgnored = includedTracks.isEmpty() && excludedTracks.isEmpty()
  
          val filterFnDownloaded: (LibraryItem) -> Boolean = {
-@@ -225,7 +277,9 @@ class LibraryViewModel(
+@@ -225,7 +280,9 @@ class LibraryViewModel(
          }
  
          val filterFnCompleted: (LibraryItem) -> Boolean = {
@@ -130930,7 +130933,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          }
  
          val filterFnIntervalCustom: (LibraryItem) -> Boolean = {
-@@ -241,8 +295,10 @@ class LibraryViewModel(
+@@ -241,8 +298,10 @@ class LibraryViewModel(
  
              val mangaTracks = trackMap[item.id].orEmpty().map { it.trackerId }
  
@@ -130943,8 +130946,18 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
  
              !isExcluded && isIncluded
          }
-@@ -268,7 +324,8 @@ class LibraryViewModel(
-                 groupCache.getOrPut(categoryId) { mutableListOf() }.add(item.id)
+@@ -261,26 +320,28 @@ class LibraryViewModel(
+     private fun List<LibraryItem>.applyGrouping(
+         categories: List<Category>,
+         showSystemCategory: Boolean,
+-    ): Map<Category, List</* LibraryItem */ Long>> {
+-        val groupCache = mutableMapOf</* Category */ Long, MutableList</* LibraryItem */ Long>>()
++    ): Map<Category, List<LibraryItem>> {
++        val groupCache = mutableMapOf<Long, MutableList<LibraryItem>>()
+         forEach { item ->
+             item.libraryManga.categories.forEach { categoryId ->
+-                groupCache.getOrPut(categoryId) { mutableListOf() }.add(item.id)
++                groupCache.getOrPut(categoryId) { mutableListOf() }.add(item)
              }
          }
 -        return categories.filter { showSystemCategory || !it.isSystemCategory }
@@ -130953,10 +130966,13 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
              .associateWith { groupCache[it.id]?.toList().orEmpty() }
      }
  
-@@ -277,10 +334,11 @@ class LibraryViewModel(
+-    private fun Map<Category, List</* LibraryItem */ Long>>.applySort(
++    private fun Map<Category, List<LibraryItem>>.applySort(
+         favoritesById: Map<Long, LibraryItem>,
          trackMap: Map<Long, List<Track>>,
          loggedInTrackerIds: Set<Long>,
-     ): Map<Category, List</* LibraryItem */ Long>> {
+-    ): Map<Category, List</* LibraryItem */ Long>> {
++    ): Map<Category, List<LibraryItem>> {
 +        val lowercaseTitles by lazy {
 +            favoritesById.mapValues { (_, item) -> item.libraryManga.manga.title.lowercase() }
 +        }
@@ -130968,7 +130984,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          }
  
          val defaultTrackerScoreSortValue = -1.0
-@@ -306,15 +364,21 @@ class LibraryViewModel(
+@@ -306,15 +367,21 @@ class LibraryViewModel(
                      manga1.libraryManga.lastRead.compareTo(manga2.libraryManga.lastRead)
                  }
                  LibrarySort.Type.LastUpdate -> {
@@ -130998,7 +131014,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
                  LibrarySort.Type.TotalChapters -> {
                      manga1.libraryManga.totalChapters.compareTo(manga2.libraryManga.totalChapters)
                  }
-@@ -322,10 +386,14 @@ class LibraryViewModel(
+@@ -322,10 +389,14 @@ class LibraryViewModel(
                      manga1.libraryManga.latestUpload.compareTo(manga2.libraryManga.latestUpload)
                  }
                  LibrarySort.Type.ChapterFetchDate -> {
@@ -131015,10 +131031,12 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
                  }
                  LibrarySort.Type.TrackerMean -> {
                      val item1Score = trackerScores[manga1.id] ?: defaultTrackerScoreSortValue
-@@ -345,9 +413,11 @@ class LibraryViewModel(
+@@ -343,13 +414,13 @@ class LibraryViewModel(
+                 return@mapValues value.shuffled(Random(libraryPreferences.randomSortSeed.get()))
+             }
  
-             val manga = value.mapNotNull { favoritesById[it] }
- 
+-            val manga = value.mapNotNull { favoritesById[it] }
+-
 -            val comparator = key.sort.comparator()
 -                .let { if (key.sort.isAscending) it else it.reversed() }
 -                .thenComparator(sortAlphabetically)
@@ -131028,9 +131046,12 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
 +                    .let { if (key.sort.isAscending) it else it.reversed() }
 +                    .thenComparator(sortAlphabetically)
  
-             manga.sortedWith(comparator).map { it.id }
+-            manga.sortedWith(comparator).map { it.id }
++            value.sortedWith(comparator)
          }
-@@ -360,7 +430,6 @@ class LibraryViewModel(
+     }
+ 
+@@ -360,7 +431,6 @@ class LibraryViewModel(
              libraryPreferences.localBadge.changes(),
              libraryPreferences.languageBadge.changes(),
              libraryPreferences.autoUpdateMangaRestrictions.changes(),
@@ -131038,7 +131059,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
              preferences.downloadedOnly.changes(),
              libraryPreferences.filterDownloaded.changes(),
              libraryPreferences.filterUnread.changes(),
-@@ -374,7 +443,8 @@ class LibraryViewModel(
+@@ -374,7 +444,8 @@ class LibraryViewModel(
                  unreadBadge = it[1] as Boolean,
                  localBadge = it[2] as Boolean,
                  languageBadge = it[3] as Boolean,
@@ -131048,7 +131069,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
                  globalFilterDownloaded = it[5] as Boolean,
                  filterDownloaded = it[6] as TriState,
                  filterUnread = it[7] as TriState,
-@@ -386,45 +456,40 @@ class LibraryViewModel(
+@@ -386,45 +457,40 @@ class LibraryViewModel(
          }
      }
  
@@ -131124,7 +131145,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
      }
  
      /**
-@@ -437,9 +502,12 @@ class LibraryViewModel(
+@@ -437,9 +503,12 @@ class LibraryViewModel(
              if (loggedInTrackers.isEmpty()) {
                  flowOf(emptyMap())
              } else {
@@ -131140,7 +131161,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
                  combine(filterFlows) { it.toMap() }
              }
          }
-@@ -452,13 +520,15 @@ class LibraryViewModel(
+@@ -452,13 +521,15 @@ class LibraryViewModel(
       */
      private suspend fun getCommonCategories(mangas: List<Manga>): Collection<Category> {
          if (mangas.isEmpty()) return emptyList()
@@ -131158,7 +131179,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
      }
  
      /**
-@@ -468,14 +538,12 @@ class LibraryViewModel(
+@@ -468,14 +539,12 @@ class LibraryViewModel(
       */
      private suspend fun getMixCategories(mangas: List<Manga>): Collection<Category> {
          if (mangas.isEmpty()) return emptyList()
@@ -131175,7 +131196,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
      fun performDownloadAction(action: DownloadAction) {
          when (action) {
              DownloadAction.NEXT_1_CHAPTER -> downloadNextChapters(1)
-@@ -492,18 +560,14 @@ class LibraryViewModel(
+@@ -492,18 +561,14 @@ class LibraryViewModel(
          val mangas = state.value.selectedManga
          viewModelScope.launchNonCancellable {
              mangas.forEach { manga ->
@@ -131202,7 +131223,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
  
                  downloadManager.downloadChapters(manga, chapters)
              }
-@@ -514,34 +578,21 @@ class LibraryViewModel(
+@@ -514,34 +579,21 @@ class LibraryViewModel(
          val mangas = state.value.selectedManga
          viewModelScope.launchNonCancellable {
              mangas.forEach { manga ->
@@ -131242,7 +131263,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          }
          clearSelection()
      }
-@@ -553,23 +604,30 @@ class LibraryViewModel(
+@@ -553,23 +605,30 @@ class LibraryViewModel(
       * @param deleteFromLibrary whether to delete manga from library.
       * @param deleteChapters whether to delete downloaded chapters.
       */
@@ -131282,7 +131303,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
                          downloadManager.deleteManga(manga, source)
                      }
                  }
-@@ -584,14 +642,20 @@ class LibraryViewModel(
+@@ -584,28 +643,30 @@ class LibraryViewModel(
       * @param addCategories the categories to add for all mangas.
       * @param removeCategories the categories to remove in all mangas.
       */
@@ -131310,17 +131331,24 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
  
                  setMangaCategories.await(manga.id, categoryIds)
              }
-@@ -603,7 +667,8 @@ class LibraryViewModel(
+         }
      }
  
-     fun getColumnsForOrientation(isLandscape: Boolean): PreferenceMutableState<Int> {
+-    fun getDisplayMode(): PreferenceMutableState<LibraryDisplayMode> {
+-        return libraryPreferences.displayMode.asState(viewModelScope)
+-    }
++    fun getDisplayMode(): PreferenceMutableState<LibraryDisplayMode> = displayModeState
+ 
+-    fun getColumnsForOrientation(isLandscape: Boolean): PreferenceMutableState<Int> {
 -        return (if (isLandscape) libraryPreferences.landscapeColumns else libraryPreferences.portraitColumns)
-+        return (if (isLandscape) libraryPreferences.landscapeColumns
-+            else libraryPreferences.portraitColumns)
-             .asState(viewModelScope)
-     }
+-            .asState(viewModelScope)
+-    }
++    fun getColumnsForOrientation(isLandscape: Boolean): PreferenceMutableState<Int> =
++        if (isLandscape) landscapeColumnsState else portraitColumnsState
  
-@@ -625,9 +690,8 @@ class LibraryViewModel(
+     fun getRandomLibraryItemForCurrentCategory(): LibraryItem? {
+         val state = state.value
+@@ -625,9 +686,8 @@ class LibraryViewModel(
  
      fun toggleSelection(category: Category, manga: LibraryManga) {
          mutableState.update { state ->
@@ -131332,7 +131360,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
              lastSelectionCategory = category.id.takeIf { newSelection.isNotEmpty() }
              state.copy(selection = newSelection)
          }
-@@ -639,25 +703,27 @@ class LibraryViewModel(
+@@ -639,25 +699,27 @@ class LibraryViewModel(
       */
      fun toggleRangeSelection(category: Category, manga: LibraryManga) {
          mutableState.update { state ->
@@ -131376,7 +131404,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
              lastSelectionCategory = category.id
              state.copy(selection = newSelection)
          }
-@@ -666,9 +732,13 @@ class LibraryViewModel(
+@@ -666,9 +728,13 @@ class LibraryViewModel(
      fun selectAll() {
          lastSelectionCategory = null
          mutableState.update { state ->
@@ -131393,7 +131421,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
              state.copy(selection = newSelection)
          }
      }
-@@ -676,12 +746,14 @@ class LibraryViewModel(
+@@ -676,12 +742,14 @@ class LibraryViewModel(
      fun invertSelection() {
          lastSelectionCategory = null
          mutableState.update { state ->
@@ -131414,7 +131442,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
              state.copy(selection = newSelection)
          }
      }
-@@ -691,10 +763,10 @@ class LibraryViewModel(
+@@ -691,10 +759,10 @@ class LibraryViewModel(
      }
  
      fun updateActiveCategoryIndex(index: Int) {
@@ -131429,7 +131457,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
  
          libraryPreferences.lastUsedCategory.set(newIndex)
      }
-@@ -711,8 +783,8 @@ class LibraryViewModel(
+@@ -711,8 +779,8 @@ class LibraryViewModel(
              val common = getCommonCategories(mangaList)
              // Get indexes of the mix categories to preselect.
              val mix = getMixCategories(mangaList)
@@ -131440,7 +131468,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
                      when (it) {
                          in common -> CheckboxState.State.Checked(it)
                          in mix -> CheckboxState.TriState.Exclude(it)
-@@ -734,6 +806,7 @@ class LibraryViewModel(
+@@ -734,6 +802,7 @@ class LibraryViewModel(
  
      sealed interface Dialog {
          data object SettingsSheet : Dialog
@@ -131448,7 +131476,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          data class ChangeCategory(
              val manga: List<Manga>,
              val initialSelection: List<CheckboxState<Category>>,
-@@ -749,7 +822,6 @@ class LibraryViewModel(
+@@ -749,7 +818,6 @@ class LibraryViewModel(
          val localBadge: Boolean,
          val languageBadge: Boolean,
          val skipOutsideReleasePeriod: Boolean,
@@ -131456,7 +131484,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          val globalFilterDownloaded: Boolean,
          val filterDownloaded: TriState,
          val filterUnread: TriState,
-@@ -761,7 +833,6 @@ class LibraryViewModel(
+@@ -761,7 +829,6 @@ class LibraryViewModel(
  
      @Immutable
      data class LibraryData(
@@ -131464,7 +131492,12 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          val showSystemCategory: Boolean = false,
          val categories: List<Category> = emptyList(),
          val favorites: List<LibraryItem> = emptyList(),
-@@ -788,10 +859,11 @@ class LibraryViewModel(
+@@ -784,14 +851,15 @@ class LibraryViewModel(
+         val dialog: Dialog? = null,
+         val libraryData: LibraryData = LibraryData(),
+         private val activeCategoryIndex: Int = 0,
+-        private val groupedFavorites: Map<Category, List</* LibraryItem */ Long>> = emptyMap(),
++        private val groupedFavorites: Map<Category, List<LibraryItem>> = emptyMap(),
      ) {
          val displayedCategories: List<Category> = groupedFavorites.keys.toList()
  
@@ -131480,7 +131513,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
  
          val activeCategory: Category? = displayedCategories.getOrNull(coercedActiveCategoryIndex)
  
-@@ -799,7 +871,9 @@ class LibraryViewModel(
+@@ -799,7 +867,9 @@ class LibraryViewModel(
  
          val selectionMode = selection.isNotEmpty()
  
@@ -131491,7 +131524,12 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
  
          fun getItemsForCategoryId(categoryId: Long?): List<LibraryItem> {
              if (categoryId == null) return emptyList()
-@@ -812,7 +886,9 @@ class LibraryViewModel(
+@@ -808,11 +878,13 @@ class LibraryViewModel(
+         }
+ 
+         fun getItemsForCategory(category: Category): List<LibraryItem> {
+-            return groupedFavorites[category].orEmpty().mapNotNull { libraryData.favoritesById[it] }
++            return groupedFavorites[category].orEmpty()
          }
  
          fun getItemCountForCategory(category: Category): Int? {
@@ -131502,7 +131540,7 @@ index a52f2fb18bdff864073aa61750807c5b766d3b5a..79d9778100465c379ee70b8324e94292
          }
  
          fun getToolbarTitle(
-@@ -820,17 +896,18 @@ class LibraryViewModel(
+@@ -820,17 +892,18 @@ class LibraryViewModel(
              defaultCategoryTitle: String,
              page: Int,
          ): LibraryToolbarTitle {
@@ -194879,6 +194917,56 @@ index 0000000000000000000000000000000000000000..a588cab741e6f0efe0ed7e61933cf9bc
 +        }
 +        assertFalse(DocumentFormat.fromName("BOOK.EPUB") == null)
 +        assertNull(DocumentFormat.fromName("installer.apk"))
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/library/LibraryCategoryItemsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/library/LibraryCategoryItemsTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a0f4e3acd34d514a85951e925fb9c8b9552a0a38
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/ui/library/LibraryCategoryItemsTest.kt
+@@ -0,0 +1,44 @@
++package eu.kanade.tachiyomi.ui.library
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertSame
++import org.junit.jupiter.api.Test
++import tachiyomi.domain.category.model.Category
++import tachiyomi.domain.library.model.LibraryManga
++import tachiyomi.domain.manga.model.Manga
++
++class LibraryCategoryItemsTest {
++    @Test
++    fun `selection and category switches reuse the ordered items in each category`() {
++        val reading = Category(1, "Lendo", 1, 0)
++        val finished = Category(2, "Finalizado", 2, 0)
++        val shared = item(10, listOf(1, 2))
++        val readingItems = listOf(item(20, listOf(1)), shared)
++        val finishedItems = listOf(shared)
++        val library = LibraryViewModel.State(
++            showMangaCount = true,
++            groupedFavorites = linkedMapOf(reading to readingItems, finished to finishedItems),
++        )
++
++        assertSame(readingItems, library.getItemsForCategory(reading))
++        assertSame(finishedItems, library.getItemsForCategoryId(finished.id))
++        assertEquals(2, library.getItemCountForCategory(reading))
++        val selected = library.copy(selection = setOf(shared.id))
++        assertSame(readingItems, selected.getItemsForCategoryId(reading.id))
++        assertSame(finishedItems, selected.getItemsForCategory(finished))
++    }
++
++    private fun item(id: Long, categoryIds: List<Long>): LibraryItem {
++        val row = LibraryManga(
++            manga = Manga.create().copy(id = id),
++            categories = categoryIds,
++            totalChapters = 0,
++            readCount = 0,
++            bookmarkCount = 0,
++            latestUpload = 0,
++            chapterFetchedAt = 0,
++            lastRead = 0,
++        )
++        return LibraryItem(row, 0, 0, false, "source", "pt-BR", LibraryItem.Badges(0, 0, false, "pt-BR"))
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/library/LibraryDownloadCountsTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/library/LibraryDownloadCountsTest.kt
