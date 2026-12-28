@@ -124101,6 +124101,55 @@ index 0000000000000000000000000000000000000000..5f26b8fbf3a39bba3df19e7135f10537
 +            )
 +        }
 +}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/PopularWorks.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/PopularWorks.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..62f66d1139581b75507c80700e63376d211d7ea1
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/PopularWorks.kt
+@@ -0,0 +1,43 @@
++package eu.kanade.tachiyomi.source.selection
++
++internal object PopularWorks {
++    data class Catalog(val provider: String, val entries: List<WorkSearchHit>)
++
++    data class Result(val work: WorkSearchGroup, val providerCount: Int, val averageRank: Double)
++
++    fun rank(
++        catalogs: List<Catalog>,
++        favorites: List<WorkSearchHit>,
++        visibility: AdultContentFilter.Visibility,
++    ): List<Result> {
++        val votes = mutableMapOf<Pair<Long, String>, MutableMap<String, Double>>()
++        val entries = catalogs.flatMap { catalog ->
++            val unique = catalog.entries.distinctBy { it.manga.url }
++            unique.filterIndexed { index, hit ->
++                if (!visibility.allows(hit.manga)) return@filterIndexed false
++                val positions = votes.getOrPut(hit.manga.source to hit.manga.url) { mutableMapOf() }
++                // Compare relative positions. An extension listing 10 works has the same weight as one listing 20.
++                val score = (unique.size - index).toDouble() / unique.size
++                positions.merge(catalog.provider, score, ::maxOf)
++                true
++            }
++        }
++        val visibleFavorites = favorites.filter { visibility.allows(it.manga) }
++        return WorkSearchGrouping.group(entries, visibleFavorites)
++            .map { group ->
++                val providers = mutableMapOf<String, Double>()
++                group.editions.forEach { hit ->
++                    votes[hit.manga.source to hit.manga.url].orEmpty().forEach { (provider, score) ->
++                        providers.merge(provider, score, ::maxOf)
++                    }
++                }
++                Result(group, providers.size, providers.values.average())
++            }
++            .sortedWith(
++                compareByDescending<Result> { it.providerCount }
++                    .thenByDescending { it.averageRank }
++                    .thenBy { it.work.representative.title.lowercase() }
++                    .thenBy { it.work.key },
++            )
++    }
++}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ReviewedLibraryTitles.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..100b9a149998c3fdbfbcba7b40217f4ee53c6af0
@@ -126254,10 +126303,10 @@ index 0000000000000000000000000000000000000000..cc0a035eeb2aafe56884261334e70326
 +    return if (automaticAstratoons && configured.none { it.origin.host == builtin.origin.host }) configured + builtin else configured
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/BrowseTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/BrowseTab.kt
-index c666b8258be974fb958391669b643d920e9de325..0391c91bba1c853e839179cfefddfdfe36383e00 100644
+index c666b8258be974fb958391669b643d920e9de325..7af63d4f709c4040e146d0f1a67d17a633f3ee87 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/BrowseTab.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/BrowseTab.kt
-@@ -11,6 +11,11 @@ import androidx.compose.runtime.getValue
+@@ -11,11 +11,17 @@ import androidx.compose.runtime.getValue
  import androidx.compose.ui.platform.LocalContext
  import androidx.lifecycle.viewmodel.compose.viewModel
  import cafe.adriel.voyager.navigator.Navigator
@@ -126269,7 +126318,13 @@ index c666b8258be974fb958391669b643d920e9de325..0391c91bba1c853e839179cfefddfdfe
  import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
  import cafe.adriel.voyager.navigator.tab.TabOptions
  import eu.kanade.presentation.components.TabbedScreen
-@@ -59,41 +64,33 @@ data object BrowseTab : Tab {
+ import eu.kanade.presentation.util.Tab
+ import eu.kanade.tachiyomi.R
++import eu.kanade.tachiyomi.ui.browse.discovery.discoveryTab
+ import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsViewModel
+ import eu.kanade.tachiyomi.ui.browse.extension.extensionsTab
+ import eu.kanade.tachiyomi.ui.browse.migration.sources.migrateSourceTab
+@@ -59,41 +65,39 @@ data object BrowseTab : Tab {
      override fun Content() {
          val context = LocalContext.current
  
@@ -126304,8 +126359,10 @@ index c666b8258be974fb958391669b643d920e9de325..0391c91bba1c853e839179cfefddfdfe
 -        val novelSearchQuery by novelsViewModel.searchQuery.collectAsState()
 -
 +        val sources = sourcesTab()
++        val pager = rememberPagerState { 2 }
++        val discovery = discoveryTab(active = pager.settledPage == 1)
          TabbedScreen(
--            titleRes = MR.strings.browse,
+             titleRes = MR.strings.browse,
 -            tabs = tabs,
 -            state = state,
 -            searchQuery = when (state.currentPage) {
@@ -126319,8 +126376,11 @@ index c666b8258be974fb958391669b643d920e9de325..0391c91bba1c853e839179cfefddfdfe
 -                    3 -> novelsViewModel.search(query)
 -                }
 -            },
-+            titleRes = MR.strings.label_sources,
-+            tabs = listOf(sources.copy(actions = sources.actions + additionalActions)),
++            state = pager,
++            tabs = listOf(
++                sources.copy(actions = sources.actions + additionalActions),
++                discovery,
++            ),
          )
          LaunchedEffect(Unit) {
              switchToExtensionTabChannel.receiveAsFlow()
@@ -126333,7 +126393,7 @@ index c666b8258be974fb958391669b643d920e9de325..0391c91bba1c853e839179cfefddfdfe
          }
  
          LaunchedEffect(Unit) {
-@@ -101,3 +98,39 @@ data object BrowseTab : Tab {
+@@ -101,3 +105,39 @@ data object BrowseTab : Tab {
          }
      }
  }
@@ -126371,6 +126431,358 @@ index c666b8258be974fb958391669b643d920e9de325..0391c91bba1c853e839179cfefddfdfe
 +            navigateUp = { navigator.pop() },
 +            onChangeSearchQuery = novels::search,
 +        )
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/discovery/DiscoveryTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/discovery/DiscoveryTab.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..63ed1c5c24584be15e9d28239297713eaeddd335
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/discovery/DiscoveryTab.kt
+@@ -0,0 +1,112 @@
++package eu.kanade.tachiyomi.ui.browse.discovery
++
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.material3.LinearProgressIndicator
++import androidx.compose.material3.ListItem
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.collectAsState
++import androidx.compose.runtime.getValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.viewmodel.compose.viewModel
++import cafe.adriel.voyager.navigator.LocalNavigator
++import cafe.adriel.voyager.navigator.currentOrThrow
++import eu.kanade.presentation.components.TabContent
++import eu.kanade.presentation.manga.components.MangaCover
++import eu.kanade.tachiyomi.ui.manga.MangaScreen
++import tachiyomi.domain.manga.model.asMangaCover
++import tachiyomi.i18n.at.ATMR
++import tachiyomi.presentation.core.i18n.stringResource
++
++@Composable
++internal fun discoveryTab(active: Boolean): TabContent {
++    val navigator = LocalNavigator.currentOrThrow
++    return TabContent(titleRes = ATMR.strings.discovery_title) { padding, snackbar ->
++        val model = viewModel<DiscoveryViewModel>()
++        val state by model.state.collectAsState()
++        val openError = stringResource(ATMR.strings.discovery_open_error)
++        LaunchedEffect(model, active) {
++            if (active) {
++                model.start()
++                model.failures.collect { snackbar.showSnackbar(openError) }
++            }
++        }
++
++        LazyColumn(contentPadding = padding) {
++            item {
++                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
++                    Text(
++                        stringResource(ATMR.strings.discovery_popular),
++                        style = MaterialTheme.typography.titleLarge,
++                    )
++                    if (!state.offline && state.total > 0) {
++                        Text(
++                            stringResource(ATMR.strings.discovery_coverage, state.checked, state.total, state.providers),
++                            style = MaterialTheme.typography.bodyMedium,
++                        )
++                    }
++                    if (state.loading) {
++                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
++                    }
++                    val status = when {
++                        state.offline -> ATMR.strings.discovery_offline
++                        state.loading || state.results.isNotEmpty() -> null
++                        state.total == 0 -> ATMR.strings.discovery_no_sources
++                        else -> ATMR.strings.discovery_no_results
++                    }
++                    if (status != null) {
++                        Text(stringResource(status), Modifier.padding(top = 8.dp))
++                    }
++                    if (!state.offline && state.total > 0 && !state.loading) {
++                        OutlinedButton(model::next, Modifier.padding(top = 8.dp)) {
++                            Text(
++                                stringResource(
++                                    if (state.checked < state.total) ATMR.strings.discovery_more
++                                    else ATMR.strings.discovery_refresh,
++                                ),
++                            )
++                        }
++                    }
++                }
++            }
++            itemsIndexed(state.results, key = { _, result -> result.work.key }) { index, result ->
++                val manga = result.work.representative
++                ListItem(
++                    supportingContent = {
++                        Text(
++                            if (result.providerCount == 1) {
++                                stringResource(ATMR.strings.discovery_one_provider)
++                            } else {
++                                stringResource(ATMR.strings.discovery_providers, result.providerCount)
++                            },
++                        )
++                    },
++                    leadingContent = {
++                        MangaCover.Book(data = manga.asMangaCover(), modifier = Modifier.width(42.dp))
++                    },
++                    modifier = Modifier.clickable(enabled = active && !state.opening, role = Role.Button) {
++                        model.open(result) { id -> navigator.push(MangaScreen(id, true)) }
++                    },
++                ) {
++                    Text(
++                        stringResource(ATMR.strings.discovery_rank_title, index + 1, manga.title),
++                        maxLines = 2,
++                        overflow = TextOverflow.Ellipsis,
++                    )
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/discovery/DiscoveryViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/discovery/DiscoveryViewModel.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f141802e1ba9e7e90570ab70d8541ce54bcb60e7
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/discovery/DiscoveryViewModel.kt
+@@ -0,0 +1,228 @@
++package eu.kanade.tachiyomi.ui.browse.discovery
++
++import android.util.Log
++import androidx.lifecycle.ViewModel
++import androidx.lifecycle.viewModelScope
++import eu.kanade.domain.base.BasePreferences
++import eu.kanade.domain.source.service.SourcePreferences
++import eu.kanade.tachiyomi.source.INovelSource
++import eu.kanade.tachiyomi.source.online.HttpSource
++import eu.kanade.tachiyomi.source.selection.AdultContentFilter
++import eu.kanade.tachiyomi.source.selection.LibrarySourceCalls
++import eu.kanade.tachiyomi.source.selection.PopularWorks
++import eu.kanade.tachiyomi.source.selection.UnifiedWorkSearch
++import eu.kanade.tachiyomi.source.selection.WorkSearchHit
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitAll
++import kotlinx.coroutines.channels.Channel
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.receiveAsFlow
++import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.isActive
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.sync.Semaphore
++import kotlinx.coroutines.sync.withPermit
++import kotlinx.coroutines.withContext
++import kotlinx.coroutines.withTimeoutOrNull
++import mihon.domain.manga.model.toDomainManga
++import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
++import tachiyomi.domain.manga.interactor.NetworkToLocalManga
++import tachiyomi.domain.manga.repository.MangaRepository
++import tachiyomi.domain.manga.model.WorkSources
++import tachiyomi.domain.source.model.StubSource
++import tachiyomi.domain.source.service.SourceManager
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
++
++internal class DiscoveryViewModel(
++    private val sourceManager: SourceManager = Injekt.get(),
++    private val sourcePreferences: SourcePreferences = Injekt.get(),
++    private val basePreferences: BasePreferences = Injekt.get(),
++    private val visibility: AdultContentFilter = Injekt.get(),
++    private val repository: MangaRepository = Injekt.get(),
++    private val networkToLocal: NetworkToLocalManga = Injekt.get(),
++) : ViewModel() {
++    data class State(
++        val results: List<PopularWorks.Result> = emptyList(),
++        val checked: Int = 0,
++        val total: Int = 0,
++        val providers: Int = 0,
++        val loading: Boolean = true,
++        val offline: Boolean = false,
++        val opening: Boolean = false,
++    )
++
++    private val mutableState = MutableStateFlow(State())
++    val state = mutableState.asStateFlow()
++    private val openFailures = Channel<Unit>(Channel.CONFLATED)
++    val failures = openFailures.receiveAsFlow()
++    private var eligible = emptyList<HttpSource>()
++    private var observed: Job? = null
++    private var loading: Job? = null
++    private val catalogs = linkedMapOf<Long, PopularWorks.Catalog?>()
++
++    fun start() {
++        if (observed != null) return
++        observed = viewModelScope.launch {
++            combine(
++                sourceManager.sources,
++                sourceManager.isInitialized,
++                sourcePreferences.enabledLanguages.changes(),
++                sourcePreferences.disabledSources.changes(),
++                combine(
++                    basePreferences.downloadedOnly.changes(),
++                    sourcePreferences.hideAdultSearchResults.changes(),
++                    ::Pair,
++                ),
++            ) { sources, initialized, languages, hidden, (offline, hideAdult) ->
++                val online = sources.filterIsInstance<HttpSource>()
++                    .filter { it !is INovelSource && it.lang in languages && it.id.toString() !in hidden }
++                    .sortedWith(compareBy<HttpSource> { it.lang != "pt-BR" }.thenBy { it.id })
++                Configuration(online, initialized, offline, hideAdult)
++            }.distinctUntilChanged().collect { config ->
++                loading?.cancel()
++                val sourcesChanged = config.sources.map { it.id } != eligible.map { it.id }
++                val filterChanged = previousHideAdult != config.hideAdult
++                previousHideAdult = config.hideAdult
++                eligible = config.sources
++                catalogs.keys.retainAll(eligible.map { it.id }.toSet())
++                mutableState.update {
++                    it.copy(
++                        results = if (config.offline || sourcesChanged || filterChanged) emptyList() else it.results,
++                        total = eligible.size,
++                        checked = catalogs.size,
++                        providers = providerCount(),
++                        offline = config.offline,
++                        loading = !config.offline && (!config.initialized || eligible.isNotEmpty()),
++                    )
++                }
++                if (config.initialized && !config.offline && eligible.isNotEmpty()) {
++                    load(consultMore = catalogs.isEmpty())
++                }
++            }
++        }
++    }
++
++    private data class Configuration(
++        val sources: List<HttpSource>,
++        val initialized: Boolean,
++        val offline: Boolean,
++        val hideAdult: Boolean,
++    )
++
++    private var previousHideAdult: Boolean? = null
++
++    fun next() {
++        if (loading?.isActive == true || state.value.offline || eligible.isEmpty()) return
++        val refresh = catalogs.size == eligible.size
++        load(consultMore = true, refresh = refresh)
++    }
++
++    private fun load(consultMore: Boolean, refresh: Boolean = false) {
++        val previous = if (refresh) emptyMap() else catalogs.toMap()
++        val batchSize = if (previous.isEmpty()) 6 else 12
++        val sources = eligible.filter { it.id !in previous }.take(batchSize)
++        mutableState.update { it.copy(loading = true) }
++        loading = viewModelScope.launch {
++            try {
++                val (updated, results) = withContext(Dispatchers.IO) {
++                    val fetched = if (consultMore) fetch(sources) else emptyMap()
++                    val updated = previous + fetched
++                    val favorites = try {
++                        repository.getFavorites().map { manga ->
++                            val source = sourceManager.getOrStub(manga.source)
++                            val knownComic = source is HttpSource && source !is INovelSource ||
++                                source is StubSource && WorkSources.from(manga.memo).identity != null
++                            WorkSearchHit(manga, source.name, source.lang, isComic = knownComic)
++                        }
++                    } catch (cancelled: CancellationException) {
++                        throw cancelled
++                    } catch (error: Exception) {
++                        Log.w("PolarisDiscovery", "Could not load library matches", error)
++                        emptyList()
++                    }
++                    updated to PopularWorks.rank(updated.values.filterNotNull(), favorites, visibility.snapshot())
++                }
++                catalogs.clear()
++                catalogs.putAll(updated)
++                mutableState.update {
++                    it.copy(results = results, checked = catalogs.size, providers = providerCount())
++                }
++            } finally {
++                if (currentCoroutineContext().isActive) {
++                    mutableState.update { it.copy(loading = false) }
++                }
++            }
++        }
++    }
++
++    private fun providerCount() = catalogs.values.filterNotNull().map { it.provider }.distinct().size
++
++    private suspend fun fetch(sources: List<HttpSource>): Map<Long, PopularWorks.Catalog?> = coroutineScope {
++        val permits = Semaphore(3)
++        sources.map { source ->
++            async { source.id to permits.withPermit { fetch(source) } }
++        }.awaitAll().toMap()
++    }
++
++    private suspend fun fetch(source: HttpSource): PopularWorks.Catalog? {
++        try {
++            val page = withTimeoutOrNull(4_000) {
++                LibrarySourceCalls.shared.run(source.id) { source.getPopularManga(1) }
++            } ?: return null
++            val entries = page.mangas.asSequence()
++                .filter { it.url.isNotBlank() && it.title.isNotBlank() }
++                .distinctBy { it.url }
++                .take(20)
++                .map { WorkSearchHit(it.toDomainManga(source.id), source.name, source.lang) }
++                .toList()
++            if (entries.isEmpty()) return null
++            val domain = source.baseUrl.toHttpUrlOrNull()
++            val provider = domain?.topPrivateDomain() ?: domain?.host ?: source.name.trim().lowercase()
++            return PopularWorks.Catalog(provider, entries)
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (error: Exception) {
++            Log.d("PolarisDiscovery", "Popular list unavailable for source ${source.id}: ${error.javaClass.simpleName}")
++            return null
++        }
++    }
++
++    fun open(result: PopularWorks.Result, onReady: (Long) -> Unit) {
++        if (state.value.opening || state.value.offline) return
++        mutableState.update { it.copy(opening = true) }
++        viewModelScope.launch {
++            try {
++                val manga = withContext(Dispatchers.IO) {
++                    val group = visibility.snapshot().filterGroups(listOf(result.work)).singleOrNull()
++                        ?: return@withContext null
++                    val preferred = group.representative
++                    val stored = repository.getMangaByUrlAndSourceId(preferred.url, preferred.source)
++                        ?: networkToLocal(preferred)
++                    if (group.editions.size > 1) {
++                        repository.updateMemo(stored.id) { memo ->
++                            UnifiedWorkSearch.attach(memo, group.editions)
++                        }
++                    }
++                    stored
++                }
++                if (manga != null) onReady(manga.id)
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (error: Exception) {
++                Log.w("PolarisDiscovery", "Could not open work", error)
++                openFailures.trySend(Unit)
++            } finally {
++                mutableState.update { it.copy(opening = false) }
++            }
++        }
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/extension/ExtensionsTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/extension/ExtensionsTab.kt
@@ -190790,6 +191202,114 @@ index 0000000000000000000000000000000000000000..b83ad80d628832b8a958186e8bee91f2
 +        assertEquals(setOf("provider"), remote.memo.keys)
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/PopularWorksTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/PopularWorksTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a3243394f9d5a0cca268412aa68a31860bcc1c7
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/PopularWorksTest.kt
+@@ -0,0 +1,102 @@
++package eu.kanade.tachiyomi.source.selection
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++import tachiyomi.domain.manga.model.Manga
++
++class PopularWorksTest {
++    private val visibility = AdultContentFilter().snapshot()
++
++    @Test
++    fun `corroborated editions share one rank and language copies only vote once per site`() {
++        val english = hit(1, "Pick Me Up, Infinite Gacha")
++        val portuguese = hit(2, "Me Escolhe, Gacha Ilimitado!", language = "pt-BR")
++        val alternate = hit(3, "Pick Me Up, Infinite Gacha")
++        val results = PopularWorks.rank(
++            listOf(
++                PopularWorks.Catalog("site-a", listOf(english, english)),
++                PopularWorks.Catalog("site-a", listOf(portuguese)),
++                PopularWorks.Catalog("site-b", listOf(alternate)),
++            ),
++            emptyList(),
++            visibility,
++        )
++
++        val result = results.single()
++        assertEquals(portuguese.manga, result.work.representative)
++        assertEquals(3, result.work.editions.size)
++        assertEquals(2, result.providerCount)
++        assertEquals(1.0, result.averageRank)
++    }
++
++    @Test
++    fun `independent lists rank a corroborated work by mean relative position`() {
++        val first = hit(1, "The Bridge", author = "Lina Souza")
++        val second = hit(2, "The Bridge", author = "Lina Souza")
++        val results = PopularWorks.rank(
++            listOf(
++                PopularWorks.Catalog("site-a", listOf(first)),
++                PopularWorks.Catalog("site-b", listOf(hit(2, "An Island"), second)),
++                PopularWorks.Catalog("empty", emptyList()),
++            ),
++            emptyList(),
++            visibility,
++        )
++
++        assertEquals("The Bridge", results.first().work.representative.title)
++        assertEquals(0.75, results.first().averageRank)
++    }
++
++    @Test
++    fun `homonyms stay separate and a saved edition adds no provider vote`() {
++        val first = hit(1, "Wildfire", author = "Lina Souza")
++        val second = hit(2, "Wildfire", author = "Paulo Leal")
++        val favorite = hit(3, "Wildfire", author = "Lina Souza", language = "pt-BR").let {
++            it.copy(manga = it.manga.copy(favorite = true))
++        }
++        val results = PopularWorks.rank(
++            listOf(
++                PopularWorks.Catalog("site-a", listOf(first)),
++                PopularWorks.Catalog("site-b", listOf(second)),
++            ),
++            listOf(favorite),
++            visibility,
++        )
++
++        assertEquals(2, results.size)
++        assertTrue(results.all { it.providerCount == 1 })
++        assertTrue(results.any { it.work.representative == favorite.manga })
++    }
++
++    @Test
++    fun `hidden adult titles do not contribute results or votes`() {
++        val adult = hit(1, "Unseen", author = "Lina Souza").let {
++            it.copy(manga = it.manga.copy(genre = listOf("Adult")))
++        }
++        val visible = hit(2, "Unseen", author = "Lina Souza")
++        val results = PopularWorks.rank(
++            listOf(
++                PopularWorks.Catalog("site-a", listOf(adult)),
++                PopularWorks.Catalog("site-b", listOf(visible)),
++            ),
++            emptyList(),
++            visibility,
++        )
++
++        assertEquals(1, results.single().providerCount)
++        assertEquals(listOf(visible), results.single().work.editions)
++    }
++
++    private fun hit(source: Long, title: String, author: String? = null, language: String = "en") =
++        WorkSearchHit(
++            Manga.create().copy(
++                source = source,
++                url = "/${title.lowercase().replace(' ', '-')}",
++                title = title,
++                author = author,
++            ),
++            "Source $source",
++            language,
++        )
++}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/SourceDiscoveryConcurrencyTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/SourceDiscoveryConcurrencyTest.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..8caa19cfc95c25ec40c313144542ad49784bfc44
@@ -207066,7 +207586,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..015f4044b7a8830a944fed749edbbfbada2c0178 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..84c1eaf89684e59fce86cb2dc8a665e98d32a20b 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -207078,7 +207598,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..015f4044b7a8830a944fed749edbbfba
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -54,4 +54,534 @@
+@@ -54,4 +54,546 @@
      <string name="translation_notification_text_progress">Translating the text from %1$d pages</string>
      <string name="translation_notification_chapter_progress">Chapter %1$d of %2$d</string>
      <string name="translation_notification_error">Could not finish the translation</string>
@@ -207444,6 +207964,18 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..015f4044b7a8830a944fed749edbbfba
 +    <string name="browse_novels">Light novels</string>
 +    <string name="preparation_default_filters">English and Portuguese · Adult sources hidden</string>
 +    <string name="browse_manage_sources">Manage sources</string>
++    <string name="discovery_title">Discover</string>
++    <string name="discovery_popular">Popular across sources</string>
++    <string name="discovery_coverage">%1$d of %2$d catalogs checked · %3$d sites with results</string>
++    <string name="discovery_rank_title">%1$d. %2$s</string>
++    <string name="discovery_one_provider">Listed on 1 site</string>
++    <string name="discovery_providers">Listed on %1$d sites</string>
++    <string name="discovery_offline">Discovery is paused in downloaded-only mode.</string>
++    <string name="discovery_no_sources">Enable online sources to discover popular works.</string>
++    <string name="discovery_no_results">No popular works found in the catalogs checked.</string>
++    <string name="discovery_more">Check more sources</string>
++    <string name="discovery_refresh">Refresh ranking</string>
++    <string name="discovery_open_error">Could not open this work.</string>
 +    <string name="extension_retry_failures">Retry failed extensions</string>
 +    <string name="extension_failure_download">Download failed</string>
 +    <string name="extension_failure_package">The downloaded APK is invalid</string>
@@ -207614,7 +208146,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..015f4044b7a8830a944fed749edbbfba
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..67225fbec0a88dcf9084200ad5055717abb9a8eb 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..38f25aa51a09fdf4d3b61a3342316acb8fdee69f 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -207626,7 +208158,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..67225fbec0a88dcf9084200ad5055717
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -54,4 +54,534 @@
+@@ -54,4 +54,546 @@
      <string name="translation_notification_text_progress">Traduzindo os textos de %1$d páginas</string>
      <string name="translation_notification_chapter_progress">Capítulo %1$d de %2$d</string>
      <string name="translation_notification_error">Não foi possível concluir a tradução</string>
@@ -207992,6 +208524,18 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..67225fbec0a88dcf9084200ad5055717
 +    <string name="browse_novels">Light novels</string>
 +    <string name="preparation_default_filters">Português e inglês · Fontes adultas ocultas</string>
 +    <string name="browse_manage_sources">Gerenciar fontes</string>
++    <string name="discovery_title">Descobrir</string>
++    <string name="discovery_popular">Populares nas fontes</string>
++    <string name="discovery_coverage">%1$d de %2$d catálogos consultados · %3$d sites com resultados</string>
++    <string name="discovery_rank_title">%1$d. %2$s</string>
++    <string name="discovery_one_provider">Em destaque em 1 site</string>
++    <string name="discovery_providers">Em destaque em %1$d sites</string>
++    <string name="discovery_offline">O modo somente baixados pausa a descoberta.</string>
++    <string name="discovery_no_sources">Ative fontes online para descobrir obras populares.</string>
++    <string name="discovery_no_results">Nenhuma obra popular encontrada nos catálogos consultados.</string>
++    <string name="discovery_more">Consultar mais fontes</string>
++    <string name="discovery_refresh">Atualizar ranking</string>
++    <string name="discovery_open_error">Não foi possível abrir esta obra.</string>
 +    <string name="extension_retry_failures">Repetir falhas</string>
 +    <string name="extension_failure_download">Falha no download</string>
 +    <string name="extension_failure_package">O APK baixado é inválido</string>
