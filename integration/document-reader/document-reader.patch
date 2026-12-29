@@ -108532,10 +108532,17 @@ index 26e09a7d58a70d5dd1ec16ea8b2de74854a3daf3..15aa323f15a6a343dfb5e890d548837b
  
      /**
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadProvider.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadProvider.kt
-index 32de76febef843b1e4207966333c6d2caa5d7668..8312d2304460826798b7af3eed786b1f76343926 100644
+index 32de76febef843b1e4207966333c6d2caa5d7668..9422d68ea39f4783b0eb6ec888326b95ddc4c2d5 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadProvider.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadProvider.kt
-@@ -18,6 +18,14 @@ import uy.kohesive.injekt.Injekt
+@@ -1,5 +1,6 @@
+ package eu.kanade.tachiyomi.data.download
+ 
++import android.content.ContentResolver
+ import android.content.Context
+ import com.hippo.unifile.UniFile
+ import eu.kanade.tachiyomi.source.Source
+@@ -18,6 +19,14 @@ import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
  import java.io.IOException
  
@@ -108550,7 +108557,7 @@ index 32de76febef843b1e4207966333c6d2caa5d7668..8312d2304460826798b7af3eed786b1f
  /**
   * This class is used to provide the directories where the downloads should be saved.
   * It uses the following path scheme: /<root downloads dir>/<source name>/<manga>/<chapter>
-@@ -40,35 +48,48 @@ class DownloadProvider(
+@@ -40,35 +49,48 @@ class DownloadProvider(
       * @param source the source of the manga.
       */
      internal fun getMangaDir(mangaTitle: String, source: Source): Result<UniFile> {
@@ -108618,7 +108625,37 @@ index 32de76febef843b1e4207966333c6d2caa5d7668..8312d2304460826798b7af3eed786b1f
      }
  
      /**
-@@ -119,7 +140,11 @@ class DownloadProvider(
+@@ -112,6 +134,29 @@ class DownloadProvider(
+             .firstOrNull()
+     }
+ 
++    internal fun findChapterDirForReading(
++        chapterName: String,
++        chapterScanlator: String?,
++        chapterUrl: String,
++        mangaTitle: String,
++        source: Source,
++    ): UniFile? {
++        val mangaDir = findMangaDir(mangaTitle, source) ?: return null
++        val names = getValidChapterDirNames(chapterName, chapterScanlator, chapterUrl).distinct()
++        val uri = mangaDir.uri
++        if (uri.scheme == ContentResolver.SCHEME_CONTENT &&
++            uri.pathSegments.firstOrNull() == "tree" &&
++            uri.authority !in DIRECT_DOCUMENT_PROVIDERS
++        ) {
++            // UniFile otherwise lists this tree once for every candidate name.
++            val children = mangaDir.listFiles().orEmpty()
++            return names.firstNotNullOfOrNull { name ->
++                children.firstOrNull { name.equals(it.name, ignoreCase = true) }
++            }
++        }
++        return names.firstNotNullOfOrNull(mangaDir::findFile)
++    }
++
+     /**
+      * Returns a list of downloaded directories for the chapters that exist.
+      *
+@@ -119,7 +164,11 @@ class DownloadProvider(
       * @param manga the manga of the chapter.
       * @param source the source of the chapter.
       */
@@ -108631,7 +108668,7 @@ index 32de76febef843b1e4207966333c6d2caa5d7668..8312d2304460826798b7af3eed786b1f
          val mangaDir = findMangaDir(manga.title, source) ?: return null to emptyList()
          return mangaDir to chapters.mapNotNull { chapter ->
              getValidChapterDirNames(chapter.name, chapter.scanlator, chapter.url).asSequence()
-@@ -212,7 +237,7 @@ class DownloadProvider(
+@@ -212,7 +261,7 @@ class DownloadProvider(
          return buildList(2) {
              // Chapter name without hash (unable to handle duplicate
              // chapter names)
@@ -108640,7 +108677,7 @@ index 32de76febef843b1e4207966333c6d2caa5d7668..8312d2304460826798b7af3eed786b1f
              add(otherChapterDirName)
          }
      }
-@@ -238,7 +263,11 @@ class DownloadProvider(
+@@ -238,7 +287,11 @@ class DownloadProvider(
       *
       * @param chapter the domain chapter object.
       */
@@ -108653,6 +108690,20 @@ index 32de76febef843b1e4207966333c6d2caa5d7668..8312d2304460826798b7af3eed786b1f
          val chapterDirName = getChapterDirName(chapterName, chapterScanlator, chapterUrl)
          val legacyChapterDirNames = getLegacyChapterDirNames(chapterName, chapterScanlator, chapterUrl)
  
+@@ -255,4 +308,13 @@ class DownloadProvider(
+             }
+         }
+     }
++
++    private companion object {
++        // These are the system authorities for which UniFile probes an exact child URI.
++        val DIRECT_DOCUMENT_PROVIDERS = setOf(
++            "com.android.externalstorage.documents",
++            "com.android.providers.downloads.documents",
++            "com.android.providers.media.documents",
++        )
++    }
+ }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadStore.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadStore.kt
 index cd4d81a88bf54e0854559e7e7fb0069d3779c2f0..f4198447ed11927c2204c7f43deb53e766322a10 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/DownloadStore.kt
@@ -137885,7 +137936,7 @@ index 291c3b5c965ce1e2a4e101adfc2645287d72f396..526a6abb2d00e2753eea45b1d614ec96
      }
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
-index 7451a614913b16de445c465c83e4b2f5bbe09e5c..302f0717b318ca71b31339c4441eeb85c05913ff 100644
+index 7451a614913b16de445c465c83e4b2f5bbe09e5c..ea45b8288525637750a27c26d55c1efb1eed4952 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
 @@ -1,31 +1,46 @@
@@ -138039,7 +138090,7 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..302f0717b318ca71b31339c4441eeb85
 +                Injekt.get<tachiyomi.domain.manga.repository.MangaRepository>()
 +                    .getMangaById(ownerId)
 +        fun downloaded(source: Source): DownloadPageLoader? =
-+            downloadProvider.findChapterDir(
++            downloadProvider.findChapterDirForReading(
 +                dbChapter.name,
 +                dbChapter.scanlator,
 +                dbChapter.url,
@@ -183948,6 +183999,81 @@ index 0000000000000000000000000000000000000000..980fa3822865d438177f735a593b6592
 +        assertTrue(pending.isCancelled)
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/download/DownloadProviderReadingTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/download/DownloadProviderReadingTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b67a3a97c8c98753ffe203b86060ea239eba3665
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/data/download/DownloadProviderReadingTest.kt
+@@ -0,0 +1,69 @@
++package eu.kanade.tachiyomi.data.download
++
++import android.content.Context
++import android.net.Uri
++import com.hippo.unifile.UniFile
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Assertions.assertSame
++import org.junit.jupiter.api.Test
++import tachiyomi.domain.library.service.LibraryPreferences
++import tachiyomi.domain.source.model.StubSource
++import tachiyomi.domain.storage.service.StorageManager
++
++class DownloadProviderReadingTest {
++    private val root = mockk<UniFile>()
++    private val sourceFolder = mockk<UniFile>()
++    private val workFolder = mockk<UniFile>()
++    private val uri = mockk<Uri>()
++    private val source = StubSource(17L, "pt-BR", "Test Source")
++    private val preferences = mockk<LibraryPreferences>()
++    private val storage = mockk<StorageManager>()
++    private val provider = DownloadProvider(mockk<Context>(), storage, preferences)
++
++    init {
++        every { preferences.disallowNonAsciiFilenames.get() } returns false
++        every { storage.getDownloadsDirectory() } returns root
++        every { root.findFile(provider.getSourceDirName(source)) } returns sourceFolder
++        every { sourceFolder.findFile("Test Work") } returns workFolder
++        every { workFolder.uri } returns uri
++        every { uri.scheme } returns "content"
++        every { uri.pathSegments } returns listOf("tree", "library", "document", "work")
++    }
++
++    @Test
++    fun `a third party document tree is listed once and prefers the current archive over a legacy file`() {
++        val modern = provider.getChapterDirName("Chapter 1", null, "/1")
++        val archive = mockk<UniFile> { every { name } returns "$modern.CBZ" }
++        val legacy = mockk<UniFile> { every { name } returns "Chapter 1.cbz" }
++        every { uri.authority } returns "example.documents"
++        every { workFolder.listFiles() } returns arrayOf(legacy, archive)
++
++        assertSame(archive, findChapter())
++        verify(exactly = 1) { workFolder.listFiles() }
++        verify(exactly = 0) { workFolder.findFile(any()) }
++
++        every { workFolder.listFiles() } returns arrayOf(legacy)
++        assertSame(legacy, findChapter())
++        verify(exactly = 2) { workFolder.listFiles() }
++    }
++
++    @Test
++    fun `device storage checks each distinct filename directly without listing the folder`() {
++        val modern = provider.getChapterDirName("Chapter 1", null, "/1")
++        every { uri.authority } returns "com.android.externalstorage.documents"
++        every { workFolder.findFile(any()) } returns null
++
++        assertNull(findChapter())
++        verify(exactly = 1) { workFolder.findFile(modern) }
++        verify(exactly = 1) { workFolder.findFile("$modern.cbz") }
++        verify(exactly = 1) { workFolder.findFile("Chapter 1") }
++        verify(exactly = 1) { workFolder.findFile("Chapter 1.cbz") }
++        verify(exactly = 4) { workFolder.findFile(any()) }
++        verify(exactly = 0) { workFolder.listFiles() }
++    }
++
++    private fun findChapter() = provider.findChapterDirForReading("Chapter 1", null, "/1", "Test Work", source)
++}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/download/DownloadStoreTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/download/DownloadStoreTest.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..fc1b1e050b408fc01fab19f1bd28f02458797a7f
@@ -197237,7 +197363,7 @@ index 0000000000000000000000000000000000000000..34f6ea42f9d90dabddffb77b5bfc792e
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoaderTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoaderTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7b759b99eea2c7c11f4c8fa958e700d979a7b119
+index 0000000000000000000000000000000000000000..6906b1401e5994ef536532c99bd1601697753493
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoaderTest.kt
 @@ -0,0 +1,105 @@
@@ -197295,7 +197421,7 @@ index 0000000000000000000000000000000000000000..7b759b99eea2c7c11f4c8fa958e700d9
 +    fun `a stored download opens while sources are still loading and uses its owner's folder`() = runTest {
 +        downloadedOnly = true
 +        every { sources.getOrStub(manga.source) } returns storedSource
-+        every { provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, storedSource) } returns mockk<UniFile>()
++        every { provider.findChapterDirForReading(chapter.name, chapter.scanlator, chapter.url, manga.title, storedSource) } returns mockk<UniFile>()
 +        val routedChapter = chapter.copy(
 +            memo = ChapterOrigin(8L, "Alternate reader", "en", "/work", "/chapter/1").attach(chapter.memo),
 +        )
@@ -197304,7 +197430,7 @@ index 0000000000000000000000000000000000000000..7b759b99eea2c7c11f4c8fa958e700d9
 +        assertTrue(resolved.isLocal)
 +        assertFalse(ready.value)
 +        verify(exactly = 0) { sources.getOrStub(8L) }
-+        verify(exactly = 1) { provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, storedSource) }
++        verify(exactly = 1) { provider.findChapterDirForReading(chapter.name, chapter.scanlator, chapter.url, manga.title, storedSource) }
 +    }
 +
 +    @Test
@@ -197312,7 +197438,7 @@ index 0000000000000000000000000000000000000000..7b759b99eea2c7c11f4c8fa958e700d9
 +        downloadedOnly = true
 +        ready.value = true
 +        every { sources.getOrStub(manga.source) } returns storedSource
-+        every { provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, storedSource) } returns null
++        every { provider.findChapterDirForReading(chapter.name, chapter.scanlator, chapter.url, manga.title, storedSource) } returns null
 +        val routedChapter = chapter.copy(
 +            memo = ChapterOrigin(8L, "Alternate reader", "en", "/work", "/chapter/1").attach(chapter.memo),
 +        )
@@ -197334,8 +197460,8 @@ index 0000000000000000000000000000000000000000..7b759b99eea2c7c11f4c8fa958e700d9
 +    fun `a missing path is checked again with the source name obtained after startup`() = runTest {
 +        val indexedSource = StubSource(manga.source, "pt-br", "Updated source")
 +        every { sources.getOrStub(manga.source) } answers { if (ready.value) indexedSource else storedSource }
-+        every { provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, storedSource) } returns null
-+        every { provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, indexedSource) } returns mockk<UniFile>()
++        every { provider.findChapterDirForReading(chapter.name, chapter.scanlator, chapter.url, manga.title, storedSource) } returns null
++        every { provider.findChapterDirForReading(chapter.name, chapter.scanlator, chapter.url, manga.title, indexedSource) } returns mockk<UniFile>()
 +
 +        val result = async { loader.getPageLoader(ReaderChapter(chapter)) }
 +        runCurrent()
@@ -197343,7 +197469,7 @@ index 0000000000000000000000000000000000000000..7b759b99eea2c7c11f4c8fa958e700d9
 +        ready.value = true
 +
 +        assertTrue(result.await().isLocal)
-+        verify(exactly = 1) { provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, indexedSource) }
++        verify(exactly = 1) { provider.findChapterDirForReading(chapter.name, chapter.scanlator, chapter.url, manga.title, indexedSource) }
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChaptersTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChaptersTest.kt
