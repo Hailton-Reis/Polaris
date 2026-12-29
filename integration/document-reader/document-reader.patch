@@ -137843,7 +137843,7 @@ index 291c3b5c965ce1e2a4e101adfc2645287d72f396..526a6abb2d00e2753eea45b1d614ec96
      }
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
-index 7451a614913b16de445c465c83e4b2f5bbe09e5c..2cb36cb9a54d6263b5b61c5ed2b8f0cbe88eca6b 100644
+index 7451a614913b16de445c465c83e4b2f5bbe09e5c..5124f0a262ca9d950713b028bc7b82afe44c0f57 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
 @@ -1,31 +1,46 @@
@@ -137897,7 +137897,7 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..2cb36cb9a54d6263b5b61c5ed2b8f0cb
  ) {
  
      /**
-@@ -37,24 +52,47 @@ class ChapterLoader(
+@@ -37,71 +52,171 @@ class ChapterLoader(
              return
          }
  
@@ -137905,9 +137905,11 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..2cb36cb9a54d6263b5b61c5ed2b8f0cb
          chapter.state = ReaderChapter.State.Loading
          withIOContext {
              logcat { "Loading pages for ${chapter.chapter.name}" }
++            var openedLoader: PageLoader? = null
              try {
 -                val loader = getPageLoader(chapter)
 +                val loader = WorkTiming.measure(timing, "resolve_loader") { getPageLoader(chapter, timing) }
++                openedLoader = loader
                  chapter.pageLoader = loader
 +                timing?.mark("loader_ready") {
 +                    listOf(
@@ -137931,9 +137933,12 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..2cb36cb9a54d6263b5b61c5ed2b8f0cb
 +                if (!downloadedOnly() && (loader is HttpPageLoader || loader is DownloadPageLoader)) {
 +                    val edition = chapter.chapter.toDomainChapter()
 +                    if (edition != null && ChapterPageCheck.shouldInspect(edition, pages.size)) {
-+                        val onlyPage = pages.single()
-+                        if (loader is HttpPageLoader) loader.verifyPage(onlyPage)
-+                        ChapterPageCheck.check(edition, manga, sourceManager) { onlyPage.stream?.invoke() }
++                        timing?.mark("single_page_check_started")
++                        WorkTiming.measure(timing, "single_page_check") {
++                            val onlyPage = pages.single()
++                            if (loader is HttpPageLoader) loader.verifyPage(onlyPage)
++                            ChapterPageCheck.check(edition, manga, sourceManager) { onlyPage.stream?.invoke() }
++                        }
 +                    }
 +                }
 +
@@ -137949,7 +137954,12 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..2cb36cb9a54d6263b5b61c5ed2b8f0cb
                  }
  
                  chapter.state = ReaderChapter.State.Loaded(pages)
-@@ -65,43 +103,113 @@ class ChapterLoader(
+             } catch (e: Throwable) {
++                openedLoader?.recycle()
++                if (chapter.pageLoader === openedLoader) chapter.pageLoader = null
+                 chapter.state = ReaderChapter.State.Error(e)
+                 throw e
+             }
          }
      }
  
@@ -203286,6 +203296,191 @@ index 381005cd4c230c6b03c7cfbb4d6bf63ebc2c26a8..2b3ef4bf72a1d7178e9c497128649cbd
              }
          )
      }
+diff --git a/core/archive/build.gradle.kts b/core/archive/build.gradle.kts
+index ca52196e848e132f869a6b72f471019c73b3e62d..baad15e1c5b43415001ff97a3ee93f2ea988540d 100644
+--- a/core/archive/build.gradle.kts
++++ b/core/archive/build.gradle.kts
+@@ -13,4 +13,7 @@ dependencies {
+     implementation(libs.jsoup)
+     implementation(libs.archive)
+     implementation(libs.unifile)
++
++    testImplementation(libs.junit.jupiter)
++    testRuntimeOnly(libs.junit.platform.launcher)
+ }
+diff --git a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveInputStream.kt b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveInputStream.kt
+index a59df6887dd059cf919d6bacf1c5b46ad35d17c0..dc06663c7bb3441002bcf63ba895efd35a6e01fb 100644
+--- a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveInputStream.kt
++++ b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveInputStream.kt
+@@ -2,17 +2,14 @@ package mihon.core.archive
+ 
+ import me.zhanghai.android.libarchive.Archive
+ import me.zhanghai.android.libarchive.ArchiveEntry
+-import me.zhanghai.android.libarchive.ArchiveException
++import java.io.IOException
+ import java.io.InputStream
+ import java.nio.ByteBuffer
+-import kotlin.concurrent.Volatile
+ import mihon.core.archive.ArchiveEntry as MihonArchiveEntry
+ 
+-internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
+-    private val lock = Any()
+-
+-    @Volatile
++internal class ArchiveInputStream(buffer: Long, size: Long, private val releaseMapping: () -> Unit) : InputStream() {
+     private var isClosed = false
++    private val oneByteBuffer = ByteBuffer.allocateDirect(1)
+ 
+     private val archive = Archive.readNew()
+ 
+@@ -22,19 +19,19 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
+             Archive.readSupportFilterAll(archive)
+             Archive.readSupportFormatAll(archive)
+             Archive.readOpenMemoryUnsafe(archive, buffer, size)
+-        } catch (e: ArchiveException) {
+-            close()
++        } catch (e: Throwable) {
++            Archive.readFree(archive)
+             throw e
+         }
+     }
+ 
+-    private val oneByteBuffer = ByteBuffer.allocateDirect(1)
+-
++    @Synchronized
+     override fun read(): Int {
+         read(oneByteBuffer)
+         return if (oneByteBuffer.hasRemaining()) oneByteBuffer.get().toUByte().toInt() else -1
+     }
+ 
++    @Synchronized
+     override fun read(b: ByteArray, off: Int, len: Int): Int {
+         val buffer = ByteBuffer.wrap(b, off, len)
+         read(buffer)
+@@ -42,21 +39,26 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
+     }
+ 
+     private fun read(buffer: ByteBuffer) {
++        if (isClosed) throw IOException("Archive stream is closed")
+         buffer.clear()
+         Archive.readData(archive, buffer)
+         buffer.flip()
+     }
+ 
++    @Synchronized
+     override fun close() {
+-        synchronized(lock) {
+-            if (isClosed) return
+-            isClosed = true
++        if (isClosed) return
++        isClosed = true
++        try {
++            Archive.readFree(archive)
++        } finally {
++            releaseMapping()
+         }
+-
+-        Archive.readFree(archive)
+     }
+ 
++    @Synchronized
+     fun getNextEntry(): MihonArchiveEntry? {
++        if (isClosed) throw IOException("Archive stream is closed")
+         return Archive.readNextHeader(archive).takeUnless { it == 0L }?.let { entry ->
+             val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.decodeToString() ?: return null
+             val isFile = ArchiveEntry.filetype(entry) == ArchiveEntry.AE_IFREG
+diff --git a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveMappingLifetime.kt b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveMappingLifetime.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..470b09595fc7dc1ee3e48b0049ebc788f1d40009
+--- /dev/null
++++ b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveMappingLifetime.kt
+@@ -0,0 +1,34 @@
++package mihon.core.archive
++
++import java.io.IOException
++
++/** Holds the mapping until libarchive has freed its last native stream. */
++internal class ArchiveMappingLifetime(private val unmap: () -> Unit) {
++    private var closed = false
++    private var streams = 0
++
++    @Synchronized
++    fun <T> openStream(open: (() -> Unit) -> T): T {
++        if (closed) throw IOException("Archive is closed")
++        streams++
++        try {
++            return open(::releaseStream)
++        } catch (error: Throwable) {
++            releaseStream()
++            throw error
++        }
++    }
++
++    @Synchronized
++    fun close() {
++        if (closed) return
++        closed = true
++        if (streams == 0) unmap()
++    }
++
++    @Synchronized
++    private fun releaseStream() {
++        streams--
++        if (closed && streams == 0) unmap()
++    }
++}
+diff --git a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
+index 0c9aaddaeba35133135d6a67d22bcabe9c3e805a..dc1b2de499e9f390a895ec144421b9d10318ff5c 100644
+--- a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
++++ b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
+@@ -3,36 +3,38 @@ package mihon.core.archive
+ import android.os.ParcelFileDescriptor
+ import android.system.Os
+ import android.system.OsConstants
+-import me.zhanghai.android.libarchive.ArchiveException
+ import java.io.Closeable
+ import java.io.InputStream
+ 
+ class ArchiveReader(pfd: ParcelFileDescriptor) : Closeable {
+     private val size = pfd.statSize
+     private val address = Os.mmap(0, size, OsConstants.PROT_READ, OsConstants.MAP_PRIVATE, pfd.fileDescriptor, 0)
++    private val lifetime = ArchiveMappingLifetime { Os.munmap(address, size) }
+ 
+-    fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T = ArchiveInputStream(address, size).use {
++    fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T = openStream().use {
+         block(generateSequence { it.getNextEntry() })
+     }
+ 
+     fun getInputStream(entryName: String): InputStream? {
+-        val archive = ArchiveInputStream(address, size)
++        val archive = openStream()
++        var found = false
+         try {
+             while (true) {
+                 val entry = archive.getNextEntry() ?: break
+                 if (entry.name == entryName) {
++                    found = true
+                     return archive
+                 }
+             }
+-        } catch (e: ArchiveException) {
+-            archive.close()
+-            throw e
++        } finally {
++            if (!found) archive.close()
+         }
+-        archive.close()
+         return null
+     }
+ 
+-    override fun close() {
+-        Os.munmap(address, size)
++    private fun openStream(): ArchiveInputStream = lifetime.openStream { release ->
++        ArchiveInputStream(address, size, release)
+     }
++
++    override fun close() = lifetime.close()
+ }
 diff --git a/core/archive/src/main/kotlin/mihon/core/archive/DocumentCacheBudget.kt b/core/archive/src/main/kotlin/mihon/core/archive/DocumentCacheBudget.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..2b5c6df4128e6e1d1f01e1ff6f33b9e10ad33e07
@@ -203975,6 +204170,47 @@ index 0000000000000000000000000000000000000000..ee8879011710222ee32c0b9d8a667361
 +                onClose()
 +            }
 +        }
++    }
++}
+diff --git a/core/archive/src/test/kotlin/mihon/core/archive/ArchiveMappingLifetimeTest.kt b/core/archive/src/test/kotlin/mihon/core/archive/ArchiveMappingLifetimeTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..148bbf7b3cafcddfe41e4aca5f726644137a57ed
+--- /dev/null
++++ b/core/archive/src/test/kotlin/mihon/core/archive/ArchiveMappingLifetimeTest.kt
+@@ -0,0 +1,35 @@
++package mihon.core.archive
++
++import java.io.IOException
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertThrows
++import org.junit.jupiter.api.Test
++
++class ArchiveMappingLifetimeTest {
++    @Test
++    fun `recycling an archive keeps its mapping until every open stream closes`() {
++        var unmaps = 0
++        val lifetime = ArchiveMappingLifetime { unmaps++ }
++        val closeDecoder = lifetime.openStream { it }
++        val closePreloader = lifetime.openStream { it }
++
++        lifetime.close()
++        assertThrows(IOException::class.java) { lifetime.openStream<Unit> { error("Opened a closed archive") } }
++        closePreloader()
++        assertEquals(0, unmaps)
++        closeDecoder()
++        lifetime.close()
++        assertEquals(1, unmaps)
++    }
++
++    @Test
++    fun `failed stream initialization does not keep the mapping open`() {
++        var unmaps = 0
++        val lifetime = ArchiveMappingLifetime { unmaps++ }
++
++        assertThrows(IOException::class.java) { lifetime.openStream { throw IOException("Bad archive") } }
++        assertEquals(0, unmaps)
++        lifetime.close()
++        assertEquals(1, unmaps)
 +    }
 +}
 diff --git a/core/common/src/main/kotlin/eu/kanade/tachiyomi/core/security/PrivacyPreferences.kt b/core/common/src/main/kotlin/eu/kanade/tachiyomi/core/security/PrivacyPreferences.kt
