@@ -204058,7 +204058,7 @@ index ca52196e848e132f869a6b72f471019c73b3e62d..baad15e1c5b43415001ff97a3ee93f2e
 +    testRuntimeOnly(libs.junit.platform.launcher)
  }
 diff --git a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveInputStream.kt b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveInputStream.kt
-index a59df6887dd059cf919d6bacf1c5b46ad35d17c0..dc06663c7bb3441002bcf63ba895efd35a6e01fb 100644
+index a59df6887dd059cf919d6bacf1c5b46ad35d17c0..6fd84a4808da2e7805697fad0f42fffdf69ec7b5 100644
 --- a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveInputStream.kt
 +++ b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveInputStream.kt
 @@ -2,17 +2,14 @@ package mihon.core.archive
@@ -204082,7 +204082,7 @@ index a59df6887dd059cf919d6bacf1c5b46ad35d17c0..dc06663c7bb3441002bcf63ba895efd3
  
      private val archive = Archive.readNew()
  
-@@ -22,19 +19,19 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
+@@ -22,41 +19,42 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
              Archive.readSupportFilterAll(archive)
              Archive.readSupportFormatAll(archive)
              Archive.readOpenMemoryUnsafe(archive, buffer, size)
@@ -204098,22 +204098,28 @@ index a59df6887dd059cf919d6bacf1c5b46ad35d17c0..dc06663c7bb3441002bcf63ba895efd3
 -
 +    @Synchronized
      override fun read(): Int {
-         read(oneByteBuffer)
-         return if (oneByteBuffer.hasRemaining()) oneByteBuffer.get().toUByte().toInt() else -1
+-        read(oneByteBuffer)
+-        return if (oneByteBuffer.hasRemaining()) oneByteBuffer.get().toUByte().toInt() else -1
++        oneByteBuffer.clear()
++        readData(oneByteBuffer)
++        return if (oneByteBuffer.position() == 0) -1 else oneByteBuffer.get(0).toUByte().toInt()
      }
  
+-    override fun read(b: ByteArray, off: Int, len: Int): Int {
+-        val buffer = ByteBuffer.wrap(b, off, len)
+-        read(buffer)
+-        return if (buffer.hasRemaining()) buffer.remaining() else -1
+-    }
 +    @Synchronized
-     override fun read(b: ByteArray, off: Int, len: Int): Int {
-         val buffer = ByteBuffer.wrap(b, off, len)
-         read(buffer)
-@@ -42,21 +39,26 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
-     }
++    override fun read(b: ByteArray, off: Int, len: Int): Int =
++        readArchiveBytes(b, off, len, ::readData)
  
-     private fun read(buffer: ByteBuffer) {
+-    private fun read(buffer: ByteBuffer) {
+-        buffer.clear()
++    private fun readData(buffer: ByteBuffer) {
 +        if (isClosed) throw IOException("Archive stream is closed")
-         buffer.clear()
          Archive.readData(archive, buffer)
-         buffer.flip()
+-        buffer.flip()
      }
  
 +    @Synchronized
@@ -204138,6 +204144,24 @@ index a59df6887dd059cf919d6bacf1c5b46ad35d17c0..dc06663c7bb3441002bcf63ba895efd3
          return Archive.readNextHeader(archive).takeUnless { it == 0L }?.let { entry ->
              val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.decodeToString() ?: return null
              val isFile = ArchiveEntry.filetype(entry) == ArchiveEntry.AE_IFREG
+@@ -64,3 +62,17 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
+         }
+     }
+ }
++
++/** Libarchive writes between the buffer's position and limit, then advances its position. */
++internal inline fun readArchiveBytes(
++    bytes: ByteArray,
++    offset: Int,
++    length: Int,
++    readData: (ByteBuffer) -> Unit,
++): Int {
++    val buffer = ByteBuffer.wrap(bytes, offset, length)
++    if (length == 0) return 0
++    readData(buffer)
++    val count = buffer.position() - offset
++    return if (count == 0) -1 else count
++}
 diff --git a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveMappingLifetime.kt b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveMappingLifetime.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..470b09595fc7dc1ee3e48b0049ebc788f1d40009
@@ -204968,6 +204992,59 @@ index 0000000000000000000000000000000000000000..148bbf7b3cafcddfe41e4aca5f726644
 +        assertEquals(0, unmaps)
 +        lifetime.close()
 +        assertEquals(1, unmaps)
++    }
++}
+diff --git a/core/archive/src/test/kotlin/mihon/core/archive/ArchivePartialReadTest.kt b/core/archive/src/test/kotlin/mihon/core/archive/ArchivePartialReadTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..546846a3b53553a3f95bb869682fe89d8e6a7a22
+--- /dev/null
++++ b/core/archive/src/test/kotlin/mihon/core/archive/ArchivePartialReadTest.kt
+@@ -0,0 +1,47 @@
++package mihon.core.archive
++
++import org.junit.jupiter.api.Assertions.assertArrayEquals
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertThrows
++import org.junit.jupiter.api.Test
++
++class ArchivePartialReadTest {
++    @Test
++    fun `a partial read starts at the requested offset and leaves other bytes intact`() {
++        val bytes = ByteArray(7) { 9 }
++
++        val count = readArchiveBytes(bytes, offset = 2, length = 3) { buffer ->
++            assertEquals(2, buffer.position())
++            assertEquals(5, buffer.limit())
++            buffer.put(4)
++            buffer.put(5)
++        }
++
++        assertEquals(2, count)
++        assertArrayEquals(byteArrayOf(9, 9, 4, 5, 9, 9, 9), bytes)
++    }
++
++    @Test
++    fun `an empty buffer returns zero without calling libarchive`() {
++        assertEquals(0, readArchiveBytes(ByteArray(4), offset = 4, length = 0) {
++            error("An empty read should not reach libarchive")
++        })
++    }
++
++    @Test
++    fun `no position advance means end of entry even at a nonzero offset`() {
++        val bytes = ByteArray(5) { 9 }
++
++        assertEquals(-1, readArchiveBytes(bytes, offset = 2, length = 2) { })
++        assertArrayEquals(ByteArray(5) { 9 }, bytes)
++    }
++
++    @Test
++    fun `out of bounds ranges fail before calling libarchive`() {
++        assertThrows(IndexOutOfBoundsException::class.java) {
++            readArchiveBytes(ByteArray(4), offset = 3, length = 2) {
++                error("An invalid range should not reach libarchive")
++            }
++        }
 +    }
 +}
 diff --git a/core/common/src/main/kotlin/eu/kanade/tachiyomi/core/security/PrivacyPreferences.kt b/core/common/src/main/kotlin/eu/kanade/tachiyomi/core/security/PrivacyPreferences.kt
