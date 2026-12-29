@@ -137935,6 +137935,43 @@ index 291c3b5c965ce1e2a4e101adfc2645287d72f396..526a6abb2d00e2753eea45b1d614ec96
          data class CopyImage(val uri: Uri) : Event
      }
  }
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoader.kt
+index 49d934775b3891a99390c9c3ccc49bfa812510c8..4e16f86e3bfe41ff8425413109f0e9b5abe471b5 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoader.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoader.kt
+@@ -18,20 +18,19 @@ internal class ArchivePageLoader(
+ ) : PageLoader() {
+     override var isLocal: Boolean = true
+ 
+-    override suspend fun getPages(): List<ReaderPage> = reader.useEntries { entries ->
+-        entries
+-            .filter { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
+-            .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
+-            .mapIndexed { i, entry ->
+-                ReaderPage(i).apply {
+-                    translation = translations[entry.name]
+-                    translationEditor = editorFactory(entry.name)
+-                    stream = { reader.getInputStream(entry.name)!! }
+-                    status = Page.State.Ready
+-                }
++    override suspend fun getPages(): List<ReaderPage> = reader
++        .filterEntries { entry, stream ->
++            entry.isFile && (ImageUtil.isImage(entry.name) || ImageUtil.findImageType(stream) != null)
++        }
++        .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
++        .mapIndexed { i, entry ->
++            ReaderPage(i).apply {
++                translation = translations[entry.name]
++                translationEditor = editorFactory(entry.name)
++                stream = { reader.getInputStream(entry.name)!! }
++                status = Page.State.Ready
+             }
+-            .toList()
+-    }
++        }
+ 
+     override suspend fun loadPage(page: ReaderPage) {
+         check(!isRecycled)
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
 index 7451a614913b16de445c465c83e4b2f5bbe09e5c..ea45b8288525637750a27c26d55c1efb1eed4952 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
@@ -197361,6 +197398,78 @@ index 0000000000000000000000000000000000000000..34f6ea42f9d90dabddffb77b5bfc792e
 +        assertEquals(listOf(mode, paged), events)
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoaderTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoaderTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..09f79c6d11446e401b3155e2e036323da9c57059
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/ArchivePageLoaderTest.kt
+@@ -0,0 +1,66 @@
++package eu.kanade.tachiyomi.ui.reader.loader
++
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.mockkObject
++import io.mockk.mockkStatic
++import io.mockk.unmockkObject
++import io.mockk.unmockkStatic
++import io.mockk.verify
++import java.io.InputStream
++import kotlinx.coroutines.test.runTest
++import mihon.core.archive.ArchiveEntry
++import mihon.core.archive.ArchiveReader
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++import tachiyomi.core.common.util.system.ImageUtil
++import tachiyomi.core.common.util.system.getDisplayMaxHeightInPx
++
++class ArchivePageLoaderTest {
++    @Test
++    fun `archive indexes images in one scan and only opens a separate stream to display a page`() = runTest {
++        val reader = mockk<ArchiveReader>()
++        val extensionless = byteArrayOf(10).inputStream()
++        val nonImage = byteArrayOf(11).inputStream()
++        val entries = linkedMapOf(
++            ArchiveEntry("page10", true) to extensionless,
++            ArchiveEntry("page2.jpg", true) to byteArrayOf(2).inputStream(),
++            ArchiveEntry("info.txt", true) to nonImage,
++            ArchiveEntry("bonus.png", false) to byteArrayOf().inputStream(),
++        )
++        every { reader.filterEntries(any()) } answers {
++            val predicate = firstArg<(ArchiveEntry, InputStream) -> Boolean>()
++            entries.filter { (entry, stream) -> predicate(entry, stream) }.keys.toList()
++        }
++        every { reader.getInputStream("page10") } returns byteArrayOf(10).inputStream()
++        val orderedNames = mutableListOf<String>()
++        val loader = ArchivePageLoader(reader, emptyMap()) { name ->
++            orderedNames.add(name)
++            null
++        }
++
++        mockkStatic("tachiyomi.core.common.util.system.ImageUtilKt")
++        try {
++            every { getDisplayMaxHeightInPx } returns 2400
++            mockkObject(ImageUtil)
++            try {
++                every { ImageUtil.findImageType(extensionless) } returns ImageUtil.ImageType.JPEG
++                every { ImageUtil.findImageType(nonImage) } returns null
++                val pages = loader.getPages()
++
++                assertEquals(listOf("page2.jpg", "page10"), orderedNames)
++                assertEquals(listOf(0, 1), pages.map { it.index })
++                verify(exactly = 1) { reader.filterEntries(any()) }
++                verify(exactly = 0) { reader.getInputStream(any()) }
++                verify(exactly = 2) { ImageUtil.findImageType(any<InputStream>()) }
++
++                assertEquals(10, pages[1].stream!!.invoke().use { it.read() })
++                verify(exactly = 1) { reader.getInputStream("page10") }
++            } finally {
++                unmockkObject(ImageUtil)
++            }
++        } finally {
++            unmockkStatic("tachiyomi.core.common.util.system.ImageUtilKt")
++        }
++    }
++}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoaderTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoaderTest.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..6906b1401e5994ef536532c99bd1601697753493
@@ -203914,10 +204023,10 @@ index 0000000000000000000000000000000000000000..470b09595fc7dc1ee3e48b0049ebc788
 +    }
 +}
 diff --git a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
-index 0c9aaddaeba35133135d6a67d22bcabe9c3e805a..dc1b2de499e9f390a895ec144421b9d10318ff5c 100644
+index 0c9aaddaeba35133135d6a67d22bcabe9c3e805a..c5b8b47026f2b6fd14eaf9ef6f897829238fb9d1 100644
 --- a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
 +++ b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
-@@ -3,36 +3,38 @@ package mihon.core.archive
+@@ -3,36 +3,46 @@ package mihon.core.archive
  import android.os.ParcelFileDescriptor
  import android.system.Os
  import android.system.OsConstants
@@ -203935,6 +204044,14 @@ index 0c9aaddaeba35133135d6a67d22bcabe9c3e805a..dc1b2de499e9f390a895ec144421b9d1
          block(generateSequence { it.getNextEntry() })
      }
  
++    /** The stream is positioned at the current entry and is borrowed for the predicate only. */
++    fun filterEntries(predicate: (ArchiveEntry, InputStream) -> Boolean): List<ArchiveEntry> =
++        openStream().use { archive ->
++            generateSequence { archive.getNextEntry() }
++                .filter { predicate(it, archive) }
++                .toList()
++        }
++
      fun getInputStream(entryName: String): InputStream? {
 -        val archive = ArchiveInputStream(address, size)
 +        val archive = openStream()
