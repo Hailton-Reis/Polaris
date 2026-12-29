@@ -137885,7 +137885,7 @@ index 291c3b5c965ce1e2a4e101adfc2645287d72f396..526a6abb2d00e2753eea45b1d614ec96
      }
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
-index 7451a614913b16de445c465c83e4b2f5bbe09e5c..5124f0a262ca9d950713b028bc7b82afe44c0f57 100644
+index 7451a614913b16de445c465c83e4b2f5bbe09e5c..302f0717b318ca71b31339c4441eeb85c05913ff 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
 @@ -1,31 +1,46 @@
@@ -137939,7 +137939,7 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..5124f0a262ca9d950713b028bc7b82af
  ) {
  
      /**
-@@ -37,71 +52,171 @@ class ChapterLoader(
+@@ -37,71 +52,165 @@ class ChapterLoader(
              return
          }
  
@@ -138090,23 +138090,17 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..5124f0a262ca9d950713b028bc7b82af
 +            storageSource is LocalSource ->
 +                storageSource.getFormat(dbChapter).let { format ->
 +                    val manager = Injekt.get<TranslationManager>()
-+                    val translations = if (loadStoredTranslations) {
-+                        manager.getChapterTranslation(
++                    val storedTranslation = if (loadStoredTranslations && format !is Format.Epub && format !is Format.Text) {
++                        manager.loadChapterTranslation(
 +                            dbChapter.name,
 +                            dbChapter.scanlator,
 +                            owner.title,
 +                            storageSource,
 +                        )
-+                    } else emptyMap()
-+                    val canEdit = loadStoredTranslations &&
-+                        manager.isChapterTranslated(
-+                            dbChapter.name,
-+                            dbChapter.scanlator,
-+                            owner.title,
-+                            storageSource.id,
-+                        )
++                    } else null
++                    val translations = storedTranslation.orEmpty()
 +                    val editor = { key: String ->
-+                        if (canEdit) {
++                        if (storedTranslation != null) {
 +                            manager.createPageEditor(
 +                                dbChapter.name,
 +                                dbChapter.scanlator,
@@ -138180,7 +138174,7 @@ index adb92c1b4fb2d3f6ee0fb8823dea775403e64072..01eaeabdb5e573dbb729f93a4cff42d4
                      status = Page.State.Ready
                  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt
-index 7f68564499cc5b1ad219b1381d9e23416d53648e..36fe24f61dcd20b89b4ebe911b9dd6a9bac422e9 100644
+index 7f68564499cc5b1ad219b1381d9e23416d53648e..a5d8a0e94b644d5fe2c72a735b877ca997743fa5 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt
 @@ -3,9 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.loader
@@ -138202,7 +138196,7 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..36fe24f61dcd20b89b4ebe911b9dd6a9
  import uy.kohesive.injekt.injectLazy
  
  /**
-@@ -25,39 +21,36 @@ internal class DownloadPageLoader(
+@@ -25,39 +21,31 @@ internal class DownloadPageLoader(
      private val chapter: ReaderChapter,
      private val manga: Manga,
      private val source: Source,
@@ -138236,29 +138230,28 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..36fe24f61dcd20b89b4ebe911b9dd6a9
 -            source,
 -        )
 -        val canEditTranslations = translationManager.isChapterTranslated(
-+        val translations = if (loadStoredTranslations) {
-+            translationManager.getChapterTranslation(
+-            chapterName = chapter.chapter.name,
+-            chapterScanlator = chapter.chapter.scanlator,
+-            mangaTitle = manga.title,
+-            sourceId = source.id,
+-        )
+-        return if (chapterPath?.isFile == true) {
++        val storedTranslation = if (loadStoredTranslations) {
++            translationManager.loadChapterTranslation(
 +                chapter.chapter.name,
 +                chapter.chapter.scanlator,
 +                manga.title,
 +                source,
 +                chapter.chapter.url,
 +            )
-+        } else emptyMap()
-+        val canEditTranslations = loadStoredTranslations && translationManager.isChapterTranslated(
-             chapterName = chapter.chapter.name,
-             chapterScanlator = chapter.chapter.scanlator,
-             mangaTitle = manga.title,
--            sourceId = source.id,
-+            source = source,
-+            chapterUrl = chapter.chapter.url,
-         )
--        return if (chapterPath?.isFile == true) {
++        } else null
++        val translations = storedTranslation.orEmpty()
++        val canEditTranslations = storedTranslation != null
 +        return if (chapterPath.isFile) {
              getPagesFromArchive(chapterPath, translations, canEditTranslations)
          } else {
              getPagesFromDirectory(translations, canEditTranslations)
-@@ -86,7 +79,7 @@ internal class DownloadPageLoader(
+@@ -86,7 +74,7 @@ internal class DownloadPageLoader(
          translations: Map<String, PageTranslation>,
          canEditTranslations: Boolean,
      ): List<ReaderPage> {
@@ -138267,7 +138260,7 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..36fe24f61dcd20b89b4ebe911b9dd6a9
          return pages.map { (fileName, page) ->
              ReaderPage(
                  index = page.index,
-@@ -107,6 +100,7 @@ internal class DownloadPageLoader(
+@@ -107,6 +95,7 @@ internal class DownloadPageLoader(
          mangaTitle = manga.title,
          source = source,
          pageKey = fileName,
@@ -142358,7 +142351,7 @@ index 0000000000000000000000000000000000000000..0be4de6b452d607a85f37ae06c59a255
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/TranslationManager.kt b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
-index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0ca6a77764 100644
+index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8126a3749ebb27e3f2e52acf3582e65accc4a3dc 100644
 --- a/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 +++ b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 @@ -2,8 +2,11 @@ package eu.kanade.translation
@@ -142393,8 +142386,11 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
  import kotlinx.coroutines.flow.Flow
  import kotlinx.coroutines.flow.asFlow
  import kotlinx.coroutines.flow.drop
-@@ -37,15 +47,18 @@ import kotlinx.coroutines.withContext
- import kotlinx.serialization.decodeFromString
+@@ -34,18 +44,20 @@ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withContext
+-import kotlinx.serialization.decodeFromString
  import kotlinx.serialization.encodeToString
  import kotlinx.serialization.json.Json
 +import logcat.LogPriority
@@ -142414,7 +142410,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
  
  class TranslationManager(
      private val context: Context,
-@@ -53,9 +66,39 @@ class TranslationManager(
+@@ -53,9 +65,39 @@ class TranslationManager(
      private val sourceManager: SourceManager = Injekt.get(),
      private val translationPreferences: TranslationPreferences = Injekt.get(),
  ) {
@@ -142454,7 +142450,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
  
      val isRunning: Boolean
          get() = translator.isRunning
-@@ -63,20 +106,24 @@ class TranslationManager(
+@@ -63,20 +105,24 @@ class TranslationManager(
      val queueState
          get() = translator.queueState
  
@@ -142480,7 +142476,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
          translator.clearQueue()
          TranslationJob.stop(context)
      }
-@@ -85,38 +132,98 @@ class TranslationManager(
+@@ -85,38 +131,98 @@ class TranslationManager(
          translator.onWorkerFinished()
      }
  
@@ -142598,7 +142594,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
      }
  
      fun isChapterTranslated(
-@@ -124,34 +231,72 @@ class TranslationManager(
+@@ -124,40 +230,77 @@ class TranslationManager(
          chapterScanlator: String?,
          mangaTitle: String,
          sourceId: Long,
@@ -142611,12 +142607,25 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 +        val source = sourceManager.get(sourceId) ?: return false
 +        return isChapterTranslated(chapterName, chapterScanlator, mangaTitle, source, chapterUrl)
      }
+-    fun getChapterTranslation(
 +
 +    internal fun isChapterTranslated(
-+        chapterName: String,
+         chapterName: String,
+-        scanlator: String?,
+-        title: String,
 +        chapterScanlator: String?,
 +        mangaTitle: String,
-+        source: Source,
+         source: Source,
+-    ): Map<String, PageTranslation> {
+-        try {
+-            val file = provider.findTranslationFile(
+-                chapterName,
+-                scanlator,
+-                title,
+-                source,
+-            ) ?: return emptyMap()
+-            return getChapterTranslation(file)
+-        } catch (_: Exception) {
 +        chapterUrl: String? = null,
 +    ): Boolean =
 +        provider.findTranslationFile(chapterName, chapterScanlator, mangaTitle, source, chapterUrl)
@@ -142637,57 +142646,58 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 +            ensureActive()
 +            if (file.length() !in 1..4L * 1024 * 1024) continue
 +            val pages = try {
-+                translationFileMutex.withLock { readStoredPages(file) }
++                translationFileMutex.withLock { provider.readStoredPages(file) }
 +            } catch (error: CancellationException) {
 +                throw error
 +            } catch (_: Exception) {
 +                continue
 +            }
 +            evidence.observe(pages)
-+        }
+         }
+-        return emptyMap()
 +        evidence
-+    }
-+
-     fun getChapterTranslation(
-         chapterName: String,
-         scanlator: String?,
-         title: String,
-         source: Source,
+     }
+ 
+-    fun getChapterTranslation(
+-        file: UniFile,
+-    ): Map<String, PageTranslation> {
++    /** A readable, empty translation is still editable. */
++    internal fun loadChapterTranslation(
++        chapterName: String,
++        scanlator: String?,
++        title: String,
++        source: Source,
 +        chapterUrl: String? = null,
-     ): Map<String, PageTranslation> {
++    ): Map<String, PageTranslation>? {
++        val pages = try {
++            provider.loadChapterPages(chapterName, scanlator, title, source, chapterUrl) ?: return null
++        } catch (error: CancellationException) {
++            throw error
++        } catch (error: Exception) {
++            logcat(LogPriority.WARN) { "Translation read failed: ${error.javaClass.simpleName}" }
++            return null
++        }
          try {
--            val file = provider.findTranslationFile(
--                chapterName,
--                scanlator,
--                title,
--                source,
--            ) ?: return emptyMap()
--            return getChapterTranslation(file)
--        } catch (_: Exception) {
--        }
-+            val file =
-+                provider.findTranslationFile(chapterName, scanlator, title, source, chapterUrl)
-+                    ?: return emptyMap()
-+            val pages = getChapterTranslation(file)
+-            return readStoredPages(file)
+-        } catch (e: Exception) {
+-            file.delete()
 +            reviewComicTerminology(
 +                pages,
 +                ComicTranslationContext(title, chapterName),
 +                TextRecognizerLanguage.fromPref(translationPreferences.translateFromLanguage()),
 +                TextTranslatorLanguage.fromPref(translationPreferences.translateToLanguage()),
 +            )
-+            return pages
-+        } catch (_: Exception) {}
-         return emptyMap()
++        } catch (error: CancellationException) {
++            throw error
++        } catch (error: Exception) {
++            logcat(LogPriority.WARN) { "Terminology review failed: ${error.javaClass.simpleName}" }
+         }
+-        return emptyMap()
++        return pages
      }
  
--    fun getChapterTranslation(
--        file: UniFile,
--    ): Map<String, PageTranslation> {
-+    fun getChapterTranslation(file: UniFile): Map<String, PageTranslation> {
-         try {
-             return readStoredPages(file)
-         } catch (e: Exception) {
-@@ -166,44 +311,49 @@ class TranslationManager(
+     fun createPageEditor(
+@@ -166,44 +309,49 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -142775,7 +142785,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
  
      private fun addManualTranslation(
          chapterName: String,
-@@ -211,6 +361,7 @@ class TranslationManager(
+@@ -211,6 +359,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -142783,7 +142793,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
          position: ManualTranslationPosition,
          sourceText: String,
          translation: String,
-@@ -221,43 +372,53 @@ class TranslationManager(
+@@ -221,43 +370,53 @@ class TranslationManager(
              val cleanTranslation = translation.trim()
              val result = runCatching {
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -142805,7 +142815,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 +                                source,
 +                                chapterUrl,
 +                            ) ?: error("O arquivo de tradução deste capítulo não foi encontrado.")
-+                        val pages = readStoredPages(file).toMutableMap()
++                        val pages = provider.readStoredPages(file).toMutableMap()
 +                        val page =
 +                            pages.getOrPut(pageKey) {
 +                                PageTranslation(
@@ -142872,7 +142882,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
                  if (cleanSourceText.isNotEmpty()) {
                      rememberEditedTranslation(
                          mangaTitle = mangaTitle,
-@@ -281,37 +442,48 @@ class TranslationManager(
+@@ -281,37 +440,48 @@ class TranslationManager(
          pageHeight: Float,
      ): TranslationBlock {
          val explicitLines = sourceText.lines().count(String::isNotBlank).coerceAtLeast(1)
@@ -142950,7 +142960,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
          // Do not reopen/decode the page here. Archive readers may still own the
          // stream while the chapter is visible, and a second decode during save
          // can terminate the reader before the JSON is written. Manual blocks use
-@@ -328,6 +500,7 @@ class TranslationManager(
+@@ -328,6 +498,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -142958,7 +142968,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
          blockIndex: Int,
          translation: String,
          onResult: (Result<String>) -> Unit,
-@@ -336,19 +509,21 @@ class TranslationManager(
+@@ -336,19 +507,21 @@ class TranslationManager(
              val result = runCatching {
                  val cleanTranslation = translation.trim()
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -142992,7 +143002,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
                  rememberEditedTranslation(
                      mangaTitle = mangaTitle,
                      chapterName = chapterName,
-@@ -367,24 +542,39 @@ class TranslationManager(
+@@ -367,24 +540,39 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -143017,7 +143027,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 +                val (storedPage, before, after) = translationFileMutex.withLock {
 +                    val file = provider.findTranslationFile(chapterName, scanlator, mangaTitle, source, chapterUrl)
 +                        ?: error("O arquivo de tradução deste capítulo não foi encontrado.")
-+                    val pages = readStoredPages(file)
++                    val pages = provider.readStoredPages(file)
 +                    val pageIndex = pages.keys.indexOf(pageKey)
 +                    check(pageIndex >= 0) { "A página traduzida não foi encontrada." }
 +                    val orderedPages = pages.values.toList()
@@ -143044,7 +143054,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
                  // Retranslate means the user wants a fresh engine result. Remove
                  // only the learned complete-line correction; explicit glossary
                  // names/titles/techniques remain authoritative.
-@@ -393,8 +583,9 @@ class TranslationManager(
+@@ -393,8 +581,9 @@ class TranslationManager(
  
                  val singlePage = PageTranslation(blocks = mutableListOf(sourceBlock))
                  val pages = mutableMapOf(pageKey to singlePage)
@@ -143056,7 +143066,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
                  try {
                      textTranslator.translate(pages, comicContext)
                  } finally {
-@@ -402,7 +593,9 @@ class TranslationManager(
+@@ -402,7 +591,9 @@ class TranslationManager(
                  }
  
                  val translatedText = singlePage.blocks.firstOrNull()?.translation?.trim().orEmpty()
@@ -143067,7 +143077,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
                  translationFileMutex.withLock {
                      updateStoredBlock(
                          chapterName = chapterName,
-@@ -410,13 +603,26 @@ class TranslationManager(
+@@ -410,13 +601,26 @@ class TranslationManager(
                          mangaTitle = mangaTitle,
                          source = source,
                          pageKey = pageKey,
@@ -143094,7 +143104,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
              withContext(Dispatchers.Main.immediate) { onResult(result) }
          }
      }
-@@ -427,7 +633,8 @@ class TranslationManager(
+@@ -427,7 +631,8 @@ class TranslationManager(
          sourceText: String,
          translation: String,
      ) {
@@ -143104,7 +143114,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
          val toLang = TextTranslatorLanguage.fromPref(translationPreferences.translateToLanguage())
          val comicContext = ComicTranslationContext(mangaTitle, chapterName)
          TranslationMemory.rememberCorrection(
-@@ -444,69 +651,55 @@ class TranslationManager(
+@@ -444,124 +649,132 @@ class TranslationManager(
          )
      }
  
@@ -143135,10 +143145,11 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
      ): T {
 -        val file = provider.findTranslationFile(chapterName, scanlator, mangaTitle, source)
 -            ?: error("O arquivo de tradução deste capítulo não foi encontrado.")
+-        val pages = readStoredPages(file).toMutableMap()
 +        val file =
 +            provider.findTranslationFile(chapterName, scanlator, mangaTitle, source, chapterUrl)
 +                ?: error("O arquivo de tradução deste capítulo não foi encontrado.")
-         val pages = readStoredPages(file).toMutableMap()
++        val pages = provider.readStoredPages(file).toMutableMap()
          val page = pages[pageKey] ?: error("A página traduzida não foi encontrada.")
 -        val block = page.blocks.getOrNull(blockIndex) ?: error("O balão traduzido não foi encontrado.")
 +        val block =
@@ -143152,17 +143163,12 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 -     * Some document providers do not truncate an existing file when opened with
 -     * their default write mode. A shorter edited JSON then leaves old closing
 -     * bytes behind, which only becomes visible on the next read/retranslation.
-+     * Some document providers do not truncate an existing file when opened with their default write
-+     * mode. A shorter edited JSON then leaves old closing bytes behind, which only becomes visible
-+     * on the next read/retranslation.
-      *
+-     *
 -     * Strict decoding remains the default. The prefix fallback repairs files
 -     * already affected by that bug by accepting one complete top-level JSON
 -     * value and ignoring only trailing bytes.
-+     * Strict decoding remains the default. The prefix fallback repairs files already affected by
-+     * that bug by accepting one complete top-level JSON value and ignoring only trailing bytes.
-      */
-     private fun readStoredPages(file: UniFile): Map<String, PageTranslation> {
+-     */
+-    private fun readStoredPages(file: UniFile): Map<String, PageTranslation> {
 -        val raw = file.openInputStream()
 -            .bufferedReader(Charsets.UTF_8)
 -            .use { it.readText() }
@@ -143172,16 +143178,9 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 -            val recovered = firstCompleteJsonValue(raw) ?: throw originalError
 -            Json.decodeFromString<Map<String, PageTranslation>>(recovered)
 -        }.getOrThrow()
-+        val raw = file.openInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
-+        return runCatching { Json.decodeFromString<Map<String, PageTranslation>>(raw) }
-+            .recoverCatching { originalError ->
-+                val recovered = firstCompleteJsonValue(raw) ?: throw originalError
-+                Json.decodeFromString<Map<String, PageTranslation>>(recovered)
-+            }
-+            .getOrThrow()
-     }
- 
-     /**
+-    }
+-
+-    /**
 -     * Serialize fully before touching the stored chapter, then request explicit
 -     * truncation so a shorter edit cannot inherit bytes from the previous JSON.
 +     * Serialize fully before touching the stored chapter, then request explicit truncation so a
@@ -143197,30 +143196,37 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
          output.use {
              it.write(payload)
              it.flush()
-@@ -533,8 +726,10 @@ class TranslationManager(
- 
-             when (character) {
-                 '"' -> inString = true
--                '{', '[' -> depth++
--                '}', ']' -> {
-+                '{',
-+                '[' -> depth++
-+                '}',
-+                ']' -> {
-                     depth--
-                     if (depth == 0) return raw.substring(start, index + 1)
-                     if (depth < 0) return null
-@@ -545,23 +740,94 @@ class TranslationManager(
+         }
      }
  
-     fun deleteTranslation(chapter: Chapter, manga: Manga, source: Source) {
--        launchIO {
--            removeFromTranslationQueue(chapter)
--            val file = provider.findTranslationFile(chapter.name, chapter.scanlator, manga.title, source)
--            file?.delete()
+-    private fun firstCompleteJsonValue(raw: String): String? {
+-        val start = raw.indexOfFirst { !it.isWhitespace() }
+-        if (start < 0 || (raw[start] != '{' && raw[start] != '[')) return null
+-
+-        var depth = 0
+-        var inString = false
+-        var escaped = false
+-        for (index in start until raw.length) {
+-            val character = raw[index]
+-            if (inString) {
+-                when {
+-                    escaped -> escaped = false
+-                    character == '\\' -> escaped = true
+-                    character == '"' -> inString = false
+-                }
+-                continue
+-            }
++    fun deleteTranslation(chapter: Chapter, manga: Manga, source: Source) {
 +        launchIO { deleteDownloadedTranslation(chapter, manga, source) }
 +    }
-+
+ 
+-            when (character) {
+-                '"' -> inString = true
+-                '{', '[' -> depth++
+-                '}', ']' -> {
+-                    depth--
+-                    if (depth == 0) return raw.substring(start, index + 1)
+-                    if (depth < 0) return null
 +    suspend fun deleteDownloadedTranslation(
 +        chapter: Chapter,
 +        manga: Manga,
@@ -143245,7 +143251,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 +                    val texts =
 +                        file?.let {
 +                            runCatching {
-+                                    readStoredPages(it).values.flatMap { page ->
++                                    provider.readStoredPages(it).values.flatMap { page ->
 +                                        page.blocks.map { block -> block.text }
 +                                    }
 +                                }
@@ -143257,8 +143263,8 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 +                    } else {
 +                        TranslationCache.clearMachineOutput(work)
 +                    }
-+                }
-+            }
+                 }
+             }
 +            true
 +        } catch (error: Exception) {
 +            if (error is kotlinx.coroutines.CancellationException) throw error
@@ -143270,14 +143276,22 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
 +        } finally {
 +            deletingChapters.remove(chapter.id)
          }
+-        return null
      }
  
-     fun deleteManga(manga: Manga, source: Source, removeQueued: Boolean = true) {
+-    fun deleteTranslation(chapter: Chapter, manga: Manga, source: Source) {
+-        launchIO {
+-            removeFromTranslationQueue(chapter)
+-            val file = provider.findTranslationFile(chapter.name, chapter.scanlator, manga.title, source)
+-            file?.delete()
+-        }
++    fun deleteManga(manga: Manga, source: Source, removeQueued: Boolean = true) {
++        launchIO { deleteDownloadedMangaTranslations(manga, source) }
+     }
+ 
+-    fun deleteManga(manga: Manga, source: Source, removeQueued: Boolean = true) {
 -        launchIO {
 -            if (removeQueued) {
-+        launchIO { deleteDownloadedMangaTranslations(manga, source) }
-+    }
-+
 +    suspend fun deleteDownloadedMangaTranslations(
 +        manga: Manga,
 +        source: Source,
@@ -143315,7 +143329,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0c
          }
      }
  
-@@ -584,19 +850,22 @@ class TranslationManager(
+@@ -584,19 +797,22 @@ class TranslationManager(
          }
      }
  
@@ -143372,10 +143386,20 @@ index 0000000000000000000000000000000000000000..0e7a70eb423b0cc7b6499fe6beb82939
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/data/TranslationProvider.kt b/app/src/main/java/eu/kanade/translation/data/TranslationProvider.kt
-index bd606787fe6c445cc8cfaa933ad32491cdb0486d..4830fa71967ff6fc5b66d57fca1a6e6e31880b15 100644
+index bd606787fe6c445cc8cfaa933ad32491cdb0486d..5ced02f2593f3044b8ebe799be8da9abb752c635 100644
 --- a/app/src/main/java/eu/kanade/translation/data/TranslationProvider.kt
 +++ b/app/src/main/java/eu/kanade/translation/data/TranslationProvider.kt
-@@ -52,8 +52,8 @@ class TranslationProvider(
+@@ -3,6 +3,9 @@ import android.content.Context
+ import com.hippo.unifile.UniFile
+ import eu.kanade.tachiyomi.source.Source
+ import eu.kanade.tachiyomi.util.storage.DiskUtil
++import eu.kanade.translation.model.PageTranslation
++import kotlinx.serialization.decodeFromString
++import kotlinx.serialization.json.Json
+ import logcat.LogPriority
+ import tachiyomi.core.common.i18n.stringResource
+ import tachiyomi.core.common.storage.displayablePath
+@@ -52,8 +55,8 @@ class TranslationProvider(
       * @param source the source to query.
       */
      fun findSourceDir(source: Source): UniFile? {
@@ -143386,7 +143410,7 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..4830fa71967ff6fc5b66d57fca1a6e6e
      }
  
      /**
-@@ -76,9 +76,26 @@ class TranslationProvider(
+@@ -76,9 +79,86 @@ class TranslationProvider(
       * @param source the source of the chapter.
       */
  
@@ -143403,6 +143427,66 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..4830fa71967ff6fc5b66d57fca1a6e6e
 +        return mangaDir?.findFile(getTranslationFileName(chapterName, chapterScanlator, chapterUrl))
 +    }
 +
++    internal fun loadChapterPages(
++        chapterName: String,
++        chapterScanlator: String?,
++        mangaTitle: String,
++        source: Source,
++        chapterUrl: String?,
++    ): Map<String, PageTranslation>? =
++        findTranslationFile(chapterName, chapterScanlator, mangaTitle, source, chapterUrl)?.let(::readStoredPages)
++
++    /**
++     * Some document providers do not truncate an existing file when opened with their default write
++     * mode. A shorter edited JSON then leaves old closing bytes behind, which only becomes visible
++     * on the next read/retranslation.
++     *
++     * Strict decoding remains the default. The prefix fallback repairs files already affected by
++     * that bug by accepting one complete top-level JSON value and ignoring only trailing bytes.
++     */
++    internal fun readStoredPages(file: UniFile): Map<String, PageTranslation> {
++        val raw = file.openInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
++        return runCatching { Json.decodeFromString<Map<String, PageTranslation>>(raw) }
++            .recoverCatching { originalError ->
++                val recovered = firstCompleteJsonValue(raw) ?: throw originalError
++                Json.decodeFromString<Map<String, PageTranslation>>(recovered)
++            }
++            .getOrThrow()
++    }
++
++    private fun firstCompleteJsonValue(raw: String): String? {
++        val start = raw.indexOfFirst { !it.isWhitespace() }
++        if (start < 0 || (raw[start] != '{' && raw[start] != '[')) return null
++
++        var depth = 0
++        var inString = false
++        var escaped = false
++        for (index in start until raw.length) {
++            val character = raw[index]
++            if (inString) {
++                when {
++                    escaped -> escaped = false
++                    character == '\\' -> escaped = true
++                    character == '"' -> inString = false
++                }
++                continue
++            }
++
++            when (character) {
++                '"' -> inString = true
++                '{',
++                '[' -> depth++
++                '}',
++                ']' -> {
++                    depth--
++                    if (depth == 0) return raw.substring(start, index + 1)
++                    if (depth < 0) return null
++                }
++            }
++        }
++        return null
++    }
++
 +    /** The chapter list reuses one directory listing per work and source for each refresh. */
 +    internal fun chapterFileLookup(): (Chapter, String, Source) -> Boolean {
 +        val namesByFolder = mutableMapOf<Pair<Long, String>, Set<String>>()
@@ -143415,7 +143499,7 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..4830fa71967ff6fc5b66d57fca1a6e6e
      }
  
      /**
-@@ -88,10 +105,14 @@ class TranslationProvider(
+@@ -88,10 +168,14 @@ class TranslationProvider(
       * @param manga the manga of the chapter.
       * @param source the source of the chapter.
       */
@@ -143432,7 +143516,7 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..4830fa71967ff6fc5b66d57fca1a6e6e
          }
      }
  
-@@ -119,14 +140,16 @@ class TranslationProvider(
+@@ -119,14 +203,16 @@ class TranslationProvider(
       * @param chapterName the name of the chapter to query.
       * @param chapterScanlator scanlator of the chapter to query
       */
@@ -143456,7 +143540,7 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..4830fa71967ff6fc5b66d57fca1a6e6e
      }
  
      /**
-@@ -139,5 +162,4 @@ class TranslationProvider(
+@@ -139,5 +225,4 @@ class TranslationProvider(
              "Chapter"
          }
      }
@@ -198358,22 +198442,35 @@ index 0000000000000000000000000000000000000000..b0969c8e9c794a5716945cfc56f844e1
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/translation/data/TranslationProviderMediaShieldTest.kt b/app/src/test/java/eu/kanade/translation/data/TranslationProviderMediaShieldTest.kt
-index 5f413a1af132162c77e1a5a98da5ed0e5b3af510..0a7964736f6ab16f1532e095f484dc4eda523e2b 100644
+index 5f413a1af132162c77e1a5a98da5ed0e5b3af510..aa29fd9dd4636163c883ed478de936eb8136b948 100644
 --- a/app/src/test/java/eu/kanade/translation/data/TranslationProviderMediaShieldTest.kt
 +++ b/app/src/test/java/eu/kanade/translation/data/TranslationProviderMediaShieldTest.kt
-@@ -12,8 +12,11 @@ import io.mockk.mockkObject
+@@ -4,6 +4,7 @@ import android.content.Context
+ import com.hippo.unifile.UniFile
+ import eu.kanade.tachiyomi.source.Source
+ import eu.kanade.tachiyomi.util.storage.DiskUtil
++import eu.kanade.translation.model.PageTranslation
+ import io.mockk.Runs
+ import io.mockk.every
+ import io.mockk.just
+@@ -11,9 +12,16 @@ import io.mockk.mockk
+ import io.mockk.mockkObject
  import io.mockk.unmockkObject
  import io.mockk.verify
++import java.io.IOException
  import org.junit.jupiter.api.AfterEach
++import org.junit.jupiter.api.Assertions.assertEquals
 +import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertNull
  import org.junit.jupiter.api.Assertions.assertSame
++import org.junit.jupiter.api.Assertions.assertThrows
 +import org.junit.jupiter.api.Assertions.assertTrue
  import org.junit.jupiter.api.Test
 +import tachiyomi.domain.chapter.model.Chapter
  import tachiyomi.domain.storage.service.StorageManager
  
  class TranslationProviderMediaShieldTest {
-@@ -45,4 +48,41 @@ class TranslationProviderMediaShieldTest {
+@@ -45,4 +53,78 @@ class TranslationProviderMediaShieldTest {
          assertSame(mangaDirectory, result)
          verify(exactly = 1) { DiskUtil.createNoMediaFile(root, context) }
      }
@@ -198413,6 +198510,43 @@ index 5f413a1af132162c77e1a5a98da5ed0e5b3af510..0a7964736f6ab16f1532e095f484dc4e
 +        every { mangaDirectory.listFiles() } returns arrayOf(legacyFile, routedFile)
 +        assertTrue(provider.chapterFileLookup()(routed, "Test Manga", source))
 +        verify(exactly = 2) { mangaDirectory.listFiles() }
++    }
++
++    @Test
++    fun `reader loads saved translation with one lookup and preserves an unreadable file`() {
++        val context = mockk<Context>()
++        val storageManager = mockk<StorageManager>()
++        val root = mockk<UniFile>()
++        val sourceDirectory = mockk<UniFile>()
++        val mangaDirectory = mockk<UniFile>()
++        val file = mockk<UniFile>()
++        val source = mockk<Source>()
++        val provider = TranslationProvider(context, storageManager)
++
++        every { storageManager.getTranslationsDirectory() } returns root
++        every { root.findFile("Test Source") } returns sourceDirectory
++        every { sourceDirectory.findFile("Test Manga") } returns mangaDirectory
++        every { source.toString() } returns "Test Source"
++        every { mangaDirectory.findFile("Chapter 1.json") } returns file
++        every { file.openInputStream() } returns "{ } }".byteInputStream()
++        mockkObject(DiskUtil)
++        every { DiskUtil.createNoMediaFile(root, context) } just Runs
++
++        assertEquals(
++            emptyMap<String, PageTranslation>(),
++            provider.loadChapterPages("Chapter 1", null, "Test Manga", source, null),
++        )
++        verify(exactly = 1) { mangaDirectory.findFile("Chapter 1.json") }
++        verify(exactly = 1) { file.openInputStream() }
++
++        every { file.openInputStream() } throws IOException("Storage unavailable")
++        assertThrows(IOException::class.java) {
++            provider.loadChapterPages("Chapter 1", null, "Test Manga", source, null)
++        }
++        verify(exactly = 0) { file.delete() }
++
++        every { mangaDirectory.findFile("Chapter 1.json") } returns null
++        assertNull(provider.loadChapterPages("Chapter 1", null, "Test Manga", source, null))
 +    }
  }
 diff --git a/app/src/test/java/eu/kanade/translation/diagnostics/ExperimentalTranslationLabTest.kt b/app/src/test/java/eu/kanade/translation/diagnostics/ExperimentalTranslationLabTest.kt
