@@ -133443,7 +133443,7 @@ index 7cc22641309ac6d11955fb04b31fe925c1893110..73499da782500da2b9673eb0882cd7c2
          val manga = manga_ ?: return
          val source = source_ as? HttpSource ?: return
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
-index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f07f3894c 100644
+index 19de11d724be6ce50b652f1dedb799104e8ecc00..fd5155079fb1e87fef31111b21ff69ed5c90cb0a 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaViewModel.kt
 @@ -12,9 +12,11 @@ import androidx.lifecycle.viewModelScope
@@ -134212,7 +134212,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                          state.copy(chapters = newChapters)
                      }
                  }
-@@ -576,79 +764,89 @@ class MangaViewModel(
+@@ -576,79 +764,81 @@ class MangaViewModel(
              val modifiedIndex = successState.chapters.indexOfFirst { it.id == download.chapter.id }
              if (modifiedIndex < 0) return@updateSuccessState successState
  
@@ -134321,6 +134321,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
 +        }
 +        val novelDownloads = NovelDownloadManager.downloadedChapterIds(manga.id)
 +        val novelDownloading = NovelDownloadManager.downloadingChapters.value
++        val translationStatus = translationManager.chapterStatusLookup()
 +        return map { chapter ->
 +            val activeDownload = queued[chapter.id]
 +            val downloaded =
@@ -134336,25 +134337,16 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
 +                    downloaded -> Download.State.DOWNLOADED
 +                    else -> Download.State.NOT_DOWNLOADED
 +                }
-+            val storageOwner =
-+                tachiyomi.domain.chapter.model.ChapterStorage.from(chapter)?.owner(manga) ?: manga
 +            val translationState =
 +                if (downloadState == Download.State.DOWNLOADED) {
-+                    translationManager.getChapterTranslationStatus(
-+                        chapter.id,
-+                        chapter.name,
-+                        chapter.scanlator,
-+                        storageOwner.title,
-+                        storageOwner.source,
-+                        chapter.url,
-+                    )
++                    translationStatus(chapter, manga)
 +                } else {
 +                    Translation.State.NOT_TRANSLATED
 +                }
  
              ChapterList.Item(
                  chapter = chapter,
-@@ -661,16 +859,19 @@ class MangaViewModel(
+@@ -661,16 +851,19 @@ class MangaViewModel(
      }
  
      /**
@@ -134380,7 +134372,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
       */
      private fun executeChapterSwipeAction(
          chapterItem: ChapterList.Item,
-@@ -685,56 +886,63 @@ class MangaViewModel(
+@@ -685,56 +878,63 @@ class MangaViewModel(
                  bookmarkChapters(listOf(chapter), !chapter.bookmark)
              }
              LibraryPreferences.ChapterSwipeAction.Download -> {
@@ -134472,7 +134464,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
          val successState = successState ?: return
  
          viewModelScope.launchNonCancellable {
-@@ -750,14 +958,13 @@ class MangaViewModel(
+@@ -750,14 +950,13 @@ class MangaViewModel(
              }
  
              if (!isFavorited && !successState.hasPromptedToAddBefore) {
@@ -134494,7 +134486,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                  if (result == SnackbarResult.ActionPerformed && !isFavorited) {
                      toggleFavorite()
                  }
-@@ -765,15 +972,12 @@ class MangaViewModel(
+@@ -765,15 +964,12 @@ class MangaViewModel(
          }
      }
  
@@ -134512,7 +134504,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                  }
              }
              ChapterDownloadAction.START_NOW -> {
-@@ -781,8 +985,7 @@ class MangaViewModel(
+@@ -781,8 +977,7 @@ class MangaViewModel(
                  startDownload(listOf(chapter), true)
              }
              ChapterDownloadAction.CANCEL -> {
@@ -134522,7 +134514,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
              }
              ChapterDownloadAction.DELETE -> {
                  deleteChapters(items.map { it.chapter })
-@@ -790,14 +993,24 @@ class MangaViewModel(
+@@ -790,14 +985,24 @@ class MangaViewModel(
          }
      }
  
@@ -134553,7 +134545,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                  viewModelScope.launchNonCancellable {
                      translationManager.translateChapter(
                          manga,
-@@ -807,24 +1020,39 @@ class MangaViewModel(
+@@ -807,24 +1012,39 @@ class MangaViewModel(
                  }
              }
              ChapterTranslationAction.CANCEL -> {
@@ -134603,7 +134595,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                                  currentState.copy(chapters = newChapters)
                              }
                          }
-@@ -837,37 +1065,54 @@ class MangaViewModel(
+@@ -837,37 +1057,54 @@ class MangaViewModel(
      }
  
      fun toggleAutomaticTranslation() {
@@ -134677,7 +134669,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
          if (chaptersToDownload.isNotEmpty()) {
              startDownload(chaptersToDownload, false)
          }
-@@ -889,19 +1134,30 @@ class MangaViewModel(
+@@ -889,19 +1126,30 @@ class MangaViewModel(
  
      /**
       * Mark the selected chapter list as read/unread.
@@ -134713,7 +134705,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                  return@launchIO
              }
  
-@@ -909,23 +1165,34 @@ class MangaViewModel(
+@@ -909,23 +1157,34 @@ class MangaViewModel(
  
              val tracks = getTracks.await(mangaId)
              val maxChapterNumber = chapters.maxOf { it.chapterNumber }
@@ -134756,7 +134748,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
  
              if (result == SnackbarResult.ActionPerformed) {
                  trackChapter.await(context, mangaId, maxChapterNumber)
-@@ -933,10 +1200,9 @@ class MangaViewModel(
+@@ -933,10 +1192,9 @@ class MangaViewModel(
          }
      }
  
@@ -134770,7 +134762,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
              .filter { it.first != null }
              .forEach { (track, e) ->
                  logcat(LogPriority.ERROR, e) {
-@@ -948,7 +1214,7 @@ class MangaViewModel(
+@@ -948,7 +1206,7 @@ class MangaViewModel(
                              MR.strings.track_error,
                              track!!.name,
                              e.message ?: "",
@@ -134779,7 +134771,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                      )
                  }
              }
-@@ -956,6 +1222,7 @@ class MangaViewModel(
+@@ -956,6 +1214,7 @@ class MangaViewModel(
  
      /**
       * Downloads the given list of chapters with the manager.
@@ -134787,7 +134779,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
       * @param chapters the list of chapters to download.
       */
      private fun downloadChapters(chapters: List<Chapter>) {
-@@ -966,9 +1233,11 @@ class MangaViewModel(
+@@ -966,9 +1225,11 @@ class MangaViewModel(
  
      /**
       * Bookmarks the given list of chapters.
@@ -134799,7 +134791,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
          viewModelScope.launchIO {
              chapters
                  .filterNot { it.bookmark == bookmarked }
-@@ -984,17 +1253,16 @@ class MangaViewModel(
+@@ -984,17 +1245,16 @@ class MangaViewModel(
       * @param chapters the list of chapters to delete.
       */
      fun deleteChapters(chapters: List<Chapter>) {
@@ -134822,7 +134814,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                      }
                  }
              } catch (e: Throwable) {
-@@ -1016,16 +1284,18 @@ class MangaViewModel(
+@@ -1016,16 +1276,18 @@ class MangaViewModel(
  
      /**
       * Sets the read filter and requests an UI update.
@@ -134846,7 +134838,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetUnreadFilter(manga, flag)
          }
-@@ -1033,16 +1303,18 @@ class MangaViewModel(
+@@ -1033,16 +1295,18 @@ class MangaViewModel(
  
      /**
       * Sets the download filter and requests an UI update.
@@ -134870,7 +134862,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetDownloadedFilter(manga, flag)
-@@ -1051,16 +1323,18 @@ class MangaViewModel(
+@@ -1051,16 +1315,18 @@ class MangaViewModel(
  
      /**
       * Sets the bookmark filter and requests an UI update.
@@ -134894,7 +134886,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
  
          viewModelScope.launchNonCancellable {
              setMangaChapterFlags.awaitSetBookmarkFilter(manga, flag)
-@@ -1069,6 +1343,7 @@ class MangaViewModel(
+@@ -1069,6 +1335,7 @@ class MangaViewModel(
  
      /**
       * Sets the active display mode.
@@ -134902,7 +134894,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
       * @param mode the mode to set.
       */
      fun setDisplayMode(mode: Long) {
-@@ -1081,6 +1356,7 @@ class MangaViewModel(
+@@ -1081,6 +1348,7 @@ class MangaViewModel(
  
      /**
       * Sets the sorting method and requests an UI update.
@@ -134910,7 +134902,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
       * @param sort the sorting mode.
       */
      fun setSorting(sort: Long) {
-@@ -1098,86 +1374,96 @@ class MangaViewModel(
+@@ -1098,86 +1366,96 @@ class MangaViewModel(
              if (applyToExisting) {
                  setMangaDefaultChapterFlags.awaitAll()
              }
@@ -135063,7 +135055,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1186,10 +1472,13 @@ class MangaViewModel(
+@@ -1186,10 +1464,13 @@ class MangaViewModel(
  
      fun invertSelection() {
          updateSuccessState { successState ->
@@ -135081,7 +135073,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
              selectedPositions[0] = -1
              selectedPositions[1] = -1
              successState.copy(chapters = newChapters)
-@@ -1205,15 +1494,19 @@ class MangaViewModel(
+@@ -1205,15 +1486,19 @@ class MangaViewModel(
  
          viewModelScope.launchIO {
              combine(
@@ -135110,7 +135102,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                  .distinctUntilChanged()
                  .collectLatest { (trackingCount, hasLoggedInTrackers) ->
                      updateSuccessState {
-@@ -1233,12 +1526,22 @@ class MangaViewModel(
+@@ -1233,12 +1518,22 @@ class MangaViewModel(
              val manga: Manga,
              val initialSelection: List<CheckboxState<Category>>,
          ) : Dialog
@@ -135134,7 +135126,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
          data object FullCover : Dialog
      }
  
-@@ -1250,6 +1553,43 @@ class MangaViewModel(
+@@ -1250,6 +1545,43 @@ class MangaViewModel(
          updateSuccessState { it.copy(dialog = Dialog.DeleteChapters(chapters)) }
      }
  
@@ -135178,7 +135170,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
      fun showSettingsDialog() {
          updateSuccessState { it.copy(dialog = Dialog.SettingsSheet) }
      }
-@@ -1268,14 +1608,11 @@ class MangaViewModel(
+@@ -1268,14 +1600,11 @@ class MangaViewModel(
      }
  
      fun setExcludedScanlators(excludedScanlators: Set<String>) {
@@ -135195,7 +135187,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
  
          @Immutable
          data class Success(
-@@ -1292,40 +1629,91 @@ class MangaViewModel(
+@@ -1292,40 +1621,91 @@ class MangaViewModel(
              val hasPromptedToAddBefore: Boolean = false,
              val hideMissingChapters: Boolean = false,
              val autoTranslateEnabled: Boolean = false,
@@ -135308,7 +135300,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
                                  count = missingCount,
                              )
                          }
-@@ -1339,24 +1727,36 @@ class MangaViewModel(
+@@ -1339,24 +1719,36 @@ class MangaViewModel(
                  get() = scanlatorFilterActive || manga.chaptersFiltered()
  
              val hasDownloadedChaptersToTranslate: Boolean
@@ -135350,7 +135342,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
              }
          }
      }
-@@ -1364,11 +1764,7 @@ class MangaViewModel(
+@@ -1364,11 +1756,7 @@ class MangaViewModel(
  
  @Immutable
  sealed class ChapterList {
@@ -135363,7 +135355,7 @@ index 19de11d724be6ce50b652f1dedb799104e8ecc00..04859e22fd27895e131735f95fa2153f
  
      @Immutable
      data class Item(
-@@ -1377,6 +1773,7 @@ sealed class ChapterList {
+@@ -1377,6 +1765,7 @@ sealed class ChapterList {
          val translationState: Translation.State = Translation.State.NOT_TRANSLATED,
          val downloadProgress: Int,
          val selected: Boolean = false,
@@ -142316,7 +142308,7 @@ index 0000000000000000000000000000000000000000..0be4de6b452d607a85f37ae06c59a255
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/TranslationManager.kt b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
-index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd186754f6 100644
+index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..8d40d00e2bc4c72b0edf6253064bee0ca6a77764 100644
 --- a/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 +++ b/app/src/main/java/eu/kanade/translation/TranslationManager.kt
 @@ -2,8 +2,11 @@ package eu.kanade.translation
@@ -142351,7 +142343,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
  import kotlinx.coroutines.flow.Flow
  import kotlinx.coroutines.flow.asFlow
  import kotlinx.coroutines.flow.drop
-@@ -37,15 +47,17 @@ import kotlinx.coroutines.withContext
+@@ -37,15 +47,18 @@ import kotlinx.coroutines.withContext
  import kotlinx.serialization.decodeFromString
  import kotlinx.serialization.encodeToString
  import kotlinx.serialization.json.Json
@@ -142360,6 +142352,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
 +import tachiyomi.core.common.util.lang.launchUI
 +import tachiyomi.core.common.util.system.logcat
  import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.chapter.model.ChapterStorage
 +import tachiyomi.domain.manga.interactor.GetManga
  import tachiyomi.domain.manga.model.Manga
  import tachiyomi.domain.source.service.SourceManager
@@ -142371,7 +142364,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
  
  class TranslationManager(
      private val context: Context,
-@@ -53,9 +65,39 @@ class TranslationManager(
+@@ -53,9 +66,39 @@ class TranslationManager(
      private val sourceManager: SourceManager = Injekt.get(),
      private val translationPreferences: TranslationPreferences = Injekt.get(),
  ) {
@@ -142411,7 +142404,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
  
      val isRunning: Boolean
          get() = translator.isRunning
-@@ -63,20 +105,24 @@ class TranslationManager(
+@@ -63,20 +106,24 @@ class TranslationManager(
      val queueState
          get() = translator.queueState
  
@@ -142437,7 +142430,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          translator.clearQueue()
          TranslationJob.stop(context)
      }
-@@ -85,24 +131,79 @@ class TranslationManager(
+@@ -85,38 +132,98 @@ class TranslationManager(
          translator.onWorkerFinished()
      }
  
@@ -142525,22 +142518,37 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          startTranslation()
      }
  
-@@ -112,10 +213,13 @@ class TranslationManager(
-         scanlator: String?,
-         title: String,
-         sourceId: Long,
-+        chapterUrl: String? = null,
-     ): Translation.State {
-         val translation = getQueuedTranslationOrNull(chapterId)
-         if (translation != null) return translation.status
+-    fun getChapterTranslationStatus(
+-        chapterId: Long,
+-        chapterName: String,
+-        scanlator: String?,
+-        title: String,
+-        sourceId: Long,
+-    ): Translation.State {
+-        val translation = getQueuedTranslationOrNull(chapterId)
+-        if (translation != null) return translation.status
 -        if (isChapterTranslated(chapterName, scanlator, title, sourceId)) return Translation.State.TRANSLATED
-+        if (isChapterTranslated(chapterName, scanlator, title, sourceId, chapterUrl)) {
-+            return Translation.State.TRANSLATED
+-        return Translation.State.NOT_TRANSLATED
++    internal fun chapterStatusLookup(): (Chapter, Manga) -> Translation.State {
++        val queued = buildMap {
++            queueState.value.forEach { putIfAbsent(it.chapter.id, it) }
 +        }
-         return Translation.State.NOT_TRANSLATED
++        val hasTranslation = provider.chapterFileLookup()
++        return { chapter, manga ->
++            queued[chapter.id]?.status ?: run {
++                val storage = ChapterStorage.from(chapter)
++                val source = sourceManager.get(storage?.source ?: manga.source)
++                if (source != null && hasTranslation(chapter, storage?.title ?: manga.title, source)) {
++                    Translation.State.TRANSLATED
++                } else {
++                    Translation.State.NOT_TRANSLATED
++                }
++            }
++        }
      }
  
-@@ -124,34 +228,72 @@ class TranslationManager(
+     fun isChapterTranslated(
+@@ -124,34 +231,72 @@ class TranslationManager(
          chapterScanlator: String?,
          mangaTitle: String,
          sourceId: Long,
@@ -142552,7 +142560,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
 -        return file?.exists() == true
 +        val source = sourceManager.get(sourceId) ?: return false
 +        return isChapterTranslated(chapterName, chapterScanlator, mangaTitle, source, chapterUrl)
-+    }
+     }
 +
 +    internal fun isChapterTranslated(
 +        chapterName: String,
@@ -142588,7 +142596,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
 +            evidence.observe(pages)
 +        }
 +        evidence
-     }
++    }
 +
      fun getChapterTranslation(
          chapterName: String,
@@ -142629,7 +142637,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          try {
              return readStoredPages(file)
          } catch (e: Exception) {
-@@ -166,44 +308,49 @@ class TranslationManager(
+@@ -166,44 +311,49 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -142717,7 +142725,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
  
      private fun addManualTranslation(
          chapterName: String,
-@@ -211,6 +358,7 @@ class TranslationManager(
+@@ -211,6 +361,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -142725,7 +142733,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          position: ManualTranslationPosition,
          sourceText: String,
          translation: String,
-@@ -221,43 +369,53 @@ class TranslationManager(
+@@ -221,43 +372,53 @@ class TranslationManager(
              val cleanTranslation = translation.trim()
              val result = runCatching {
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -142814,7 +142822,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
                  if (cleanSourceText.isNotEmpty()) {
                      rememberEditedTranslation(
                          mangaTitle = mangaTitle,
-@@ -281,37 +439,48 @@ class TranslationManager(
+@@ -281,37 +442,48 @@ class TranslationManager(
          pageHeight: Float,
      ): TranslationBlock {
          val explicitLines = sourceText.lines().count(String::isNotBlank).coerceAtLeast(1)
@@ -142892,7 +142900,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          // Do not reopen/decode the page here. Archive readers may still own the
          // stream while the chapter is visible, and a second decode during save
          // can terminate the reader before the JSON is written. Manual blocks use
-@@ -328,6 +497,7 @@ class TranslationManager(
+@@ -328,6 +500,7 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -142900,7 +142908,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          blockIndex: Int,
          translation: String,
          onResult: (Result<String>) -> Unit,
-@@ -336,19 +506,21 @@ class TranslationManager(
+@@ -336,19 +509,21 @@ class TranslationManager(
              val result = runCatching {
                  val cleanTranslation = translation.trim()
                  require(cleanTranslation.isNotEmpty()) { "A tradução não pode ficar vazia." }
@@ -142934,7 +142942,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
                  rememberEditedTranslation(
                      mangaTitle = mangaTitle,
                      chapterName = chapterName,
-@@ -367,24 +539,39 @@ class TranslationManager(
+@@ -367,24 +542,39 @@ class TranslationManager(
          mangaTitle: String,
          source: Source,
          pageKey: String,
@@ -142986,7 +142994,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
                  // Retranslate means the user wants a fresh engine result. Remove
                  // only the learned complete-line correction; explicit glossary
                  // names/titles/techniques remain authoritative.
-@@ -393,8 +580,9 @@ class TranslationManager(
+@@ -393,8 +583,9 @@ class TranslationManager(
  
                  val singlePage = PageTranslation(blocks = mutableListOf(sourceBlock))
                  val pages = mutableMapOf(pageKey to singlePage)
@@ -142998,7 +143006,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
                  try {
                      textTranslator.translate(pages, comicContext)
                  } finally {
-@@ -402,7 +590,9 @@ class TranslationManager(
+@@ -402,7 +593,9 @@ class TranslationManager(
                  }
  
                  val translatedText = singlePage.blocks.firstOrNull()?.translation?.trim().orEmpty()
@@ -143009,7 +143017,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
                  translationFileMutex.withLock {
                      updateStoredBlock(
                          chapterName = chapterName,
-@@ -410,13 +600,26 @@ class TranslationManager(
+@@ -410,13 +603,26 @@ class TranslationManager(
                          mangaTitle = mangaTitle,
                          source = source,
                          pageKey = pageKey,
@@ -143036,7 +143044,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
              withContext(Dispatchers.Main.immediate) { onResult(result) }
          }
      }
-@@ -427,7 +630,8 @@ class TranslationManager(
+@@ -427,7 +633,8 @@ class TranslationManager(
          sourceText: String,
          translation: String,
      ) {
@@ -143046,7 +143054,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          val toLang = TextTranslatorLanguage.fromPref(translationPreferences.translateToLanguage())
          val comicContext = ComicTranslationContext(mangaTitle, chapterName)
          TranslationMemory.rememberCorrection(
-@@ -444,69 +648,55 @@ class TranslationManager(
+@@ -444,69 +651,55 @@ class TranslationManager(
          )
      }
  
@@ -143139,7 +143147,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          output.use {
              it.write(payload)
              it.flush()
-@@ -533,8 +723,10 @@ class TranslationManager(
+@@ -533,8 +726,10 @@ class TranslationManager(
  
              when (character) {
                  '"' -> inString = true
@@ -143152,7 +143160,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
                      depth--
                      if (depth == 0) return raw.substring(start, index + 1)
                      if (depth < 0) return null
-@@ -545,23 +737,94 @@ class TranslationManager(
+@@ -545,23 +740,94 @@ class TranslationManager(
      }
  
      fun deleteTranslation(chapter: Chapter, manga: Manga, source: Source) {
@@ -143257,7 +143265,7 @@ index d2aad1f0cf4e9125367f6bcf1486cde663a27c25..630b6a468d85b0775b3c0ed6428331dd
          }
      }
  
-@@ -584,19 +847,22 @@ class TranslationManager(
+@@ -584,19 +850,22 @@ class TranslationManager(
          }
      }
  
@@ -143314,7 +143322,7 @@ index 0000000000000000000000000000000000000000..0e7a70eb423b0cc7b6499fe6beb82939
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/data/TranslationProvider.kt b/app/src/main/java/eu/kanade/translation/data/TranslationProvider.kt
-index bd606787fe6c445cc8cfaa933ad32491cdb0486d..165f2393588d50adfa6c2b96a458393ecbc43bbc 100644
+index bd606787fe6c445cc8cfaa933ad32491cdb0486d..4830fa71967ff6fc5b66d57fca1a6e6e31880b15 100644
 --- a/app/src/main/java/eu/kanade/translation/data/TranslationProvider.kt
 +++ b/app/src/main/java/eu/kanade/translation/data/TranslationProvider.kt
 @@ -52,8 +52,8 @@ class TranslationProvider(
@@ -143328,7 +143336,7 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..165f2393588d50adfa6c2b96a458393e
      }
  
      /**
-@@ -76,9 +76,15 @@ class TranslationProvider(
+@@ -76,9 +76,26 @@ class TranslationProvider(
       * @param source the source of the chapter.
       */
  
@@ -143343,10 +143351,21 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..165f2393588d50adfa6c2b96a458393e
          val mangaDir = findMangaDir(mangaTitle, source)
 -        return mangaDir?.findFile(getTranslationFileName(chapterName, chapterScanlator))
 +        return mangaDir?.findFile(getTranslationFileName(chapterName, chapterScanlator, chapterUrl))
++    }
++
++    /** The chapter list reuses one directory listing per work and source for each refresh. */
++    internal fun chapterFileLookup(): (Chapter, String, Source) -> Boolean {
++        val namesByFolder = mutableMapOf<Pair<Long, String>, Set<String>>()
++        return { chapter, title, source ->
++            val names = namesByFolder.getOrPut(source.id to title) {
++                findMangaDir(title, source)?.listFiles().orEmpty().mapNotNullTo(hashSetOf()) { it.name }
++            }
++            getTranslationFileName(chapter.name, chapter.scanlator, chapter.url) in names
++        }
      }
  
      /**
-@@ -88,10 +94,14 @@ class TranslationProvider(
+@@ -88,10 +105,14 @@ class TranslationProvider(
       * @param manga the manga of the chapter.
       * @param source the source of the chapter.
       */
@@ -143363,7 +143382,7 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..165f2393588d50adfa6c2b96a458393e
          }
      }
  
-@@ -119,14 +129,16 @@ class TranslationProvider(
+@@ -119,14 +140,16 @@ class TranslationProvider(
       * @param chapterName the name of the chapter to query.
       * @param chapterScanlator scanlator of the chapter to query
       */
@@ -143387,7 +143406,7 @@ index bd606787fe6c445cc8cfaa933ad32491cdb0486d..165f2393588d50adfa6c2b96a458393e
      }
  
      /**
-@@ -139,5 +151,4 @@ class TranslationProvider(
+@@ -139,5 +162,4 @@ class TranslationProvider(
              "Chapter"
          }
      }
@@ -198191,6 +198210,64 @@ index 0000000000000000000000000000000000000000..b0969c8e9c794a5716945cfc56f844e1
 +        assertEquals(17, TranslationFileIdentity.suffix(a).length)
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/translation/data/TranslationProviderMediaShieldTest.kt b/app/src/test/java/eu/kanade/translation/data/TranslationProviderMediaShieldTest.kt
+index 5f413a1af132162c77e1a5a98da5ed0e5b3af510..0a7964736f6ab16f1532e095f484dc4eda523e2b 100644
+--- a/app/src/test/java/eu/kanade/translation/data/TranslationProviderMediaShieldTest.kt
++++ b/app/src/test/java/eu/kanade/translation/data/TranslationProviderMediaShieldTest.kt
+@@ -12,8 +12,11 @@ import io.mockk.mockkObject
+ import io.mockk.unmockkObject
+ import io.mockk.verify
+ import org.junit.jupiter.api.AfterEach
++import org.junit.jupiter.api.Assertions.assertFalse
+ import org.junit.jupiter.api.Assertions.assertSame
++import org.junit.jupiter.api.Assertions.assertTrue
+ import org.junit.jupiter.api.Test
++import tachiyomi.domain.chapter.model.Chapter
+ import tachiyomi.domain.storage.service.StorageManager
+ 
+ class TranslationProviderMediaShieldTest {
+@@ -45,4 +48,41 @@ class TranslationProviderMediaShieldTest {
+         assertSame(mangaDirectory, result)
+         verify(exactly = 1) { DiskUtil.createNoMediaFile(root, context) }
+     }
++
++    @Test
++    fun `chapter list checks each translation directory once and distinguishes routed editions`() {
++        val context = mockk<Context>()
++        val storageManager = mockk<StorageManager>()
++        val root = mockk<UniFile>()
++        val sourceDirectory = mockk<UniFile>()
++        val mangaDirectory = mockk<UniFile>()
++        val source = mockk<Source>()
++        val legacy = Chapter.create().copy(name = "Chapter 1", url = "/chapter/1")
++        val routed = legacy.copy(url = "polaris://source/8/alternate")
++        val provider = TranslationProvider(context, storageManager)
++        val legacyFile = mockk<UniFile> {
++            every { name } returns provider.getTranslationFileName(legacy.name, legacy.scanlator, legacy.url)
++        }
++        val routedFile = mockk<UniFile> {
++            every { name } returns provider.getTranslationFileName(routed.name, routed.scanlator, routed.url)
++        }
++
++        every { storageManager.getTranslationsDirectory() } returns root
++        every { source.id } returns 8L
++        every { source.toString() } returns "Test Source"
++        every { root.findFile("Test Source") } returns sourceDirectory
++        every { sourceDirectory.findFile("Test Manga") } returns mangaDirectory
++        every { mangaDirectory.listFiles() } returns arrayOf(legacyFile)
++        mockkObject(DiskUtil)
++        every { DiskUtil.createNoMediaFile(root, context) } just Runs
++
++        val lookup = provider.chapterFileLookup()
++        assertTrue(lookup(legacy, "Test Manga", source))
++        assertFalse(lookup(routed, "Test Manga", source))
++        verify(exactly = 1) { mangaDirectory.listFiles() }
++
++        every { mangaDirectory.listFiles() } returns arrayOf(legacyFile, routedFile)
++        assertTrue(provider.chapterFileLookup()(routed, "Test Manga", source))
++        verify(exactly = 2) { mangaDirectory.listFiles() }
++    }
+ }
 diff --git a/app/src/test/java/eu/kanade/translation/diagnostics/ExperimentalTranslationLabTest.kt b/app/src/test/java/eu/kanade/translation/diagnostics/ExperimentalTranslationLabTest.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..58c07d58213abb7137703f9e47fa6fe4c38706a7
@@ -206510,10 +206587,10 @@ index 0000000000000000000000000000000000000000..f8081093dabdabffebc904ca3ae2b338
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterStorage.kt b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterStorage.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..1a4b64b63131e1a8c08396084dec09134d838c0c
+index 0000000000000000000000000000000000000000..3f18298e08ccaab28519e42bdd094e60390d554c
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/model/ChapterStorage.kt
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,38 @@
 +package tachiyomi.domain.chapter.model
 +
 +import kotlinx.serialization.Serializable
@@ -206540,13 +206617,14 @@ index 0000000000000000000000000000000000000000..1a4b64b63131e1a8c08396084dec0913
 +        fun from(chapter: Chapter): ChapterStorage? =
 +            from(chapter.memo)?.takeIf { it.mangaId == chapter.mangaId }
 +
-+        fun from(memo: JsonObject): ChapterStorage? =
-+            runCatching {
-+                    Json.decodeFromJsonElement<ChapterStorage>(memo.getValue(KEY)).takeIf {
-+                        it.mangaId > 0 && it.title.isNotBlank() && it.url.isNotBlank()
-+                    }
++        fun from(memo: JsonObject): ChapterStorage? {
++            val stored = memo[KEY] ?: return null
++            return runCatching {
++                Json.decodeFromJsonElement<ChapterStorage>(stored).takeIf {
++                    it.mangaId > 0 && it.title.isNotBlank() && it.url.isNotBlank()
 +                }
-+                .getOrNull()
++            }.getOrNull()
++        }
 +
 +        fun strip(memo: JsonObject) = JsonObject(memo - KEY)
 +    }
