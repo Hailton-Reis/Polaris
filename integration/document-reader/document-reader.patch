@@ -192170,10 +192170,10 @@ index 0000000000000000000000000000000000000000..00f6a4e7bbdab812f5d2ec80933c47da
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/LibraryWorkTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/LibraryWorkTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..b83ad80d628832b8a958186e8bee91f2c54d5180
+index 0000000000000000000000000000000000000000..a69b1d0b97601fdc1f271672878b4d8fa2a5d4f6
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/LibraryWorkTest.kt
-@@ -0,0 +1,453 @@
+@@ -0,0 +1,500 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -192355,10 +192355,57 @@ index 0000000000000000000000000000000000000000..b83ad80d628832b8a958186e8bee91f2
 +    fun `scanlator filtering does not invalidate numbering established by the full native edition`() =
 +        runTest {
 +            val (query, _, repo) = setup()
-+            coEvery { repo.getChapterByMangaId(2, true) } returns emptyList()
++            coEvery { repo.getReaderChaptersByMangaId(1) } returns listOf(
++                ChapterRepository.ReaderChapter(chapter(11, 1, 1), visible = true),
++            )
++            coEvery { repo.getReaderChaptersByMangaId(2) } returns listOf(
++                ChapterRepository.ReaderChapter(chapter(21, 2, 1), visible = false),
++            )
 +            val visible = query.snapshot(1, true)
 +            assertEquals(2, visible.members.size)
 +            assertEquals(listOf(11L), visible.chapters.map { it.id })
++            coVerify(exactly = 1) { repo.getReaderChaptersByMangaId(1) }
++            coVerify(exactly = 1) { repo.getReaderChaptersByMangaId(2) }
++            coVerify(exactly = 0) { repo.getChapterByMangaId(any(), any()) }
++        }
++
++    @Test
++    fun `changing scanlator visibility updates the grouped list without rereading chapters`() =
++        runTest {
++            val (query, _, repo) = setup()
++            val left = ChapterRepository.ReaderChapter(chapter(11, 1, 1), visible = true)
++            val right = ChapterRepository.ReaderChapter(chapter(21, 2, 1), visible = true)
++            val rightRows = MutableStateFlow(listOf(right))
++            every { repo.getReaderChaptersByMangaIdAsFlow(1) } returns flowOf(listOf(left))
++            every { repo.getReaderChaptersByMangaIdAsFlow(2) } returns rightRows
++
++            val emitted = mutableListOf<List<Chapter>>()
++            val job = launch(UnconfinedTestDispatcher(testScheduler)) {
++                query.subscribe(1, filtered = true).take(3).toList(emitted)
++            }
++            runCurrent()
++            rightRows.value = listOf(right.copy(visible = false))
++            runCurrent()
++            rightRows.value = listOf(right)
++            job.join()
++
++            assertEquals(listOf(listOf(11L, 21L), listOf(11L), listOf(11L, 21L)), emitted.map { rows ->
++                rows.map { it.id }
++            })
++            coVerify(exactly = 0) { repo.getChapterByMangaId(any(), any()) }
++            coVerify(exactly = 0) { repo.getChapterByMangaIdAsFlow(any(), any()) }
++        }
++
++    @Test
++    fun `a single edition reads only the requested filtered list`() =
++        runTest {
++            val (query, _, repo) = setup()
++            assertEquals(listOf(21L), query.await(2, filtered = true).map { it.id })
++            assertEquals(listOf(21L), query.subscribe(2, filtered = true).first().map { it.id })
++            coVerify(exactly = 1) { repo.getChapterByMangaId(2, true) }
++            coVerify(exactly = 1) { repo.getChapterByMangaIdAsFlow(2, true) }
++            coVerify(exactly = 0) { repo.getChapterByMangaId(any(), false) }
++            coVerify(exactly = 0) { repo.getChapterByMangaIdAsFlow(any(), false) }
 +        }
 +
 +    @Test
@@ -204924,7 +204971,7 @@ index fbd4317437a5d51e70703ce2317534864eed770e..5f5df79be11d10983d3c32355376a522
                              upsert(it)
                              if (store.index_url != it.indexUrl) {
 diff --git a/data/src/main/java/tachiyomi/data/chapter/ChapterRepositoryImpl.kt b/data/src/main/java/tachiyomi/data/chapter/ChapterRepositoryImpl.kt
-index 9f3397a6738c1faa1aad8debbe520c10af6fd002..9952b8b4ef9eca475136f74f2213030d732134ab 100644
+index 9f3397a6738c1faa1aad8debbe520c10af6fd002..995ebb18fdd7a69e84f701c5948f40223bca8200 100644
 --- a/data/src/main/java/tachiyomi/data/chapter/ChapterRepositoryImpl.kt
 +++ b/data/src/main/java/tachiyomi/data/chapter/ChapterRepositoryImpl.kt
 @@ -5,42 +5,54 @@ import app.cash.sqldelight.async.coroutines.awaitAsOne
@@ -205039,7 +205086,7 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..9952b8b4ef9eca475136f74f2213030d
                  database.chaptersQueries.update(
                      mangaId = chapterUpdate.mangaId,
                      url = chapterUpdate.url,
-@@ -74,21 +113,62 @@ class ChapterRepositoryImpl(
+@@ -74,21 +113,68 @@ class ChapterRepositoryImpl(
                      chapterId = chapterUpdate.id,
                      version = chapterUpdate.version,
                      isSyncing = 0,
@@ -205088,6 +205135,12 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..9952b8b4ef9eca475136f74f2213030d
 +    }
 +
 +    override suspend fun getReaderChaptersByMangaId(mangaId: Long): List<ChapterRepository.ReaderChapter> =
++        readerChaptersQuery(mangaId).awaitAsList()
++
++    override fun getReaderChaptersByMangaIdAsFlow(mangaId: Long): Flow<List<ChapterRepository.ReaderChapter>> =
++        readerChaptersQuery(mangaId).subscribeToList()
++
++    private fun readerChaptersQuery(mangaId: Long) =
 +        database.chaptersQueries.getReaderChaptersByMangaId(mangaId) {
 +            id, ownerId, url, name, scanlator, read, bookmark, lastPageRead, chapterNumber, sourceOrder,
 +            dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo, visible ->
@@ -205096,7 +205149,7 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..9952b8b4ef9eca475136f74f2213030d
 +                sourceOrder, dateFetch, dateUpload, lastModifiedAt, version, isSyncing, memo,
 +            )
 +            ChapterRepository.ReaderChapter(chapter, visible == 1L)
-+        }.awaitAsList()
++        }
 +
 +    override suspend fun getChapterByMangaId(
 +        mangaId: Long,
@@ -205105,7 +205158,7 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..9952b8b4ef9eca475136f74f2213030d
          return database.chaptersQueries
              .getChaptersByMangaId(mangaId, applyScanlatorFilter.toLong(), ::mapChapter)
              .awaitAsList()
-@@ -113,12 +193,13 @@ class ChapterRepositoryImpl(
+@@ -113,12 +199,13 @@ class ChapterRepositoryImpl(
      }
  
      override suspend fun getChapterById(id: Long): Chapter? {
@@ -205123,7 +205176,7 @@ index 9f3397a6738c1faa1aad8debbe520c10af6fd002..9952b8b4ef9eca475136f74f2213030d
          return database.chaptersQueries
              .getChaptersByMangaId(mangaId, applyScanlatorFilter.toLong(), ::mapChapter)
              .subscribeToList()
-@@ -148,21 +229,22 @@ class ChapterRepositoryImpl(
+@@ -148,21 +235,22 @@ class ChapterRepositoryImpl(
          version: Long,
          isSyncing: Long,
          memo: JsonObject,
@@ -206093,10 +206146,10 @@ index 1dee7770e1d041dc7f67d0782f6f1776a305e876..66aeb286d578f8df9f698a2c6e3abcb4
              emptyList()
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/interactor/GetLibraryWorkChapters.kt b/domain/src/main/java/tachiyomi/domain/chapter/interactor/GetLibraryWorkChapters.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7d590f7f2d513cbbeb4635ffe11659d4e557c40d
+index 0000000000000000000000000000000000000000..20e99545b74cf89d057ee55d02df2d314ac667e6
 --- /dev/null
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/interactor/GetLibraryWorkChapters.kt
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,147 @@
 +package tachiyomi.domain.chapter.interactor
 +
 +import kotlinx.coroutines.flow.*
@@ -206188,26 +206241,36 @@ index 0000000000000000000000000000000000000000..7d590f7f2d513cbbeb4635ffe11659d4
 +
 +    data class Snapshot(val members: List<Manga>, val chapters: List<Chapter>)
 +
-+    private suspend fun project(
++    private fun project(
 +        members: List<Manga>,
 +        raw: List<List<Chapter>>,
-+        filtered: Boolean,
++        visible: List<List<Chapter>> = raw,
 +    ): Snapshot {
 +        val valid = validatedMembers(members, raw)
 +        return Snapshot(
 +            valid,
 +            valid.flatMapIndexed { index, owner ->
-+                val visible =
-+                    if (filtered) chapters.getChapterByMangaId(owner.id, true) else raw[index]
-+                annotate(owner, valid.first(), visible, index)
++                annotate(owner, valid.first(), visible[index], index)
 +            },
 +        )
 +    }
 +
++    private fun projectVisible(
++        members: List<Manga>,
++        rows: List<List<ChapterRepository.ReaderChapter>>,
++    ): Snapshot {
++        // Validate numbering against the full edition. Hidden scanlators only affect the visible list.
++        val raw = rows.map { edition -> edition.map { it.chapter } }
++        val visible = rows.map { edition -> edition.mapNotNull { row -> row.chapter.takeIf { row.visible } } }
++        return project(members, raw, visible)
++    }
++
 +    suspend fun snapshot(id: Long, filtered: Boolean = false): Snapshot {
 +        val members = declaredMembers(id)
-+        val raw = members.map { chapters.getChapterByMangaId(it.id, false) }
-+        return project(members, raw, filtered)
++        if (filtered && members.size > 1) {
++            return projectVisible(members, members.map { chapters.getReaderChaptersByMangaId(it.id) })
++        }
++        return project(members, members.map { chapters.getChapterByMangaId(it.id, filtered) })
 +    }
 +
 +    suspend fun await(id: Long, filtered: Boolean = false): List<Chapter> =
@@ -206223,10 +206286,14 @@ index 0000000000000000000000000000000000000000..7d590f7f2d513cbbeb4635ffe11659d4
 +            }
 +            .distinctUntilChanged()
 +            .flatMapLatest { members ->
-+                combine(
-+                    members.map { owner -> chapters.getChapterByMangaIdAsFlow(owner.id, false) }
-+                ) { lists ->
-+                    project(members, lists.toList(), filtered).chapters
++                if (filtered && members.size > 1) {
++                    combine(members.map { chapters.getReaderChaptersByMangaIdAsFlow(it.id) }) { rows ->
++                        projectVisible(members, rows.toList()).chapters
++                    }
++                } else {
++                    combine(members.map { chapters.getChapterByMangaIdAsFlow(it.id, filtered) }) { raw ->
++                        project(members, raw.toList()).chapters
++                    }
 +                }
 +            }
 +}
@@ -207122,10 +207189,10 @@ index 0000000000000000000000000000000000000000..4b396127920babcdd152bee62b8eac70
 +    }
 +}
 diff --git a/domain/src/main/java/tachiyomi/domain/chapter/repository/ChapterRepository.kt b/domain/src/main/java/tachiyomi/domain/chapter/repository/ChapterRepository.kt
-index ae4af5106f2f8ec0605f10169efa09fc54dacfa5..57d1d0ee7754a1748cd34922b5f83644507e3b74 100644
+index ae4af5106f2f8ec0605f10169efa09fc54dacfa5..3368e949ec60f4106a4aa8015e98cb37b6a9e40a 100644
 --- a/domain/src/main/java/tachiyomi/domain/chapter/repository/ChapterRepository.kt
 +++ b/domain/src/main/java/tachiyomi/domain/chapter/repository/ChapterRepository.kt
-@@ -6,6 +6,12 @@ import tachiyomi.domain.chapter.model.ChapterUpdate
+@@ -6,6 +6,14 @@ import tachiyomi.domain.chapter.model.ChapterUpdate
  
  interface ChapterRepository {
  
@@ -207134,6 +207201,8 @@ index ae4af5106f2f8ec0605f10169efa09fc54dacfa5..57d1d0ee7754a1748cd34922b5f83644
 +    suspend fun ensureReadingCounts(mangaId: Long)
 +
 +    suspend fun getReaderChaptersByMangaId(mangaId: Long): List<ReaderChapter>
++
++    fun getReaderChaptersByMangaIdAsFlow(mangaId: Long): Flow<List<ReaderChapter>>
 +
      suspend fun addAll(chapters: List<Chapter>): List<Chapter>
  
