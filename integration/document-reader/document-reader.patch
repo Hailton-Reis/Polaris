@@ -107591,13 +107591,14 @@ index 0000000000000000000000000000000000000000..4bbd279c9d994bd4c3436146e34bc9f4
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/ChapterImageRetry.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/ChapterImageRetry.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..a8251f45709fc537b58be8bbf8b906295e657f40
+index 0000000000000000000000000000000000000000..4ca3fb3852b3e1d7f78ba892aa15bdc5ef2862ca
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/ChapterImageRetry.kt
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,34 @@
 +package eu.kanade.tachiyomi.data.download
 +
 +import eu.kanade.tachiyomi.network.HttpException
++import eu.kanade.tachiyomi.source.selection.InvalidChapterImage
 +import java.io.FileNotFoundException
 +import java.io.IOException
 +import java.security.cert.CertificateException
@@ -107620,6 +107621,7 @@ index 0000000000000000000000000000000000000000..a8251f45709fc537b58be8bbf8b90629
 +    private fun transient(error: Throwable): Boolean =
 +        when (error) {
 +            is HttpException -> error.code in setOf(408, 416, 425, 500, 502, 503, 504)
++            is InvalidChapterImage,
 +            is FileNotFoundException,
 +            is SSLPeerUnverifiedException -> false
 +            is SSLHandshakeException -> error.cause !is CertificateException
@@ -108697,7 +108699,7 @@ index cd4d81a88bf54e0854559e7e7fb0069d3779c2f0..f4198447ed11927c2204c7f43deb53e7
      }
  
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt b/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
-index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592ba1ad29a 100644
+index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..311a35e7d41bc4cfa90f68b5633b2c8e4208c322 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt
 @@ -2,8 +2,9 @@ package eu.kanade.tachiyomi.data.download
@@ -108711,12 +108713,14 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
  import eu.kanade.tachiyomi.data.cache.ChapterCache
  import eu.kanade.tachiyomi.data.download.model.Download
  import eu.kanade.tachiyomi.data.library.LibraryUpdateNotifier
-@@ -12,19 +13,27 @@ import eu.kanade.tachiyomi.network.HttpException
+@@ -12,19 +13,29 @@ import eu.kanade.tachiyomi.network.HttpException
  import eu.kanade.tachiyomi.source.UnmeteredSource
  import eu.kanade.tachiyomi.source.model.Page
  import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.source.selection.ChapterLoadFallback
 +import eu.kanade.tachiyomi.source.selection.ChapterPageCheck
++import eu.kanade.tachiyomi.source.selection.InvalidChapterImage
++import eu.kanade.tachiyomi.source.selection.requireChapterImage
 +import eu.kanade.tachiyomi.source.website.loadWorkPages
  import eu.kanade.tachiyomi.util.storage.DiskUtil
  import eu.kanade.tachiyomi.util.storage.DiskUtil.NOMEDIA_FILE
@@ -108742,7 +108746,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
  import kotlinx.coroutines.flow.asFlow
  import kotlinx.coroutines.flow.asStateFlow
  import kotlinx.coroutines.flow.collectLatest
-@@ -37,16 +46,15 @@ import kotlinx.coroutines.flow.flow
+@@ -37,16 +48,14 @@ import kotlinx.coroutines.flow.flow
  import kotlinx.coroutines.flow.flowOn
  import kotlinx.coroutines.flow.retryWhen
  import kotlinx.coroutines.flow.transformLatest
@@ -108753,14 +108757,14 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
  import logcat.LogPriority
  import mihon.core.archive.ZipWriter
  import nl.adaptivity.xmlutil.serialization.XML
- import okhttp3.Response
+-import okhttp3.Response
  import tachiyomi.core.common.i18n.stringResource
  import tachiyomi.core.common.util.lang.launchIO
 -import tachiyomi.core.common.util.lang.launchNow
  import tachiyomi.core.common.util.lang.withIOContext
  import tachiyomi.core.common.util.system.ImageUtil
  import tachiyomi.core.common.util.system.logcat
-@@ -54,17 +62,18 @@ import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
+@@ -54,17 +63,18 @@ import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
  import tachiyomi.core.metadata.comicinfo.ComicInfo
  import tachiyomi.domain.category.interactor.GetCategories
  import tachiyomi.domain.chapter.model.Chapter
@@ -108783,7 +108787,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
  
  /**
   * This class is the one in charge of downloading chapters.
-@@ -81,45 +90,66 @@ class Downloader(
+@@ -81,45 +91,66 @@ class Downloader(
      private val xml: XML = Injekt.get(),
      private val getCategories: GetCategories = Injekt.get(),
      private val getTracks: GetTracks = Injekt.get(),
@@ -108858,13 +108862,13 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
 +            removedDuringRestore.clear()
 +        }
 +    }
++
++    suspend fun awaitQueueRestored() = restoreJob.join()
  
 -    init {
 -        launchNow {
 -            val chapters = async { store.restore() }
 -            addAllToQueue(chapters.await())
-+    suspend fun awaitQueueRestored() = restoreJob.join()
-+
 +    suspend fun awaitStop() {
 +        var current = synchronized(this) { downloaderJob }
 +        while (current != null) {
@@ -108875,7 +108879,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
          }
      }
  
-@@ -129,25 +159,36 @@ class Downloader(
+@@ -129,25 +160,36 @@ class Downloader(
       *
       * @return true if the downloader is started, false otherwise.
       */
@@ -108918,7 +108922,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
          cancelDownloaderJob()
          queueState.value
              .filter { it.status == Download.State.DOWNLOADING }
-@@ -166,12 +207,11 @@ class Downloader(
+@@ -166,12 +208,11 @@ class Downloader(
  
          isPaused = false
  
@@ -108934,7 +108938,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
      fun pause() {
          cancelDownloaderJob()
          queueState.value
-@@ -180,9 +220,7 @@ class Downloader(
+@@ -180,9 +221,7 @@ class Downloader(
          isPaused = true
      }
  
@@ -108945,7 +108949,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
      fun clearQueue() {
          cancelDownloaderJob()
  
-@@ -190,80 +228,180 @@ class Downloader(
+@@ -190,80 +229,180 @@ class Downloader(
          notifier.dismissProgress()
      }
  
@@ -109181,7 +109185,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
      private fun cancelDownloaderJob() {
          downloaderJob?.cancel()
          downloaderJob = null
-@@ -279,33 +417,44 @@ class Downloader(
+@@ -279,33 +418,44 @@ class Downloader(
      fun queueChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean) {
          if (chapters.isEmpty()) return
  
@@ -109244,7 +109248,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
                  ) {
                      notifier.onWarning(
                          context.stringResource(
-@@ -316,9 +465,11 @@ class Downloader(
+@@ -316,9 +466,11 @@ class Downloader(
                          NotificationHandler.openUrl(context, LibraryUpdateNotifier.HELP_WARNING_URL),
                      )
                  }
@@ -109257,7 +109261,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
      }
  
      /**
-@@ -326,32 +477,70 @@ class Downloader(
+@@ -326,32 +478,70 @@ class Downloader(
       *
       * @param download the chapter to be downloaded.
       */
@@ -109345,7 +109349,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
              return
          }
  
-@@ -361,52 +550,86 @@ class Downloader(
+@@ -361,52 +551,86 @@ class Downloader(
  
          val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
          if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
@@ -109468,7 +109472,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
                  .collect {
                      // Do when page is downloaded.
                      notifier.onProgressChange(download)
-@@ -415,16 +638,12 @@ class Downloader(
+@@ -415,16 +639,12 @@ class Downloader(
              // Do after download completes
  
              if (!isDownloadSuccessful(download, tmpDir)) {
@@ -109489,7 +109493,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
  
              // Only rename the directory if it's downloaded
              if (downloadPreferences.saveChaptersAsCBZ.get()) {
-@@ -439,33 +658,32 @@ class Downloader(
+@@ -439,33 +659,32 @@ class Downloader(
              DiskUtil.createNoMediaFile(mangaDir, context)
              DiskUtil.createNoMediaFile(tmpDir, context)
  
@@ -109540,7 +109544,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
          }
      }
  
-@@ -476,42 +694,54 @@ class Downloader(
+@@ -476,42 +695,64 @@ class Downloader(
       * @param download the download of the page.
       * @param tmpDir the temporary directory of the download.
       */
@@ -109567,24 +109571,35 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
 -        }
 -
          try {
-             // If the image is already downloaded, do nothing. Otherwise download from network
+-            // If the image is already downloaded, do nothing. Otherwise download from network
 -            val file = when {
 -                imageFile != null -> imageFile
 -                chapterCache.isImageInCache(
 -                    page.imageUrl!!,
 -                ) -> copyImageFromCache(chapterCache.getImageFile(page.imageUrl!!), tmpDir, filename)
 -                else -> downloadImage(page, download.source, tmpDir, filename)
-+            val file =
-+                when {
-+                    existingPage != null -> existingPage
-+                    chapterCache.isImageInCache(page.imageUrl!!) ->
-+                        copyImageFromCache(
-+                            chapterCache.getImageFile(page.imageUrl!!),
-+                            tmpDir,
-+                            filename,
-+                        )
-+                    else -> downloadImage(page, pageSource, tmpDir, filename)
++            val restored = existingPage?.let { file ->
++                if (ImageUtil.findImageType { file.openInputStream() } != null) {
++                    file
++                } else {
++                    val filesToReplace = if (file.name.orEmpty().startsWith("${filename}__")) {
++                        tmpDir.listFiles().orEmpty().filter { it.name.orEmpty().startsWith("${filename}__") }
++                    } else {
++                        listOf(file)
++                    }
++                    if (filesToReplace.any { !it.delete() }) {
++                        throw IOException("Could not replace an invalid downloaded page")
++                    }
++                    null
 +                }
++            }
++            val imageUrl = checkNotNull(page.imageUrl)
++            val cached = if (restored == null && chapterCache.isImageInCache(imageUrl)) {
++                copyImageFromCache(chapterCache.getImageFile(imageUrl), tmpDir, filename)
++            } else {
++                null
++            }
++            val file = restored ?: cached ?: downloadImage(page, pageSource, tmpDir, filename)
 +
 +            if ("__" !in file.name.orEmpty() && ChapterPageCheck.shouldInspect(download.chapter, download.pages?.size ?: 0)) {
 +                try {
@@ -109614,7 +109629,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
          }
      }
  
-@@ -523,40 +753,49 @@ class Downloader(
+@@ -523,90 +764,85 @@ class Downloader(
       * @param tmpDir the temporary directory of the download.
       * @param filename the filename of the image.
       */
@@ -109627,7 +109642,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
 +    ): UniFile {
          page.status = Page.State.DownloadImage
          page.progress = 0
-         return flow {
+-        return flow {
 -            val file = tmpDir.findFile("$filename.tmp")
 -                ?: tmpDir.createFile("$filename.tmp")!!
 -
@@ -109645,6 +109660,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
 -            } catch (e: HttpException) {
 -                if (e.code == 416) {
 -                    file.delete()
++        val (downloaded, extension) = flow {
 +                val file = tmpDir.findFile("$filename.tmp") ?: tmpDir.createFile("$filename.tmp")!!
 +
 +                try {
@@ -109656,18 +109672,16 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
 +                    } catch (error: Exception) {
 +                        throw SourceFailure(error)
 +                    }
-+                    response.use {
-+                        it.body
-+                            .source()
-+                            .saveTo(
-+                                // If the server supports partial downloads (HTTP 206),
-+                                // append to the existing file.
-+                                // Otherwise, start from scratch and overwrite the file.
-+                                stream = file.openOutputStream(it.code == 206)
-+                            )
-+                        val extension = getImageExtension(it, file)
-+                        file.renameTo("$filename.$extension")
++                    val extension = response.use {
++                        val append = it.code == 206 && existingSize > 0
++                        val type = if (append) null else it.requireChapterImage()
++                        it.body.source().saveTo(file.openOutputStream(append))
++                        (type ?: requireChapterImage { file.openInputStream() }).extension
 +                    }
++                    emit(file to extension)
++                } catch (e: InvalidChapterImage) {
++                    if (!file.delete()) throw IOException("Could not remove an invalid temporary page", e)
++                    throw SourceFailure(e)
 +                } catch (e: SourceFailure) {
 +                    if ((e.cause as? HttpException)?.code == 416) {
 +                        file.delete()
@@ -109675,7 +109689,6 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
 +                    throw e
                  }
 -                throw e
-+                emit(file)
              }
 -            emit(file)
 -        }
@@ -109692,8 +109705,33 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
 +                ChapterImageRetry.after((error as? SourceFailure)?.cause ?: error, attempt)
              }
              .first()
++        if (!downloaded.renameTo("$filename.$extension")) {
++            throw IOException("Could not save the downloaded page")
++        }
++        return downloaded
      }
-@@ -573,9 +812,7 @@ class Downloader(
+ 
+     /**
+-     * Copies the image from cache to file in tmpDir.
+-     *
+-     * @param cacheFile the file from cache.
+-     * @param tmpDir the temporary directory of the download.
+-     * @param filename the filename of the image.
++     * Copies the image from cache to file in tmpDir. Invalid cache entries can be fetched again.
+      */
+-    private fun copyImageFromCache(cacheFile: File, tmpDir: UniFile, filename: String): UniFile {
+-        // Delete temp file if it exists
++    private fun copyImageFromCache(cacheFile: File, tmpDir: UniFile, filename: String): UniFile? {
++        val type = try {
++            ImageUtil.findImageType { cacheFile.inputStream() }
++        } catch (_: java.io.FileNotFoundException) {
++            return null
++        }
++        if (type == null) {
++            cacheFile.delete()
++            return null
++        }
++
          tmpDir.findFile("$filename.tmp")?.delete()
          val tmpFile = tmpDir.createFile("$filename.tmp")!!
          cacheFile.inputStream().use { input ->
@@ -109701,19 +109739,28 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
 -                input.copyTo(output)
 -            }
 +            tmpFile.openOutputStream().use { output -> input.copyTo(output) }
++        }
++        if (!tmpFile.renameTo("$filename.${type.extension}")) {
++            throw IOException("Could not save the cached page")
          }
-         val extension = ImageUtil.findImageType(cacheFile.inputStream()) ?: return tmpFile
-         tmpFile.renameTo("$filename.${extension.extension}")
-@@ -591,22 +828,16 @@ class Downloader(
-      * @param file the file where the image is already downloaded.
-      */
-     private fun getImageExtension(response: Response, file: UniFile): String {
--        val mime = response.body.contentType()?.run { if (type == "image") "image/$subtype" else null }
-+        val mime =
-+            response.body.contentType()?.run { if (type == "image") "image/$subtype" else null }
-         return ImageUtil.getExtensionFromMimeType(mime) { file.openInputStream() }
+-        val extension = ImageUtil.findImageType(cacheFile.inputStream()) ?: return tmpFile
+-        tmpFile.renameTo("$filename.${extension.extension}")
+         cacheFile.delete()
+         return tmpFile
      }
  
+-    /**
+-     * Returns the extension of the downloaded image from the network response, or if it's null,
+-     * analyze the file. If everything fails, assume it's a jpg.
+-     *
+-     * @param response the network response of the image.
+-     * @param file the file where the image is already downloaded.
+-     */
+-    private fun getImageExtension(response: Response, file: UniFile): String {
+-        val mime = response.body.contentType()?.run { if (type == "image") "image/$subtype" else null }
+-        return ImageUtil.getExtensionFromMimeType(mime) { file.openInputStream() }
+-    }
+-
 -    private fun splitTallImageIfNeeded(page: Page, tmpDir: UniFile) {
 -        if (!downloadPreferences.splitTallImages.get()) return
 +    private fun splitTallImageIfNeeded(tmpDir: UniFile, file: UniFile, filename: String) {
@@ -109732,7 +109779,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
          } catch (e: Exception) {
              logcat(LogPriority.ERROR, e) { "Failed to split downloaded image" }
          }
-@@ -618,10 +849,7 @@ class Downloader(
+@@ -618,10 +854,7 @@ class Downloader(
       * @param download the download to check.
       * @param tmpDir the directory where the download is currently stored.
       */
@@ -109744,7 +109791,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
          // Page list hasn't been initialized
          val downloadPageCount = download.pages?.size ?: return false
  
-@@ -631,73 +859,49 @@ class Downloader(
+@@ -631,73 +864,49 @@ class Downloader(
          }
  
          // Ensure that the chapter folder has all the pages
@@ -109844,7 +109891,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
  
          // Remove the old file
          dir.findFile(COMIC_INFO_FILE)?.delete()
-@@ -707,67 +911,82 @@ class Downloader(
+@@ -707,67 +916,82 @@ class Downloader(
          }
      }
  
@@ -109958,7 +110005,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
      fun updateQueue(downloads: List<Download>) {
          val wasRunning = isRunning
  
-@@ -778,14 +997,21 @@ class Downloader(
+@@ -778,14 +1002,21 @@ class Downloader(
          }
  
          pause()
@@ -109982,7 +110029,7 @@ index 74ac77cb748f43a42b7c341d4e1ba7eac572d3b8..4c0d8e64a5d1234854e80efb567f8592
      companion object {
          const val TMP_DIR_SUFFIX = "_tmp"
          const val WARNING_NOTIF_TIMEOUT_MS = 30_000L
-@@ -796,3 +1022,11 @@ class Downloader(
+@@ -796,3 +1027,11 @@ class Downloader(
  
  // Arbitrary minimum required space to start a download: 200 MB
  private const val MIN_DISK_SPACE = 200L * 1024 * 1024
@@ -123551,6 +123598,28 @@ index 0000000000000000000000000000000000000000..0a7e9c0e81f9f3e75d679527b1eb24ff
 +    val relative = path.removePrefix("https://astratoons.com").removePrefix("https://new.astratoons.com")
 +    return if (relative.startsWith("/manga/")) relative.removePrefix("/manga") else relative
 +}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterImagePayload.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterImagePayload.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec39f97a24e711c341ff924fe9c87632167f537e
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterImagePayload.kt
+@@ -0,0 +1,16 @@
++package eu.kanade.tachiyomi.source.selection
++
++import java.io.IOException
++import java.io.InputStream
++import okhttp3.Response
++import tachiyomi.core.common.util.system.ImageUtil
++
++internal class InvalidChapterImage : IOException("A fonte não entregou uma imagem válida.")
++
++internal fun requireChapterImage(openImage: () -> InputStream): ImageUtil.ImageType =
++    ImageUtil.findImageType(openImage) ?: throw InvalidChapterImage()
++
++internal fun Response.requireChapterImage(
++    detectType: (InputStream) -> ImageUtil.ImageType? = { ImageUtil.findImageType(it) },
++): ImageUtil.ImageType =
++    peekBody(32L).byteStream().use(detectType) ?: throw InvalidChapterImage()
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..6a001a366998e3b3a6f713479d36d0d2f278db07
@@ -137642,10 +137711,10 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..36fe24f61dcd20b89b4ebe911b9dd6a9
  
      override suspend fun loadPage(page: ReaderPage) {
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
-index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b28558286 100644
+index 81530afa36ad08b037af44275777d37da608faaf..fa48af57fdf9aebd6ff836bffce5b5951146cbed 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
-@@ -1,11 +1,23 @@
+@@ -1,11 +1,25 @@
  package eu.kanade.tachiyomi.ui.reader.loader
  
 +import eu.kanade.domain.chapter.model.toRemoteSChapter
@@ -137654,6 +137723,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
 +import eu.kanade.tachiyomi.network.HttpException
  import eu.kanade.tachiyomi.source.model.Page
  import eu.kanade.tachiyomi.source.online.HttpSource
++import eu.kanade.tachiyomi.source.selection.requireChapterImage
 +import eu.kanade.tachiyomi.source.website.WebsiteSource
 +import eu.kanade.tachiyomi.source.website.isAstratoons
 +import eu.kanade.tachiyomi.source.website.loadWorkPages
@@ -137661,6 +137731,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
 +import eu.kanade.tachiyomi.source.website.requestChapterPages
  import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
  import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
++import java.io.FileNotFoundException
 +import java.util.concurrent.PriorityBlockingQueue
 +import kotlin.concurrent.atomics.AtomicInt
 +import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -137669,7 +137740,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
  import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
-@@ -15,30 +27,40 @@ import kotlinx.coroutines.flow.filter
+@@ -15,30 +29,40 @@ import kotlinx.coroutines.flow.filter
  import kotlinx.coroutines.flow.flow
  import kotlinx.coroutines.runInterruptible
  import kotlinx.coroutines.suspendCancellableCoroutine
@@ -137712,7 +137783,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
 +        (page.status as? Page.State.Error)?.let { throw it.error }
 +        val valid =
 +            page.stream?.invoke()?.use {
-+                tachiyomi.core.common.util.system.ImageUtil.findImageType(it) != null
++                ImageUtil.findImageType(it) != null
 +            } == true
 +        check(valid) { "Alternative source did not return an image" }
 +    }
@@ -137721,7 +137792,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
      private val queue = PriorityBlockingQueue<PriorityPage>()
  
      private val preloadSize = 4
-@@ -46,16 +68,13 @@ internal class HttpPageLoader(
+@@ -46,16 +70,13 @@ internal class HttpPageLoader(
      init {
          scope.launchIO {
              flow {
@@ -137742,7 +137813,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
                  }
          }
      }
-@@ -67,14 +86,20 @@ internal class HttpPageLoader(
+@@ -67,14 +88,20 @@ internal class HttpPageLoader(
       * otherwise fallbacks to network.
       */
      override suspend fun getPages(): List<ReaderPage> {
@@ -137769,7 +137840,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
          return pages.mapIndexed { index, page ->
              // Don't trust sources and use our own indexing
              ReaderPage(index, page.url, page.imageUrl)
-@@ -82,13 +107,18 @@ internal class HttpPageLoader(
+@@ -82,13 +109,18 @@ internal class HttpPageLoader(
      }
  
      /**
@@ -137790,7 +137861,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
              page.status = Page.State.Queue
          }
  
-@@ -114,9 +144,7 @@ internal class HttpPageLoader(
+@@ -114,9 +146,7 @@ internal class HttpPageLoader(
          }
      }
  
@@ -137801,7 +137872,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
      override fun retryPage(page: ReaderPage) {
          if (page.status is Page.State.Error) {
              page.status = Page.State.Queue
-@@ -130,12 +158,16 @@ internal class HttpPageLoader(
+@@ -130,12 +160,16 @@ internal class HttpPageLoader(
          queue.clear()
  
          // Cache current page list progress for online chapters to allow a faster reopen
@@ -137821,7 +137892,7 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
                  } catch (e: Throwable) {
                      if (e is CancellationException) {
                          throw e
-@@ -155,56 +187,125 @@ internal class HttpPageLoader(
+@@ -155,56 +189,130 @@ internal class HttpPageLoader(
          val pages = currentPage.chapter.pages ?: return emptyList()
          if (pageIndex == pages.lastIndex) return emptyList()
  
@@ -137869,7 +137940,8 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
 +            var imageUrl = checkNotNull(current.imageUrl)
 +            page.imageUrl = imageUrl
  
-             if (force || !chapterCache.isImageInCache(imageUrl)) {
+-            if (force || !chapterCache.isImageInCache(imageUrl)) {
++            if (force || !hasCachedImage(imageUrl)) {
                  page.status = Page.State.DownloadImage
 -                val imageResponse = source.getImage(page)
 +                val imageResponse = try {
@@ -137898,6 +137970,15 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
 +        }
 +    }
 +
++    private fun hasCachedImage(imageUrl: String): Boolean {
++        if (!chapterCache.isImageInCache(imageUrl)) return false
++        return try {
++            ImageUtil.findImageType { chapterCache.getImageFile(imageUrl).inputStream() } != null
++        } catch (_: FileNotFoundException) {
++            false
++        }
++    }
++
 +    private suspend fun recoverPage(index: Int, failure: Exception): Page {
 +        if (failure !is java.io.IOException && (failure !is HttpException || failure.code == 429)) throw failure
 +        val refreshed = try {
@@ -137920,17 +138001,13 @@ index 81530afa36ad08b037af44275777d37da608faaf..3e0a1b10bb926290f125aae22034f36b
 +            }
 +        }
 +        val response = pageSource.getImage(requestPage)
-+        if (pageSource is WebsiteSource || pageSource.isAstratoons()) {
-+            try {
-+                if (ImageUtil.findImageType(response.peekBody(4096).byteStream()) == null) {
-+                    throw java.io.IOException("A fonte não entregou uma imagem válida.")
-+                }
-+            } catch (error: Exception) {
-+                response.close()
-+                throw error
-+            }
++        try {
++            response.requireChapterImage()
++            return response
++        } catch (error: Exception) {
++            response.close()
++            throw error
 +        }
-+        return response
 +    }
 +
 +    private suspend fun refreshPageList(index: Int): Page? {
@@ -182839,13 +182916,14 @@ index 0000000000000000000000000000000000000000..59af65297beea6ecd9cdbf2443e8a342
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/download/ChapterImageRetryTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/download/ChapterImageRetryTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..be234069184d64521d2a3e675c49816b900e3b21
+index 0000000000000000000000000000000000000000..980fa3822865d438177f735a593b6592ef1a81fa
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/download/ChapterImageRetryTest.kt
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,131 @@
 +package eu.kanade.tachiyomi.data.download
 +
 +import eu.kanade.tachiyomi.network.HttpException
++import eu.kanade.tachiyomi.source.selection.InvalidChapterImage
 +import java.io.FileNotFoundException
 +import java.io.IOException
 +import java.security.cert.CertificateException
@@ -182882,6 +182960,12 @@ index 0000000000000000000000000000000000000000..be234069184d64521d2a3e675c49816b
 +            }
 +            assertEquals(0L, testScheduler.currentTime)
 +        }
++
++    @Test
++    fun `an invalid image skips the download backoff so another edition can be attempted`() = runTest {
++        assertFalse(ChapterImageRetry.after(InvalidChapterImage(), 0))
++        assertEquals(0L, testScheduler.currentTime)
++    }
 +
 +    @Test
 +    fun `temporary transfers retain the bounded two four eight second backoff`() = runTest {
@@ -190083,6 +190167,60 @@ index 0000000000000000000000000000000000000000..b11455007a6e28eaf82d99f730d522ce
 +        Manga.create().copy(id = id, title = title, source = source, url = url, favorite = id == 1L)
 +
 +    private fun row(manga: Manga) = LibraryManga(manga, emptyList(), 25, 0, 0, 0, 0, 0)
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterImagePayloadTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterImagePayloadTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9331683d4c15a67ffad759b10ac21efdf13cfbfd
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterImagePayloadTest.kt
+@@ -0,0 +1,48 @@
++package eu.kanade.tachiyomi.source.selection
++
++import java.io.InputStream
++import okhttp3.MediaType.Companion.toMediaType
++import okhttp3.Protocol
++import okhttp3.Request
++import okhttp3.Response
++import okhttp3.ResponseBody.Companion.toResponseBody
++import org.junit.jupiter.api.Assertions.assertArrayEquals
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.assertThrows
++import tachiyomi.core.common.util.system.ImageUtil
++
++class ChapterImagePayloadTest {
++
++    @Test
++    fun `a success response labeled JPEG is rejected when its body is HTML or empty`() {
++        for (payload in listOf("<html>Login required</html>".encodeToByteArray(), byteArrayOf())) {
++            response(payload, "image/jpeg").use {
++                assertThrows<InvalidChapterImage> { it.requireChapterImage(::detectType) }
++            }
++        }
++    }
++
++    @Test
++    fun `the body remains intact after detecting the image type despite an inaccurate header`() {
++        val payload = png + ByteArray(128) { it.toByte() }
++        response(payload, "application/octet-stream").use {
++            assertEquals(ImageUtil.ImageType.PNG, it.requireChapterImage(::detectType))
++            assertArrayEquals(payload, it.body.bytes())
++        }
++    }
++
++    private val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
++
++    private fun detectType(stream: InputStream): ImageUtil.ImageType? =
++        ImageUtil.ImageType.PNG.takeIf { stream.readBytes().take(png.size) == png.toList() }
++
++    private fun response(payload: ByteArray, mediaType: String): Response =
++        Response.Builder()
++            .request(Request.Builder().url("https://example.invalid/chapter/page").build())
++            .protocol(Protocol.HTTP_1_1)
++            .code(200)
++            .message("OK")
++            .body(payload.toResponseBody(mediaType.toMediaType()))
++            .build()
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt
 new file mode 100644
