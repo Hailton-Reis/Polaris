@@ -113647,12 +113647,13 @@ index 0000000000000000000000000000000000000000..ed02146ca8f490d2667da693cb1b5add
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..aadb57f66244107626af7eab405156f1dbbf5c7f
+index 0000000000000000000000000000000000000000..46dff4a6475938f08409660f3bc629e03d8ed883
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncStore.kt
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,487 @@
 +package eu.kanade.tachiyomi.data.sync
 +
++import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
 +import java.io.IOException
 +import java.io.File
 +import java.time.LocalDate
@@ -113709,22 +113710,48 @@ index 0000000000000000000000000000000000000000..aadb57f66244107626af7eab405156f1
 +
 +    private fun readFile(id: String, compact: Boolean = false): LibrarySyncSnapshot {
 +        val url = filesUrl.newBuilder().addPathSegment(id).addQueryParameter("alt", "media").build()
-+        val raw = execute(request(url).build()) { body ->
-+            if (compact) {
++        val request = request(url).build()
++        val raw = if (compact) {
++            // Finish receiving the bounded HTTP body before decoding. A broken connection is
++            // a transport failure; only errors in a fully received gzip qualify for recovery.
++            val compressed = execute(request) { body ->
 +                body.source().use { source ->
 +                    source.checkSize(MAX_COMPRESSED_BYTES)
-+                    GzipSource(source).buffer().use { decoded ->
-+                        decoded.checkSize(MAX_EXPANDED_BYTES)
-+                        decoded.readUtf8()
-+                    }
++                    Buffer().apply { writeAll(source) }
 +                }
-+            } else {
-+                body.readLimited(MAX_LEGACY_BYTES)
 +            }
++            try {
++                GzipSource(compressed).buffer().use { decoded ->
++                    decoded.checkSize(MAX_EXPANDED_BYTES)
++                    decoded.readUtf8()
++                }
++            } catch (failure: SyncFailure) {
++                throw failure
++            } catch (failure: IOException) {
++                throw invalidSnapshot(failure)
++            }
++        } else {
++            execute(request, MAX_LEGACY_BYTES)
 +        }
-+        LibrarySyncPayload.checkDepth(raw)
-+        return json.decodeFromString<LibrarySyncSnapshot>(raw).also(LibrarySyncPayload::validate)
++        val snapshot = try {
++            LibrarySyncPayload.checkDepth(raw)
++            json.decodeFromString<LibrarySyncSnapshot>(raw)
++        } catch (failure: IllegalArgumentException) {
++            throw invalidSnapshot(failure)
++        }
++        if (snapshot.schemaVersion != 1) {
++            throw SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.UNSUPPORTED_SNAPSHOT_VERSION)
++        }
++        try {
++            LibrarySyncPayload.validate(snapshot)
++        } catch (failure: IllegalArgumentException) {
++            throw invalidSnapshot(failure)
++        }
++        return snapshot
 +    }
++
++    private fun invalidSnapshot(cause: Exception) =
++        SyncFailure(SyncFailure.Kind.PERMANENT, SyncFailure.Reason.INVALID_SNAPSHOT).apply { initCause(cause) }
 +
 +    suspend fun readOtherDevice(
 +        deviceId: String,
@@ -113736,16 +113763,49 @@ index 0000000000000000000000000000000000000000..aadb57f66244107626af7eab405156f1
 +            (match.groupValues[1].ifEmpty { match.groupValues[2] }) to file
 +        }
 +        if (copies.isEmpty()) return@withContext read()
-+        val snapshots = copies.filter { includeLocal || it.first != deviceId }
++        val perDevice = copies.filter { includeLocal || it.first != deviceId }
 +            .groupBy({ it.first }, { it.second })
-+            .values.mapNotNull { it.maxWithOrNull(newestFile) }
-+            .sortedWith(newestFile)
++            .values.map { it.sortedWith(newestFile.reversed()).take(MAX_DEVICE_READ_ATTEMPTS) }
++            .sortedWith { left, right -> newestFile.compare(left.first(), right.first()) }
 +        var account: LibrarySyncSnapshot? = null
-+        for (file in snapshots) {
-+            val snapshot = readFile(file.id, compact = file.name?.endsWith(".json.gz") == true)
-+            account = account?.mergeWithNewerDevice(snapshot) ?: snapshot
++        var restored: LibrarySyncSnapshot? = null
++        var recoveredDevices = 0
++        for (candidates in perDevice) {
++            val (snapshot, recovered) = readDeviceCopies(candidates)
++            if (recovered) {
++                recoveredDevices++
++                restored = restored?.mergeWithNewerDevice(snapshot) ?: snapshot
++            } else {
++                account = account?.mergeWithNewerDevice(snapshot) ?: snapshot
++            }
 +        }
-+        account
++        if (recoveredDevices > 0) {
++            AdvancedDiagnostics.record("sync_snapshot_recovered") {
++                listOf("devices_using_previous_copy" to recoveredDevices)
++            }
++        }
++        // Recovered copies fill gaps. Current readable copies take precedence for fields
++        // without their own timestamps, such as portable display preferences.
++        when {
++            account == null -> restored
++            restored == null -> account
++            else -> restored.mergeWithNewerDevice(account)
++        }
++    }
++
++    private fun readDeviceCopies(candidates: List<DriveFile>): Pair<LibrarySyncSnapshot, Boolean> {
++        var firstFailure: SyncFailure? = null
++        for (file in candidates) {
++            try {
++                return readFile(file.id, compact = file.name?.endsWith(".json.gz") == true) to (firstFailure != null)
++            } catch (failure: SyncFailure) {
++                if (failure.reason != SyncFailure.Reason.INVALID_SNAPSHOT &&
++                    !(failure.reason == SyncFailure.Reason.HTTP && failure.httpStatus == 404)
++                ) throw failure
++                if (firstFailure == null) firstFailure = failure
++            }
++        }
++        throw checkNotNull(firstFailure)
 +    }
 +
 +    suspend fun publishDevice(deviceId: String, snapshot: LibrarySyncSnapshot) = withContext(Dispatchers.IO) {
@@ -113999,7 +114059,10 @@ index 0000000000000000000000000000000000000000..aadb57f66244107626af7eab405156f1
 +
 +    class SyncFailure(val kind: Kind, val reason: Reason, val httpStatus: Int? = null) : IOException(reason.name) {
 +        enum class Kind { RECONNECT, RETRY, PERMANENT }
-+        enum class Reason { HTTP, MISSING_ACCOUNT, MULTIPLE_LEGACY_LIBRARIES, UPLOAD_TOO_LARGE, TOO_MANY_FILES, INVALID_FILE_ID, RESPONSE_TOO_LARGE, REPEATED_PAGE }
++        enum class Reason {
++            HTTP, MISSING_ACCOUNT, MULTIPLE_LEGACY_LIBRARIES, UPLOAD_TOO_LARGE, TOO_MANY_FILES,
++            INVALID_FILE_ID, RESPONSE_TOO_LARGE, REPEATED_PAGE, INVALID_SNAPSHOT, UNSUPPORTED_SNAPSHOT_VERSION,
++        }
 +    }
 +
 +    @Serializable
@@ -114062,6 +114125,7 @@ index 0000000000000000000000000000000000000000..aadb57f66244107626af7eab405156f1
 +        private const val MAX_COMPRESSED_BYTES = 8L * 1024 * 1024
 +        private const val MAX_EXPANDED_BYTES = 24L * 1024 * 1024
 +        private const val MAX_FILE_PAGES = 10
++        private const val MAX_DEVICE_READ_ATTEMPTS = 3
 +        private const val MAX_METADATA = 64L * 1024
 +        private val filesUrl = "https://www.googleapis.com/drive/v3/files".toHttpUrl()
 +        private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -184408,10 +184472,10 @@ index 0000000000000000000000000000000000000000..c4f7d3b0136ec057274466854c8efe1c
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781db122518f
+index 0000000000000000000000000000000000000000..2615793c74560c6a4fc3909476a7498e341395e9
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/DriveLibrarySyncSnapshotTest.kt
-@@ -0,0 +1,389 @@
+@@ -0,0 +1,518 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import java.io.IOException
@@ -184432,6 +184496,7 @@ index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781d
 +import org.junit.jupiter.api.Assertions.assertNull
 +import org.junit.jupiter.api.Assertions.assertTrue
 +import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.assertThrows
 +
 +class DriveLibrarySyncSnapshotTest {
 +    private val snapshot = LibrarySyncSnapshot(categories = listOf("Lendo"), works = emptyList())
@@ -184481,7 +184546,11 @@ index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781d
 +    private fun store(statusCode: Int = 200, reply: (Request) -> String) =
 +        storeWithBody(statusCode) { reply(it).toResponseBody() }
 +
-+    private fun storeWithBody(statusCode: Int = 200, reply: (Request) -> ResponseBody) =
++    private fun storeWithBody(
++        statusCode: Int = 200,
++        statusFor: ((Request) -> Int)? = null,
++        reply: (Request) -> ResponseBody,
++    ) =
 +        DriveLibrarySyncStore(
 +            token = "test-token",
 +            client = OkHttpClient.Builder().addInterceptor { chain ->
@@ -184489,7 +184558,7 @@ index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781d
 +                assertEquals("www.googleapis.com", request.url.host)
 +                assertEquals("Bearer test-token", request.header("Authorization"))
 +                Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
-+                    .code(statusCode).message("Drive response").body(reply(request)).build()
++                    .code(statusFor?.invoke(request) ?: statusCode).message("Drive response").body(reply(request)).build()
 +            }.build(),
 +        )
 +
@@ -184624,6 +184693,130 @@ index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781d
 +            }
 +        }
 +        assertEquals(snapshot, client.readOtherDevice(local))
++    }
++
++    @Test
++    fun `an older copy recovers pending works while a healthy device keeps its preferences`() = runTest {
++        val local = "a".repeat(64)
++        val peer = "b".repeat(64)
++        val healthy = "c".repeat(64)
++        val pending = LibrarySyncSnapshot.Work(
++            setOf("source:pending"), null, "Pending", true, 1L, emptyList(),
++            listOf(LibrarySyncSnapshot.Progress("edition", "158", false, false, 4, 50, 50)),
++        )
++        val requested = mutableListOf<String>()
++        val client = store { request ->
++            if (request.url.queryParameter("alt") != "media") {
++                """{"files":[
++                    {"id":"broken","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-30T00:00:00Z"},
++                    {"id":"previous","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-01T00:00:00Z"},
++                    {"id":"healthy","name":"polaris-device-v1-$healthy.json","modifiedTime":"2026-12-20T00:00:00Z"}
++                ]}"""
++            } else {
++                val id = request.url.pathSegments.last()
++                requested += id
++                when (id) {
++                    "broken" -> """{"categories": ["""
++                    "previous" -> Json.encodeToString(LibrarySyncSnapshot.serializer(), snapshot.copy(
++                        works = listOf(pending), advancedDiagnostics = true,
++                    ))
++                    "healthy" -> Json.encodeToString(LibrarySyncSnapshot.serializer(), snapshot.copy(
++                        advancedDiagnostics = false,
++                    ))
++                    else -> error("Unexpected file")
++                }
++            }
++        }
++
++        val recovered = requireNotNull(client.readOtherDevice(local))
++        assertEquals(listOf("healthy", "broken", "previous"), requested)
++        assertEquals(pending.progress, recovered.works.single().progress)
++        assertEquals(false, recovered.advancedDiagnostics)
++    }
++
++    @Test
++    fun `corrupted gzip can fall back to the same device JSON but a newer schema cannot`() = runTest {
++        val local = "a".repeat(64)
++        val peer = "b".repeat(64)
++        val listing = """{"files":[
++            {"id":"current","name":"polaris-device-v2-$peer.json.gz","modifiedTime":"2026-12-30T00:00:00Z"},
++            {"id":"previous","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-29T00:00:00Z"}
++        ]}"""
++        val legacyJson = """{"categories":["Lendo"],"works":[]}"""
++        val corrupted = store { request ->
++            when {
++                request.url.queryParameter("alt") != "media" -> listing
++                request.url.pathSegments.last() == "current" -> "invalid gzip response body"
++                else -> legacyJson
++            }
++        }
++        assertEquals(snapshot, corrupted.readOtherDevice(local))
++
++        val future = Buffer().let { buffer ->
++            GzipSink(buffer).buffer().use { it.writeUtf8("""{"schemaVersion":2,"categories":[],"works":[]}""") }
++            buffer.readByteString()
++        }
++        val futureClient = storeWithBody { request ->
++            if (request.url.queryParameter("alt") != "media") listing.toResponseBody()
++            else {
++                assertEquals("current", request.url.pathSegments.last())
++                future.toResponseBody()
++            }
++        }
++        val failure = assertThrows<DriveLibrarySyncStore.SyncFailure> { futureClient.readOtherDevice(local) }
++        assertEquals(DriveLibrarySyncStore.SyncFailure.Reason.UNSUPPORTED_SNAPSHOT_VERSION, failure.reason)
++    }
++
++    @Test
++    fun `an authorization or temporary service error never chooses a stale copy`() = runTest {
++        val local = "a".repeat(64)
++        val peer = "b".repeat(64)
++        for (status in listOf(401, 503)) {
++            val requested = mutableListOf<String>()
++            val client = storeWithBody(statusFor = { request ->
++                if (request.url.queryParameter("alt") == "media") status else 200
++            }) { request ->
++                if (request.url.queryParameter("alt") == "media") {
++                    requested += request.url.pathSegments.last()
++                    "".toResponseBody()
++                } else {
++                    """{"files":[
++                        {"id":"current","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-30T00:00:00Z"},
++                        {"id":"previous","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-29T00:00:00Z"}
++                    ]}""".toResponseBody()
++                }
++            }
++
++            val failure = assertThrows<DriveLibrarySyncStore.SyncFailure> { client.readOtherDevice(local) }
++            assertEquals(status, failure.httpStatus)
++            assertEquals(listOf("current"), requested)
++        }
++    }
++
++    @Test
++    fun `exhausted recovery fails instead of returning a partial account`() = runTest {
++        val local = "a".repeat(64)
++        val peer = "b".repeat(64)
++        val healthy = "c".repeat(64)
++        val requested = mutableListOf<String>()
++        val client = store { request ->
++            if (request.url.queryParameter("alt") != "media") {
++                """{"files":[
++                    {"id":"current","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-30T00:00:00Z"},
++                    {"id":"previous","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-29T00:00:00Z"},
++                    {"id":"older","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-28T00:00:00Z"},
++                    {"id":"too-old","name":"polaris-device-v1-$peer.json","modifiedTime":"2026-12-27T00:00:00Z"},
++                    {"id":"healthy","name":"polaris-device-v1-$healthy.json","modifiedTime":"2026-12-20T00:00:00Z"}
++                ]}"""
++            } else {
++                val id = request.url.pathSegments.last()
++                requested += id
++                if (id == "healthy") """{"categories":["Lendo"],"works":[]}""" else "invalid JSON"
++            }
++        }
++        val failure = assertThrows<DriveLibrarySyncStore.SyncFailure> { client.readOtherDevice(local) }
++        assertEquals(DriveLibrarySyncStore.SyncFailure.Reason.INVALID_SNAPSHOT, failure.reason)
++        assertEquals(listOf("healthy", "current", "previous", "older"), requested)
 +    }
 +
 +    @Test
