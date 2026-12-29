@@ -100112,7 +100112,7 @@ index 0000000000000000000000000000000000000000..cbc6d1f0dfe0fa7def67fc2cf97395aa
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..bbdf86e0f2b80411d61c838846a9d14e0fddc649
+index 0000000000000000000000000000000000000000..682c666f3be23d61fe917204f3cd116baece519b
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 @@ -0,0 +1,537 @@
@@ -100165,7 +100165,6 @@ index 0000000000000000000000000000000000000000..bbdf86e0f2b80411d61c838846a9d14e
 +import com.google.android.gms.auth.api.identity.Identity
 +import cafe.adriel.voyager.navigator.LocalNavigator
 +import cafe.adriel.voyager.navigator.currentOrThrow
-+import eu.kanade.domain.base.BasePreferences
 +import eu.kanade.domain.source.service.SourcePreferences
 +import eu.kanade.presentation.browse.components.rememberExtensionRiskNotice
 +import eu.kanade.presentation.more.settings.screen.browse.preparation.SourcePreparationScreen
@@ -100173,6 +100172,7 @@ index 0000000000000000000000000000000000000000..bbdf86e0f2b80411d61c838846a9d14e
 +import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 +import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 +import eu.kanade.tachiyomi.data.sync.ApplyLibrarySync
++import eu.kanade.tachiyomi.data.sync.restoreDevicePreferences
 +import eu.kanade.tachiyomi.data.sync.AutomaticLibrarySync
 +import eu.kanade.tachiyomi.data.sync.DriveLibrarySyncStore
 +import eu.kanade.tachiyomi.data.sync.LibrarySyncComparison
@@ -100610,7 +100610,7 @@ index 0000000000000000000000000000000000000000..bbdf86e0f2b80411d61c838846a9d14e
 +                                            preview.account, ApplyLibrarySync.availableRestoreSources(),
 +                                        )
 +                                        localApplied = true
-+                                        preview.account.restoreAdvancedDiagnostics(Injekt.get<BasePreferences>().advancedDiagnostics)
++                                        preview.account.restoreDevicePreferences()
 +                                        val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
 +                                        preview.store.publishDevice(preview.deviceId, local.withAccountSources(preview.account))
 +                                        AutomaticLibrarySync.connect(
@@ -103370,7 +103370,7 @@ index 2f7ed916f88fcb2c44390aec572cf0ee5e0aca75..812f4bb654dff78fe2f272cd99fc7b55
              if (!isAutoBackup) notifier.showBackupError(e.message)
              Result.failure()
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt b/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
-index 98036c09002b6058a36520a82ac889fbaa9e93cb..b1dc9e060160ab50078c2446900cc8fb8701a5a0 100644
+index 98036c09002b6058a36520a82ac889fbaa9e93cb..0400d8f08de2886673c20acc763ca1a72a0689b1 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/backup/create/BackupCreator.kt
 @@ -3,8 +3,11 @@ package eu.kanade.tachiyomi.data.backup.create
@@ -103386,10 +103386,11 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..b1dc9e060160ab50078c2446900cc8fb
  import eu.kanade.tachiyomi.data.backup.create.creators.CategoriesBackupCreator
  import eu.kanade.tachiyomi.data.backup.create.creators.ExtensionStoresBackupCreator
  import eu.kanade.tachiyomi.data.backup.create.creators.MangaBackupCreator
-@@ -17,114 +20,271 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
+@@ -17,114 +20,273 @@ import eu.kanade.tachiyomi.data.backup.models.BackupManga
  import eu.kanade.tachiyomi.data.backup.models.BackupPreference
  import eu.kanade.tachiyomi.data.backup.models.BackupSource
  import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
++import eu.kanade.tachiyomi.data.sync.LibrarySyncPreferenceAccess
 +import eu.kanade.tachiyomi.data.sync.LibrarySyncSnapshot
 +import eu.kanade.tachiyomi.data.sync.SyncSourceRestorer
 +import java.io.IOException
@@ -103491,6 +103492,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..b1dc9e060160ab50078c2446900cc8fb
 +                    sourceNames = sources.associate { it.id to "${it.name} (${it.lang})" },
 +                    sourceInventory = SyncSourceRestorer().inventory(),
 +                    advancedDiagnostics = diagnostics.takeIf { it.isSet() }?.get(),
++                    preferences = LibrarySyncPreferenceAccess().snapshot(),
 +                )
              }
 +        }
@@ -103728,7 +103730,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..b1dc9e060160ab50078c2446900cc8fb
          }
      }
  
-@@ -134,10 +294,15 @@ class BackupCreator(
+@@ -134,10 +296,15 @@ class BackupCreator(
          return categoriesBackupCreator()
      }
  
@@ -103746,7 +103748,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..b1dc9e060160ab50078c2446900cc8fb
      }
  
      private fun backupSources(mangas: List<BackupManga>): List<BackupSource> {
-@@ -147,7 +312,9 @@ class BackupCreator(
+@@ -147,7 +314,9 @@ class BackupCreator(
      private fun backupAppPreferences(options: BackupOptions): List<BackupPreference> {
          if (!options.appSettings) return emptyList()
  
@@ -103757,7 +103759,7 @@ index 98036c09002b6058a36520a82ac889fbaa9e93cb..b1dc9e060160ab50078c2446900cc8fb
      }
  
      private suspend fun backupExtensionStores(options: BackupOptions): List<BackupExtensionStore> {
-@@ -159,16 +326,17 @@ class BackupCreator(
+@@ -159,16 +328,17 @@ class BackupCreator(
      private fun backupSourcePreferences(options: BackupOptions): List<BackupSourcePreferences> {
          if (!options.sourceSettings) return emptyList()
  
@@ -112668,10 +112670,10 @@ index 5604f71897208a33abadd414e45fa300b5778943..00000000000000000000000000000000
 -}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..0d127fa2de5db0bc6ee80da2a144c64404de2821
+index 0000000000000000000000000000000000000000..fad99762daa8dff7c31a83807bd1a1a4b748eefb
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AccountLibrarySyncSnapshot.kt
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,111 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import tachiyomi.domain.manga.model.CategoryMembership
@@ -112689,6 +112691,7 @@ index 0000000000000000000000000000000000000000..0d127fa2de5db0bc6ee80da2a144c644
 +        installedSources = installedSources + newer.installedSources,
 +        sourceNames = sourceNames + newer.sourceNames,
 +        advancedDiagnostics = newer.advancedDiagnostics ?: advancedDiagnostics,
++        preferences = preferences?.withNewer(newer.preferences) ?: newer.preferences,
 +    ).withAccountSources(this)
 +}
 +
@@ -113272,10 +113275,10 @@ index 0000000000000000000000000000000000000000..d912a75fa4bc2a2cb671487684f2f8fb
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..fb66b08c86a65233b471b0a7fbd59545b06ba902
+index 0000000000000000000000000000000000000000..3e117302d20a14cd8e93850812da3f6e7c49a7a8
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,360 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
@@ -113292,7 +113295,6 @@ index 0000000000000000000000000000000000000000..fb66b08c86a65233b471b0a7fbd59545
 +import com.google.android.gms.auth.api.identity.AuthorizationRequest
 +import com.google.android.gms.auth.api.identity.Identity
 +import com.google.android.gms.common.api.Scope
-+import eu.kanade.domain.base.BasePreferences
 +import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 +import eu.kanade.domain.source.service.SourcePreferences
 +import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -113353,7 +113355,7 @@ index 0000000000000000000000000000000000000000..fb66b08c86a65233b471b0a7fbd59545
 +                ApplyLibrarySync().apply(it, ApplyLibrarySync.availableRestoreSources())
 +            }
 +            if (connectedAccount(context) == expected) {
-+                remote?.restoreAdvancedDiagnostics(Injekt.get<BasePreferences>().advancedDiagnostics)
++                remote?.restoreDevicePreferences()
 +            }
 +            stage = "snapshot_local"
 +            val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
@@ -114214,12 +114216,119 @@ index 0000000000000000000000000000000000000000..effac140c0348323ca1ab179c5a824dc
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPreferences.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPreferences.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..667f464fedeaf5b36f6cdfcdb12bc947f971a632
+--- /dev/null
++++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPreferences.kt
+@@ -0,0 +1,101 @@
++package eu.kanade.tachiyomi.data.sync
++
++import eu.kanade.domain.base.BasePreferences
++import eu.kanade.domain.source.service.SourcePreferences
++import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
++import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
++import kotlinx.serialization.Serializable
++import tachiyomi.core.common.preference.Preference
++import tachiyomi.domain.library.model.LibraryDisplayMode
++import tachiyomi.domain.library.service.LibraryPreferences
++import uy.kohesive.injekt.Injekt
++import uy.kohesive.injekt.api.get
++
++/** Portable preferences use explicit typed fields, independent of the app's preference keys. */
++@Serializable
++internal data class LibrarySyncPreferences(
++    val flags: Map<String, Boolean> = emptyMap(),
++    val readingMode: Int? = null,
++    val webtoonPadding: Int? = null,
++    val sourceLanguages: Set<String>? = null,
++    val pinnedSources: Set<String>? = null,
++    val libraryDisplay: String? = null,
++) {
++    fun withNewer(newer: LibrarySyncPreferences?): LibrarySyncPreferences {
++        if (newer == null) return this
++        return LibrarySyncPreferences(
++            flags = flags + newer.flags,
++            readingMode = newer.readingMode ?: readingMode,
++            webtoonPadding = newer.webtoonPadding ?: webtoonPadding,
++            sourceLanguages = newer.sourceLanguages ?: sourceLanguages,
++            pinnedSources = newer.pinnedSources ?: pinnedSources,
++            libraryDisplay = newer.libraryDisplay ?: libraryDisplay,
++        )
++    }
++}
++
++internal class LibrarySyncPreferenceAccess(
++    private val reader: ReaderPreferences = Injekt.get(),
++    private val sources: SourcePreferences = Injekt.get(),
++    private val library: LibraryPreferences = Injekt.get(),
++) {
++    private val flags = mapOf(
++        "readerFullscreen" to reader.fullscreen,
++        "readerPageNumbers" to reader.showPageNumber,
++        "readerTranslations" to reader.showTranslations,
++        "readerSkipRead" to reader.skipRead,
++        "readerSkipFiltered" to reader.skipFiltered,
++        "readerCropBorders" to reader.cropBorders,
++        "webtoonCropBorders" to reader.cropBordersWebtoon,
++        "sourcesHideInLibrary" to sources.hideInLibraryItems,
++        "libraryContinueReading" to library.showContinueReadingButton,
++        "libraryCategoryTabs" to library.categoryTabs,
++    )
++
++    fun snapshot(): LibrarySyncPreferences? =
++        LibrarySyncPreferences(
++            flags = flags.mapNotNull { (name, preference) -> preference.explicitValue()?.let { name to it } }.toMap(),
++            readingMode = reader.defaultReadingMode.explicitValue()?.takeIf(::validReadingMode),
++            webtoonPadding = reader.webtoonSidePadding.explicitValue()?.takeIf(::validPadding),
++            sourceLanguages = sources.enabledLanguages.explicitValue()?.takeIf(::validLanguages),
++            pinnedSources = sources.pinnedSources.explicitValue()?.takeIf(::validPins),
++            libraryDisplay = library.displayMode.explicitValue()?.serialize(),
++        ).takeUnless { it == LibrarySyncPreferences() }
++
++    fun restore(settings: LibrarySyncPreferences) {
++        flags.forEach { (name, preference) -> preference.restoreIfUnset(settings.flags[name]) }
++        reader.defaultReadingMode.restoreIfUnset(settings.readingMode?.takeIf(::validReadingMode))
++        reader.webtoonSidePadding.restoreIfUnset(settings.webtoonPadding?.takeIf(::validPadding))
++        sources.enabledLanguages.restoreIfUnset(settings.sourceLanguages?.takeIf(::validLanguages))
++        sources.pinnedSources.restoreIfUnset(settings.pinnedSources?.takeIf(::validPins))
++        library.displayMode.restoreIfUnset(
++            LibraryDisplayMode.values.firstOrNull { it.serialize() == settings.libraryDisplay },
++        )
++    }
++
++    private fun validReadingMode(value: Int) = ReadingMode.fromPreference(value) != ReadingMode.DEFAULT
++
++    private fun validPadding(value: Int) =
++        value in ReaderPreferences.WEBTOON_PADDING_MIN..ReaderPreferences.WEBTOON_PADDING_MAX
++
++    private fun validLanguages(values: Set<String>) =
++        values.size <= 128 && values.all { it.length <= 24 && languageTag.matches(it) }
++
++    private fun validPins(values: Set<String>) =
++        values.size <= 512 && values.all { it.toLongOrNull()?.toString() == it }
++
++    private fun <T> Preference<T>.explicitValue(): T? = if (isSet()) get() else null
++
++    private fun <T> Preference<T>.restoreIfUnset(value: T?) {
++        if (value != null && !isSet()) set(value)
++    }
++
++    private companion object {
++        val languageTag = Regex("[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{2,8})*")
++    }
++}
++
++internal fun LibrarySyncSnapshot.restoreDevicePreferences() {
++    restoreAdvancedDiagnostics(Injekt.get<BasePreferences>().advancedDiagnostics)
++    preferences?.let { LibrarySyncPreferenceAccess().restore(it) }
++}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..df59ba3ae75e4c0114d093f547bc0c8a87ad2fde
+index 0000000000000000000000000000000000000000..9bf8eb5ff5b2d6c5daa4c8e08c7f7657f6633bc8
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshot.kt
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,235 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -114250,6 +114359,7 @@ index 0000000000000000000000000000000000000000..df59ba3ae75e4c0114d093f547bc0c8a
 +    val sourceNames: Map<Long, String> = emptyMap(),
 +    val sourceInventory: SyncSourceInventory? = null,
 +    val advancedDiagnostics: Boolean? = null,
++    val preferences: LibrarySyncPreferences? = null,
 +) {
 +    fun restoreAdvancedDiagnostics(preference: Preference<Boolean>) {
 +        advancedDiagnostics?.let { if (!preference.isSet()) preference.set(it) }
@@ -184637,6 +184747,105 @@ index 0000000000000000000000000000000000000000..900ba07926f9d96bb84fd1f3c958781d
 +        }
 +    }
 +}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPreferencesTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPreferencesTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..87e9d2345601f247c17332f2cf8b640c9296f27c
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncPreferencesTest.kt
+@@ -0,0 +1,93 @@
++package eu.kanade.tachiyomi.data.sync
++
++import eu.kanade.domain.source.service.SourcePreferences
++import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
++import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
++import kotlinx.serialization.json.Json
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertNull
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++import tachiyomi.core.common.preference.InMemoryPreferenceStore
++import tachiyomi.domain.library.model.LibraryDisplayMode
++import tachiyomi.domain.library.service.LibraryPreferences
++
++class LibrarySyncPreferencesTest {
++    @Test
++    fun `a fresh device restores portable settings and keeps explicit local choices`() {
++        val sender = Device()
++        assertNull(sender.access.snapshot())
++        sender.reader.defaultReadingMode.set(ReadingMode.WEBTOON.flagValue)
++        sender.reader.fullscreen.set(false)
++        sender.reader.skipRead.set(true)
++        sender.reader.webtoonSidePadding.set(12)
++        sender.sources.enabledLanguages.set(setOf("pt-BR", "en", "zh-Hant"))
++        sender.sources.pinnedSources.set(setOf("42", "84"))
++        sender.library.displayMode.set(LibraryDisplayMode.List)
++        sender.sources.extensionRiskAcknowledged.set(true)
++        sender.sources.trustedExtensions.set(setOf("extension.package"))
++
++        val account = LibrarySyncSnapshot(categories = emptyList(), works = emptyList()).copy(preferences = sender.access.snapshot())
++        val encoded = Json.encodeToString(LibrarySyncSnapshot.serializer(), account)
++        val received = Json.decodeFromString(LibrarySyncSnapshot.serializer(), encoded)
++        val recipient = Device()
++        recipient.reader.fullscreen.set(true)
++        recipient.access.restore(requireNotNull(received.preferences))
++
++        assertEquals(ReadingMode.WEBTOON.flagValue, recipient.reader.defaultReadingMode.get())
++        assertTrue(recipient.reader.fullscreen.get())
++        assertTrue(recipient.reader.skipRead.get())
++        assertEquals(12, recipient.reader.webtoonSidePadding.get())
++        assertEquals(setOf("pt-BR", "en", "zh-Hant"), recipient.sources.enabledLanguages.get())
++        assertEquals(setOf("42", "84"), recipient.sources.pinnedSources.get())
++        assertEquals(LibraryDisplayMode.List, recipient.library.displayMode.get())
++        assertFalse(recipient.sources.extensionRiskAcknowledged.isSet())
++        assertFalse(recipient.sources.trustedExtensions.isSet())
++    }
++
++    @Test
++    fun `invalid values do not block valid settings or write unknown flags`() {
++        val device = Device()
++        device.access.restore(LibrarySyncPreferences(
++            flags = mapOf("readerPageNumbers" to false, "trusted_extensions" to true),
++            readingMode = 9000,
++            webtoonPadding = -1,
++            sourceLanguages = setOf("https://example.net"),
++            pinnedSources = setOf("custom-file"),
++            libraryDisplay = "unsupported",
++        ))
++        assertFalse(device.reader.showPageNumber.get())
++        assertFalse(device.reader.defaultReadingMode.isSet())
++        assertFalse(device.reader.webtoonSidePadding.isSet())
++        assertFalse(device.sources.enabledLanguages.isSet())
++        assertFalse(device.sources.pinnedSources.isSet())
++        assertFalse(device.sources.trustedExtensions.isSet())
++        assertFalse(device.library.displayMode.isSet())
++    }
++
++    @Test
++    fun `merging devices keeps missing preferences and respects explicit false and empty sets`() {
++        val old = LibrarySyncSnapshot(categories = emptyList(), works = emptyList()).copy(preferences = LibrarySyncPreferences(
++            flags = mapOf("readerSkipRead" to true, "readerPageNumbers" to true),
++            pinnedSources = setOf("84"),
++            sourceLanguages = setOf("pt-BR"),
++        ))
++        val newer = old.copy(preferences = LibrarySyncPreferences(
++            flags = mapOf("readerSkipRead" to false),
++            pinnedSources = emptySet(),
++        ))
++        val values = requireNotNull(old.mergeWithNewerDevice(newer).preferences)
++        assertEquals(mapOf("readerSkipRead" to false, "readerPageNumbers" to true), values.flags)
++        assertEquals(emptySet<String>(), values.pinnedSources)
++        assertEquals(setOf("pt-BR"), values.sourceLanguages)
++        assertEquals(values, old.copy(preferences = values).mergeWithNewerDevice(old.copy(preferences = null)).preferences)
++    }
++
++    private class Device {
++        val reader = ReaderPreferences(InMemoryPreferenceStore())
++        val sources = SourcePreferences(InMemoryPreferenceStore())
++        val library = LibraryPreferences(InMemoryPreferenceStore())
++        val access = LibrarySyncPreferenceAccess(reader, sources, library)
++    }
++}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/LibrarySyncSnapshotTest.kt
 new file mode 100644
 index 0000000000000000000000000000000000000000..49aee26b6d335363f0114705229d41cecabf50ca
@@ -208693,7 +208902,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..d7b859ae5078554e79fa16ad81088cdbf59d0b1a 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..40a9bc918366090b5c924997b78010733d931558 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -209138,11 +209347,11 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..d7b859ae5078554e79fa16ad81088cdb
 +    <string name="polaris_sync_title">Google library sync (beta)</string>
 +    <string name="polaris_sync_loading">Checking the Google account…</string>
 +    <string name="polaris_sync_summary">Sync automatically when opening Polaris. Connect your Google account to get started.</string>
-+    <string name="polaris_sync_empty">Set up this device to save its library, categories, reading progress and compatible source paths in the private Polaris area of Google Drive?</string>
++    <string name="polaris_sync_empty">Set up this device to save your library, categories, progress, compatible source links, and selected preferences in the private Polaris area of Google Drive?</string>
 +    <string name="polaris_sync_save">Connect and enable sync</string>
 +    <string name="polaris_sync_saved">Automatic sync is enabled on this device.</string>
 +    <string name="polaris_sync_failed">Could not access the Polaris library in Google Drive. Check the connection and account authorization, then try again.</string>
-+    <string name="polaris_sync_preview">Matching works: %1$d • Device only: %2$d • Account only: %3$d • To review: %4$d • Pending source items: %5$d. Confirm to merge the libraries and sync automatically when you open Polaris.</string>
++    <string name="polaris_sync_preview">Matching works: %1$d • Device only: %2$d • Account only: %3$d • To review: %4$d • Pending source items: %5$d. Confirm to merge libraries, fill in preferences you have not set here, and automatically sync when Polaris opens.</string>
 +    <string name="polaris_sync_apply_progress">Enable automatic sync</string>
 +    <string name="polaris_sync_applied">Updated %1$d works and the reading progress of %2$d chapters. Account favorites still pending: %3$d.</string>
 +    <string name="polaris_sync_send_failed">The account changes were applied here. This device’s update could not be sent. Try syncing again.</string>
@@ -209253,7 +209462,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..d7b859ae5078554e79fa16ad81088cdb
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..195360e4d54df6b4f8b12e3b42c91cd02766c60a 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..ee3fa4d62b5a3213c5be0de22ee651dbb71b4e75 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -209698,11 +209907,11 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..195360e4d54df6b4f8b12e3b42c91cd0
 +    <string name="polaris_sync_title">Sincronização Google (beta)</string>
 +    <string name="polaris_sync_loading">Consultando a conta Google…</string>
 +    <string name="polaris_sync_summary">Sincronize automaticamente ao abrir o Polaris. Conecte a conta Google para começar.</string>
-+    <string name="polaris_sync_empty">Configurar este aparelho para salvar a biblioteca, categorias, progresso e caminhos de fontes compatíveis na área privada do Polaris no Google Drive?</string>
++    <string name="polaris_sync_empty">Configurar este aparelho para salvar a biblioteca, categorias, progresso, caminhos de fontes compatíveis e preferências selecionadas na área privada do Polaris no Google Drive?</string>
 +    <string name="polaris_sync_save">Conectar e ativar</string>
 +    <string name="polaris_sync_saved">A sincronização automática foi ativada neste aparelho.</string>
 +    <string name="polaris_sync_failed">Não foi possível acessar a biblioteca do Polaris no Google Drive. Confira a conexão e a autorização da conta e tente novamente.</string>
-+    <string name="polaris_sync_preview">Obras em comum: %1$d • Só no aparelho: %2$d • Só na conta: %3$d • Para revisar: %4$d • Itens de fontes pendentes: %5$d. Confirme para mesclar as bibliotecas e sincronizar automaticamente ao abrir o Polaris.</string>
++    <string name="polaris_sync_preview">Obras em comum: %1$d • Só no aparelho: %2$d • Só na conta: %3$d • Para revisar: %4$d • Itens de fontes pendentes: %5$d. Confirme para mesclar as bibliotecas, recuperar preferências ainda não configuradas e sincronizar automaticamente ao abrir o Polaris.</string>
 +    <string name="polaris_sync_apply_progress">Ativar sincronização automática</string>
 +    <string name="polaris_sync_applied">Atualizamos %1$d obras e o progresso de %2$d capítulos. Favoritos da conta ainda pendentes: %3$d.</string>
 +    <string name="polaris_sync_send_failed">Os dados da conta foram aplicados neste aparelho. O envio das alterações falhou. Tente sincronizar novamente.</string>
