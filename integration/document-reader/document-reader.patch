@@ -137973,10 +137973,10 @@ index 49d934775b3891a99390c9c3ccc49bfa812510c8..4e16f86e3bfe41ff8425413109f0e9b5
      override suspend fun loadPage(page: ReaderPage) {
          check(!isRecycled)
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
-index 7451a614913b16de445c465c83e4b2f5bbe09e5c..ea45b8288525637750a27c26d55c1efb1eed4952 100644
+index 7451a614913b16de445c465c83e4b2f5bbe09e5c..0d68fdcb3011a5f4e84ff5ff264ee50b1e7e7c5c 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
-@@ -1,31 +1,46 @@
+@@ -1,31 +1,48 @@
  package eu.kanade.tachiyomi.ui.reader.loader
  
  import android.content.Context
@@ -137990,6 +137990,8 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..ea45b8288525637750a27c26d55c1efb
 +import eu.kanade.tachiyomi.data.database.models.toDomainChapter
 +import tachiyomi.domain.chapter.model.ReadingPosition
 +import eu.kanade.translation.TranslationManager
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.flow.first
 +import mihon.core.archive.PdfPageReader
  import mihon.core.archive.archiveReader
@@ -138027,7 +138029,7 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..ea45b8288525637750a27c26d55c1efb
  ) {
  
      /**
-@@ -37,71 +52,165 @@ class ChapterLoader(
+@@ -37,71 +54,168 @@ class ChapterLoader(
              return
          }
  
@@ -138083,11 +138085,15 @@ index 7451a614913b16de445c465c83e4b2f5bbe09e5c..ea45b8288525637750a27c26d55c1efb
 +                    chapter.requestedPage = projection?.pageIndex(pages.size) ?: chapter.chapter.last_page_read
                  }
  
++                ensureActive()
                  chapter.state = ReaderChapter.State.Loaded(pages)
              } catch (e: Throwable) {
+-                chapter.state = ReaderChapter.State.Error(e)
 +                openedLoader?.recycle()
-+                if (chapter.pageLoader === openedLoader) chapter.pageLoader = null
-                 chapter.state = ReaderChapter.State.Error(e)
++                if (chapter.pageLoader === openedLoader) {
++                    chapter.pageLoader = null
++                    chapter.state = if (e is CancellationException) ReaderChapter.State.Wait else ReaderChapter.State.Error(e)
++                }
                  throw e
              }
          }
@@ -138262,10 +138268,10 @@ index adb92c1b4fb2d3f6ee0fb8823dea775403e64072..01eaeabdb5e573dbb729f93a4cff42d4
                      status = Page.State.Ready
                  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt
-index 7f68564499cc5b1ad219b1381d9e23416d53648e..a5d8a0e94b644d5fe2c72a735b877ca997743fa5 100644
+index 7f68564499cc5b1ad219b1381d9e23416d53648e..639f4ae1008042988dd62ade7d45bfba9b8d95e5 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoader.kt
-@@ -3,9 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.loader
+@@ -3,15 +3,17 @@ package eu.kanade.tachiyomi.ui.reader.loader
  import android.app.Application
  import android.net.Uri
  import com.hippo.unifile.UniFile
@@ -138275,16 +138281,17 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..a5d8a0e94b644d5fe2c72a735b877ca9
  import eu.kanade.tachiyomi.source.Source
  import eu.kanade.tachiyomi.source.model.Page
  import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
-@@ -14,8 +12,6 @@ import eu.kanade.translation.TranslationManager
+ import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+ import eu.kanade.translation.TranslationManager
  import eu.kanade.translation.model.PageTranslation
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import mihon.core.archive.ArchiveReader
  import mihon.core.archive.archiveReader
  import tachiyomi.domain.manga.model.Manga
--import uy.kohesive.injekt.Injekt
--import uy.kohesive.injekt.api.get
- import uy.kohesive.injekt.injectLazy
- 
- /**
-@@ -25,39 +21,31 @@ internal class DownloadPageLoader(
+ import uy.kohesive.injekt.Injekt
+@@ -25,48 +27,48 @@ internal class DownloadPageLoader(
      private val chapter: ReaderChapter,
      private val manga: Manga,
      private val source: Source,
@@ -138293,11 +138300,13 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..a5d8a0e94b644d5fe2c72a735b877ca9
 -    private val downloadProvider: DownloadProvider,
 -    private val translationManager: TranslationManager = Injekt.get(),
 +    private val loadStoredTranslations: Boolean = true,
++    private val openArchive: (UniFile) -> ArchiveReader = { it.archiveReader(Injekt.get<Application>()) },
  ) : PageLoader() {
  
      private val context: Application by injectLazy()
 +    private val translationManager: TranslationManager by injectLazy()
  
++    private val archiveLock = Any()
      private var archivePageLoader: ArchivePageLoader? = null
  
      override var isLocal: Boolean = true
@@ -138324,6 +138333,7 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..a5d8a0e94b644d5fe2c72a735b877ca9
 -            sourceId = source.id,
 -        )
 -        return if (chapterPath?.isFile == true) {
++        ensureReading()
 +        val storedTranslation = if (loadStoredTranslations) {
 +            translationManager.loadChapterTranslation(
 +                chapter.chapter.name,
@@ -138335,11 +138345,59 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..a5d8a0e94b644d5fe2c72a735b877ca9
 +        } else null
 +        val translations = storedTranslation.orEmpty()
 +        val canEditTranslations = storedTranslation != null
-+        return if (chapterPath.isFile) {
++        val pages = if (chapterPath.isFile) {
              getPagesFromArchive(chapterPath, translations, canEditTranslations)
          } else {
              getPagesFromDirectory(translations, canEditTranslations)
-@@ -86,7 +74,7 @@ internal class DownloadPageLoader(
+         }
++        ensureReading()
++        return pages
+     }
+ 
+     override fun recycle() {
+-        super.recycle()
+-        archivePageLoader?.recycle()
++        val loader = synchronized(archiveLock) {
++            super.recycle()
++            archivePageLoader.also { archivePageLoader = null }
++        }
++        loader?.recycle()
+     }
+ 
+     private suspend fun getPagesFromArchive(
+@@ -74,19 +76,35 @@ internal class DownloadPageLoader(
+         translations: Map<String, PageTranslation>,
+         canEditTranslations: Boolean,
+     ): List<ReaderPage> {
+-        val loader = ArchivePageLoader(
+-            reader = file.archiveReader(context),
++        val existing = synchronized(archiveLock) { archivePageLoader }
++        if (existing != null) return existing.getPages()
++
++        // Opening a document can block. Register it afterwards so closing the reader never waits for it.
++        val opened = ArchivePageLoader(
++            reader = openArchive(file),
+             translations = translations,
+             editorFactory = if (canEditTranslations) ::createPageEditor else { _ -> null },
+-        ).also { archivePageLoader = it }
+-        return loader.getPages()
++        )
++        val active = synchronized(archiveLock) {
++            if (isRecycled) null else archivePageLoader ?: opened.also { archivePageLoader = it }
++        }
++        if (active !== opened) opened.recycle()
++        ensureReading()
++        return checkNotNull(active).getPages()
++    }
++
++    private suspend fun ensureReading() {
++        currentCoroutineContext().ensureActive()
++        synchronized(archiveLock) {
++            if (isRecycled) throw CancellationException("Download page loader was recycled")
++        }
+     }
+ 
+     private fun getPagesFromDirectory(
          translations: Map<String, PageTranslation>,
          canEditTranslations: Boolean,
      ): List<ReaderPage> {
@@ -138348,7 +138406,7 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..a5d8a0e94b644d5fe2c72a735b877ca9
          return pages.map { (fileName, page) ->
              ReaderPage(
                  index = page.index,
-@@ -107,6 +95,7 @@ internal class DownloadPageLoader(
+@@ -107,9 +125,11 @@ internal class DownloadPageLoader(
          mangaTitle = manga.title,
          source = source,
          pageKey = fileName,
@@ -138356,6 +138414,11 @@ index 7f68564499cc5b1ad219b1381d9e23416d53648e..a5d8a0e94b644d5fe2c72a735b877ca9
      )
  
      override suspend fun loadPage(page: ReaderPage) {
+-        archivePageLoader?.loadPage(page)
++        val loader = synchronized(archiveLock) { archivePageLoader }
++        loader?.loadPage(page)
+     }
+ }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
 index 81530afa36ad08b037af44275777d37da608faaf..fa48af57fdf9aebd6ff836bffce5b5951146cbed 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/HttpPageLoader.kt
@@ -197579,6 +197642,99 @@ index 0000000000000000000000000000000000000000..6906b1401e5994ef536532c99bd16016
 +
 +        assertTrue(result.await().isLocal)
 +        verify(exactly = 1) { provider.findChapterDirForReading(chapter.name, chapter.scanlator, chapter.url, manga.title, indexedSource) }
++    }
++}
+diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoaderTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoaderTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..f894e4b2428b5c0dfd124a57608120bc5d0aec2e
+--- /dev/null
++++ b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/loader/DownloadPageLoaderTest.kt
+@@ -0,0 +1,87 @@
++package eu.kanade.tachiyomi.ui.reader.loader
++
++import com.hippo.unifile.UniFile
++import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
++import io.mockk.Runs
++import io.mockk.every
++import io.mockk.just
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.test.runTest
++import mihon.core.archive.ArchiveReader
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.assertThrows
++import tachiyomi.domain.chapter.model.Chapter
++import tachiyomi.domain.manga.model.Manga
++
++class DownloadPageLoaderTest {
++    @Test
++    fun `closing the reader while storage is opening releases the late archive`() = runTest {
++        val archive = mockk<ArchiveReader>()
++        every { archive.close() } just Runs
++        lateinit var loader: DownloadPageLoader
++        loader = createLoader {
++            loader.recycle()
++            archive
++        }
++
++        assertThrows<CancellationException> { loader.getPages() }
++        loader.recycle()
++
++        verify(exactly = 0) { archive.filterEntries(any()) }
++        verify(exactly = 1) { archive.close() }
++    }
++
++    @Test
++    fun `closing the reader during enumeration discards the late page list`() = runTest {
++        val archive = mockk<ArchiveReader>()
++        val loader = createLoader { archive }
++        every { archive.close() } just Runs
++        every { archive.filterEntries(any()) } answers {
++            loader.recycle()
++            emptyList()
++        }
++
++        assertThrows<CancellationException> { loader.getPages() }
++        loader.recycle()
++
++        verify(exactly = 1) { archive.filterEntries(any()) }
++        verify(exactly = 1) { archive.close() }
++    }
++
++    @Test
++    fun `repeat page listing keeps a single owned archive`() = runTest {
++        val archive = mockk<ArchiveReader>()
++        every { archive.close() } just Runs
++        every { archive.filterEntries(any()) } returns emptyList()
++        var opens = 0
++        val loader = createLoader {
++            opens++
++            archive
++        }
++
++        loader.getPages()
++        loader.getPages()
++        loader.recycle()
++        loader.recycle()
++
++        assertEquals(1, opens)
++        verify(exactly = 2) { archive.filterEntries(any()) }
++        verify(exactly = 1) { archive.close() }
++    }
++
++    private fun createLoader(openArchive: (UniFile) -> ArchiveReader): DownloadPageLoader {
++        val file = mockk<UniFile> { every { isFile } returns true }
++        return DownloadPageLoader(
++            chapter = ReaderChapter(Chapter.create()),
++            manga = Manga.create(),
++            source = mockk(),
++            chapterPath = file,
++            downloadManager = mockk(),
++            loadStoredTranslations = false,
++            openArchive = openArchive,
++        )
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChaptersTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/reader/model/ViewerChaptersTest.kt
