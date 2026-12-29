@@ -123622,10 +123622,10 @@ index 0000000000000000000000000000000000000000..ec39f97a24e711c341ff924fe9c87632
 +    peekBody(32L).byteStream().use(detectType) ?: throw InvalidChapterImage()
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..6a001a366998e3b3a6f713479d36d0d2f278db07
+index 0000000000000000000000000000000000000000..30831db1dab60f80332075781cfe6219b15164aa
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallback.kt
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,90 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import kotlinx.coroutines.CancellationException
@@ -123644,6 +123644,7 @@ index 0000000000000000000000000000000000000000..6a001a366998e3b3a6f713479d36d0d2
 +        downloadedIds: Set<Long>,
 +        downloadedOnly: Boolean,
 +        rootLanguage: String? = null,
++        onePerSource: Boolean = false,
 +    ): List<Chapter> {
 +        val requestedKey = ChapterVersions.key(requested)
 +        return versions
@@ -123661,7 +123662,7 @@ index 0000000000000000000000000000000000000000..6a001a366998e3b3a6f713479d36d0d2
 +                    .thenByDescending { ChapterOrigin.from(it.memo)?.available != false }
 +                    .thenBy { ChapterOrigin.from(it.memo)?.rank ?: 0 }
 +            )
-+            .distinctBy { it.id }
++            .distinctBy { if (onePerSource) ChapterOrigin.from(it.memo)?.sourceId ?: rootSource else it.id }
 +            .take(3)
 +    }
 +
@@ -123717,10 +123718,10 @@ index 0000000000000000000000000000000000000000..6a001a366998e3b3a6f713479d36d0d2
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterPageCheck.kt b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterPageCheck.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..2e0fac575ca867443f5af7a516ed6ea4d6bfcc1e
+index 0000000000000000000000000000000000000000..4e7741c0c6e6ea58aa71b723ae1c81146347e186
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/source/selection/ChapterPageCheck.kt
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,131 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import android.graphics.BitmapFactory
@@ -123729,11 +123730,15 @@ index 0000000000000000000000000000000000000000..2e0fac575ca867443f5af7a516ed6ea4
 +import eu.kanade.domain.source.interactor.GetIncognitoState
 +import eu.kanade.domain.source.service.SourcePreferences
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
++import eu.kanade.tachiyomi.source.model.Page
 +import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.source.website.loadWorkPages
 +import java.io.IOException
 +import java.io.InputStream
 +import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.async
++import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.selects.select
 +import kotlinx.coroutines.withTimeoutOrNull
 +import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 +import tachiyomi.domain.chapter.model.Chapter
@@ -123782,27 +123787,68 @@ index 0000000000000000000000000000000000000000..2e0fac575ca867443f5af7a516ed6ea4
 +        val other = ChapterLoadFallback.candidates(
 +            chapter, versions, work.source, null, providers.keys, emptySet(), downloadedOnly = false,
 +            rootLanguage = sources.get(work.source)?.lang,
++            onePerSource = true,
 +        )
-+        for (candidate in other.take(2)) {
-+            val source = providers[ChapterOrigin.from(candidate.memo)?.sourceId ?: work.source] ?: continue
-+            val pages = try {
-+                withTimeoutOrNull(2_500L) {
-+                    source.loadWorkPages(candidate.toRemoteSChapter(), work.title).second.size
-+                } ?: continue
-+            } catch (cancelled: CancellationException) {
-+                throw cancelled
-+            } catch (_: Exception) {
-+                continue
++        val reference = coroutineScope {
++            val pending = other.take(2).map { candidate ->
++                async {
++                    val source = providers[ChapterOrigin.from(candidate.memo)?.sourceId ?: work.source]
++                        ?: return@async null
++                    try {
++                        withTimeoutOrNull(4_000L) {
++                            val (provider, pages) = source.loadWorkPages(candidate.toRemoteSChapter(), work.title)
++                            val count = referencePageCount(
++                                pages,
++                                resolveImage = { provider.getImageUrl(it) },
++                                verifyImage = { page ->
++                                    provider.getImage(page).use { it.requireChapterImage() }
++                                },
++                            )
++                            count?.let { provider.id to it }
++                        }
++                    } catch (cancelled: CancellationException) {
++                        throw cancelled
++                    } catch (_: Exception) {
++                        null
++                    }
++                }
++            }.toMutableList()
++            try {
++                while (pending.isNotEmpty()) {
++                    val (finished, result) = select {
++                        pending.forEach { check -> check.onAwait { check to it } }
++                    }
++                    pending.remove(finished)
++                    if (result != null) return@coroutineScope result
++                }
++                null
++            } finally {
++                pending.forEach { it.cancel() }
 +            }
-+            if (pages < MIN_REFERENCE_PAGES) continue
-+            AdvancedDiagnostics.record("chapter_single_page_rejected") {
-+                listOf(
-+                    "work_id" to work.id, "chapter_id" to chapter.id, "source_id" to originalSource,
-+                    "reference_source_id" to source.id, "reference_pages" to pages,
-+                )
-+            }
-+            throw IncompleteChapter()
++        } ?: return
++        AdvancedDiagnostics.record("chapter_single_page_rejected") {
++            listOf(
++                "work_id" to work.id, "chapter_id" to chapter.id, "source_id" to originalSource,
++                "reference_source_id" to reference.first, "reference_pages" to reference.second,
++            )
 +        }
++        throw IncompleteChapter()
++    }
++
++    internal suspend fun referencePageCount(
++        pages: List<Page>,
++        resolveImage: suspend (Page) -> String,
++        verifyImage: suspend (Page) -> Unit,
++    ): Int? {
++        val distinct = pages.distinctBy { it.imageUrl?.takeIf(String::isNotBlank) ?: it.url }
++            .filter { !it.imageUrl.isNullOrBlank() || it.url.isNotBlank() }
++        if (distinct.size < MIN_REFERENCE_PAGES) return null
++
++        val first = distinct.first()
++        val imageUrl = first.imageUrl?.takeIf(String::isNotBlank) ?: resolveImage(first)
++        if (imageUrl.isBlank()) return null
++        verifyImage(Page(first.index, first.url, imageUrl, first.uri))
++        return distinct.size
 +    }
 +
 +    private const val MIN_REFERENCE_PAGES = 6
@@ -190224,10 +190270,10 @@ index 0000000000000000000000000000000000000000..9331683d4c15a67ffad759b10ac21efd
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7cf787745c86fad5aed90f5514f74091e46ea281
+index 0000000000000000000000000000000000000000..d51e6782ea56db3e7c541b17c7ebaba650b8df82
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterLoadFallbackTest.kt
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,229 @@
 +package eu.kanade.tachiyomi.source.selection
 +
 +import kotlinx.coroutines.CancellationException
@@ -190251,6 +190297,22 @@ index 0000000000000000000000000000000000000000..7cf787745c86fad5aed90f5514f74091
 +                    ChapterOrigin(provider, "Provider", "en", "/work", "/chapter/$id")
 +                        .attach(Chapter.create().memo),
 +            )
++
++    @Test
++    fun `a comparison samples independent providers before reaching the candidate limit`() {
++        val original = chapter(1, 1)
++        val first = chapter(2, 2)
++        val repeated = listOf(first, chapter(3, 2), chapter(4, 2))
++        val independent = chapter(5, 3)
++
++        val references = ChapterLoadFallback.candidates(
++            original, repeated + independent, 1, null, setOf(2, 3), emptySet(),
++            downloadedOnly = false,
++            onePerSource = true,
++        )
++
++        assertEquals(listOf(first, independent), references)
++    }
 +
 +    @Test
 +    fun `known and discovered Portuguese editions precede a working English edition`() = runTest {
@@ -190443,15 +190505,20 @@ index 0000000000000000000000000000000000000000..7cf787745c86fad5aed90f5514f74091
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterPageCheckTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterPageCheckTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..8f4402680ab3c32671e0d5c51ad593de38703ab7
+index 0000000000000000000000000000000000000000..6bf58ec62206621aa7227f8a8ac750a93a40449c
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/source/selection/ChapterPageCheckTest.kt
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,72 @@
 +package eu.kanade.tachiyomi.source.selection
 +
++import eu.kanade.tachiyomi.source.model.Page
++import kotlinx.coroutines.test.runTest
++import org.junit.jupiter.api.Assertions.assertEquals
 +import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertNull
 +import org.junit.jupiter.api.Assertions.assertTrue
 +import org.junit.jupiter.api.Test
++import org.junit.jupiter.api.assertThrows
 +import tachiyomi.domain.chapter.model.Chapter
 +
 +class ChapterPageCheckTest {
@@ -190470,6 +190537,48 @@ index 0000000000000000000000000000000000000000..8f4402680ab3c32671e0d5c51ad593de
 +        assertTrue(ChapterPageCheck.isShortImage(800, 560))
 +        assertFalse(ChapterPageCheck.isShortImage(800, 5800))
 +        assertFalse(ChapterPageCheck.isShortImage(-1, -1))
++    }
++
++    @Test
++    fun `repeated images and empty entries cannot confirm a complete alternative`() = runTest {
++        val pages = List(9) { index -> Page(index, "/reader/$index", "https://example.invalid/flag.png") } +
++            List(4) { index -> Page(index + 9) }
++
++        assertNull(
++            ChapterPageCheck.referencePageCount(
++                pages,
++                resolveImage = { error("Duplicate list should be rejected before resolving images") },
++                verifyImage = { error("Duplicate list should not trigger a download") },
++            ),
++        )
++    }
++
++    @Test
++    fun `a reference with distinct lazy pages verifies its first resolved image`() = runTest {
++        val pages = List(8) { index -> Page(index, "/reader/$index") }
++        val verified = mutableListOf<String?>()
++
++        val count = ChapterPageCheck.referencePageCount(
++            pages,
++            resolveImage = { page -> "https://example.invalid/image/${page.index}" },
++            verifyImage = { verified += it.imageUrl },
++        )
++        assertEquals(8, count)
++        assertEquals(listOf("https://example.invalid/image/0"), verified)
++        assertNull(pages.first().imageUrl)
++    }
++
++    @Test
++    fun `a reference with many entries cannot confirm an invalid first image`() = runTest {
++        val pages = List(8) { index -> Page(index, imageUrl = "https://example.invalid/image/$index") }
++
++        assertThrows<InvalidChapterImage> {
++            ChapterPageCheck.referencePageCount(
++                pages,
++                resolveImage = { error("Already resolved") },
++                verifyImage = { throw InvalidChapterImage() },
++            )
++        }
 +    }
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/source/selection/LibraryDuplicateReviewTest.kt b/app/src/test/java/eu/kanade/tachiyomi/source/selection/LibraryDuplicateReviewTest.kt
