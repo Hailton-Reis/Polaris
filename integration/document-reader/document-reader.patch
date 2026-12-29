@@ -140200,7 +140200,7 @@ index 0000000000000000000000000000000000000000..71d727a6655279f2a405cbdb7bfc096d
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt b/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
-index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..de2b08276efa6a019dbf230d40403d8bc055096c 100644
+index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..87f99d8ef79161c58346375abdc95d056fcb668f 100644
 --- a/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
 +++ b/app/src/main/java/eu/kanade/translation/ChapterTranslator.kt
 @@ -4,35 +4,42 @@ import android.content.Context
@@ -140569,7 +140569,7 @@ index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..de2b08276efa6a019dbf230d40403d8b
      }
  
      private suspend fun translateChapter(translation: Translation) {
-@@ -247,191 +370,412 @@ class ChapterTranslator(
+@@ -247,191 +370,405 @@ class ChapterTranslator(
          val selectedOcrType = OcrEngineType.fromPref(translationPreferences.ocrEngine())
          var processedPages = 0
          var accumulatedOcrTimeMs = 0L
@@ -141073,20 +141073,13 @@ index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..de2b08276efa6a019dbf230d40403d8b
 -                        .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
 -                        .map { entry -> Pair(entry.name) { reader.getInputStream(entry.name)!! } }.toList()
 -                }
-+                val pages =
-+                    reader.useEntries { entries ->
-+                        entries
-+                            .filter {
-+                                it.isFile &&
-+                                    ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! }
-+                            }
-+                            .sortedWith { f1, f2 ->
-+                                f1.name.compareToCaseInsensitiveNaturalOrder(f2.name)
-+                            }
-+                            .map { entry ->
-+                                Pair(entry.name) { reader.getInputStream(entry.name)!! }
-+                            }
-+                            .toList()
++                val pages = reader
++                    .filterEntries { entry, stream ->
++                        entry.isFile && (ImageUtil.isImage(entry.name) || ImageUtil.findImageType(stream) != null)
++                    }
++                    .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
++                    .map { entry ->
++                        Pair(entry.name) { reader.getInputStream(entry.name)!! }
 +                    }
                  return ChapterPages(pages, reader)
 -            } catch (error: Throwable) { reader.close(); throw error }
@@ -141106,7 +141099,7 @@ index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..de2b08276efa6a019dbf230d40403d8b
              return ChapterPages(pages)
          }
      }
-@@ -440,14 +784,20 @@ class ChapterTranslator(
+@@ -440,14 +777,20 @@ class ChapterTranslator(
          val pages: List<Pair<String, () -> InputStream>>,
          private val closeable: Closeable? = null,
      ) : Closeable {
@@ -141130,7 +141123,7 @@ index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..de2b08276efa6a019dbf230d40403d8b
              totalChaptersInSession++
          }
          translation.status = Translation.State.QUEUE
-@@ -456,7 +806,10 @@ class ChapterTranslator(
+@@ -456,7 +799,10 @@ class ChapterTranslator(
  
      private fun removeFromQueue(translation: Translation) {
          _queueState.update {
@@ -141142,7 +141135,7 @@ index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..de2b08276efa6a019dbf230d40403d8b
                  translation.status = Translation.State.NOT_TRANSLATED
              }
              it - translation
-@@ -467,7 +820,10 @@ class ChapterTranslator(
+@@ -467,7 +813,10 @@ class ChapterTranslator(
          _queueState.update { queue ->
              val translations = queue.filter { predicate(it) }
              translations.forEach { translation ->
@@ -141154,7 +141147,7 @@ index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..de2b08276efa6a019dbf230d40403d8b
                      translation.status = Translation.State.NOT_TRANSLATED
                  }
              }
-@@ -475,26 +831,38 @@ class ChapterTranslator(
+@@ -475,26 +824,38 @@ class ChapterTranslator(
          }
      }
  
@@ -141198,7 +141191,7 @@ index ce9709e89a5f8cde38ddd0dfb7a3583c0e88cd3e..de2b08276efa6a019dbf230d40403d8b
          }
          if (!isPaused) releaseOcrEngineAsync()
          notifier.dismissProgress()
-@@ -502,17 +870,25 @@ class ChapterTranslator(
+@@ -502,17 +863,25 @@ class ChapterTranslator(
  
      private fun releaseOcrEngineAsync() {
          scope.launch {
@@ -201992,6 +201985,46 @@ index d2eabb9a52a7c8f584920f23a734b9673fc944f0..e49fe1b1bac5a4bd4480072a3f388f65
      @Test
      fun `Gemini and OpenRouter retain independent API keys and models`() {
          val preferences = TranslationPreferences(InMemoryPreferenceStore())
+diff --git a/app/src/test/java/tachiyomi/source/local/image/LocalCoverManagerTest.kt b/app/src/test/java/tachiyomi/source/local/image/LocalCoverManagerTest.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..15a716ca06deab44fc1452d3f8cfe042acbd2e00
+--- /dev/null
++++ b/app/src/test/java/tachiyomi/source/local/image/LocalCoverManagerTest.kt
+@@ -0,0 +1,34 @@
++package tachiyomi.source.local.image
++
++import android.content.Context
++import com.hippo.unifile.UniFile
++import eu.kanade.tachiyomi.source.model.SManga
++import io.mockk.Runs
++import io.mockk.every
++import io.mockk.just
++import io.mockk.mockk
++import io.mockk.verify
++import java.io.IOException
++import java.io.InputStream
++import org.junit.jupiter.api.Assertions.assertThrows
++import org.junit.jupiter.api.Test
++import tachiyomi.source.local.io.LocalSourceFileSystem
++
++class LocalCoverManagerTest {
++    @Test
++    fun `a cover stream closes even if the destination cannot be created`() {
++        val fileSystem = mockk<LocalSourceFileSystem>()
++        val directory = mockk<UniFile>()
++        val input = mockk<InputStream>()
++        val manga = SManga.create().apply { url = "local-work" }
++        val manager = LocalCoverManager(mockk<Context>(), fileSystem)
++
++        every { fileSystem.getMangaDirectory(manga.url) } returns directory
++        every { fileSystem.getFilesInMangaDirectory(manga.url) } returns emptyList()
++        every { directory.createFile("cover.jpg") } throws IOException("Storage unavailable")
++        every { input.close() } just Runs
++
++        assertThrows(IOException::class.java) { manager.update(manga, input) }
++        verify(exactly = 1) { input.close() }
++    }
++}
 diff --git a/app/src/test/resources/backup-interop/mihon.proto b/app/src/test/resources/backup-interop/mihon.proto
 new file mode 100644
 index 0000000000000000000000000000000000000000..618b0d4e307f86754751ac7ef1ea1d482855ec49
@@ -204203,10 +204236,10 @@ index 0000000000000000000000000000000000000000..470b09595fc7dc1ee3e48b0049ebc788
 +    }
 +}
 diff --git a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
-index 0c9aaddaeba35133135d6a67d22bcabe9c3e805a..c5b8b47026f2b6fd14eaf9ef6f897829238fb9d1 100644
+index 0c9aaddaeba35133135d6a67d22bcabe9c3e805a..06d876e0cfa5859a4e5aa23600cc9d98e179d41c 100644
 --- a/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
 +++ b/core/archive/src/main/kotlin/mihon/core/archive/ArchiveReader.kt
-@@ -3,36 +3,46 @@ package mihon.core.archive
+@@ -3,36 +3,42 @@ package mihon.core.archive
  import android.os.ParcelFileDescriptor
  import android.system.Os
  import android.system.OsConstants
@@ -204220,10 +204253,8 @@ index 0c9aaddaeba35133135d6a67d22bcabe9c3e805a..c5b8b47026f2b6fd14eaf9ef6f897829
 +    private val lifetime = ArchiveMappingLifetime { Os.munmap(address, size) }
  
 -    fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T = ArchiveInputStream(address, size).use {
-+    fun <T> useEntries(block: (Sequence<ArchiveEntry>) -> T): T = openStream().use {
-         block(generateSequence { it.getNextEntry() })
-     }
- 
+-        block(generateSequence { it.getNextEntry() })
+-    }
 +    /** The stream is positioned at the current entry and is borrowed for the predicate only. */
 +    fun filterEntries(predicate: (ArchiveEntry, InputStream) -> Boolean): List<ArchiveEntry> =
 +        openStream().use { archive ->
@@ -204231,7 +204262,7 @@ index 0c9aaddaeba35133135d6a67d22bcabe9c3e805a..c5b8b47026f2b6fd14eaf9ef6f897829
 +                .filter { predicate(it, archive) }
 +                .toList()
 +        }
-+
+ 
      fun getInputStream(entryName: String): InputStream? {
 -        val archive = ArchiveInputStream(address, size)
 +        val archive = openStream()
@@ -212532,7 +212563,7 @@ index 95b9d612ed76958fe3e28836a61f2ef520c5df4f..f899979ec1fe224477b7215544cb3d1f
      @Suppress("DEPRECATION")
      open fun getChapterUrl(chapter: SChapter): String {
 diff --git a/source-local/src/main/kotlin/tachiyomi/source/local/LocalSource.kt b/source-local/src/main/kotlin/tachiyomi/source/local/LocalSource.kt
-index e5a307f37c7cae78a1316f98252c746f7fbff952..31834b360f6d801ab818bb095867ceee831453a7 100644
+index e5a307f37c7cae78a1316f98252c746f7fbff952..694a4ea5255703694019d0071176958289d4a445 100644
 --- a/source-local/src/main/kotlin/tachiyomi/source/local/LocalSource.kt
 +++ b/source-local/src/main/kotlin/tachiyomi/source/local/LocalSource.kt
 @@ -19,6 +19,8 @@ import kotlinx.serialization.json.decodeFromStream
@@ -212561,6 +212592,23 @@ index e5a307f37c7cae78a1316f98252c746f7fbff952..31834b360f6d801ab818bb095867ceee
              .map { chapterFile ->
                  SChapter.create().apply {
                      url = "${manga.url}/${chapterFile.name}"
+@@ -348,11 +351,11 @@ class LocalSource(
+                 }
+                 is Format.Archive -> {
+                     format.file.archiveReader(context).use { reader ->
+-                        val entry = reader.useEntries { entries ->
+-                            entries
+-                                .sortedWith { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
+-                                .find { it.isFile && ImageUtil.isImage(it.name) { reader.getInputStream(it.name)!! } }
+-                        }
++                        val entry = reader
++                            .filterEntries { candidate, stream ->
++                                candidate.isFile && (ImageUtil.isImage(candidate.name) || ImageUtil.findImageType(stream) != null)
++                            }
++                            .minWithOrNull { f1, f2 -> f1.name.compareToCaseInsensitiveNaturalOrder(f2.name) }
+ 
+                         entry?.let { coverManager.update(manga, reader.getInputStream(it.name)!!) }
+                     }
 @@ -364,6 +367,10 @@ class LocalSource(
                          entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
                      }
@@ -212572,6 +212620,40 @@ index e5a307f37c7cae78a1316f98252c746f7fbff952..31834b360f6d801ab818bb095867ceee
              }
          } catch (e: Throwable) {
              logcat(LogPriority.ERROR, e) { "Error updating cover for ${manga.title}" }
+diff --git a/source-local/src/main/kotlin/tachiyomi/source/local/image/LocalCoverManager.kt b/source-local/src/main/kotlin/tachiyomi/source/local/image/LocalCoverManager.kt
+index ce0c8b44e1c1bf6236f3a65e9effb2f6ba24c09b..ed36f3cdae6fe76562aca40a0c0f8c50f345e831 100644
+--- a/source-local/src/main/kotlin/tachiyomi/source/local/image/LocalCoverManager.kt
++++ b/source-local/src/main/kotlin/tachiyomi/source/local/image/LocalCoverManager.kt
+@@ -27,24 +27,17 @@ class LocalCoverManager(
+     fun update(
+         manga: SManga,
+         inputStream: InputStream,
+-    ): UniFile? {
+-        val directory = fileSystem.getMangaDirectory(manga.url)
+-        if (directory == null) {
+-            inputStream.close()
+-            return null
+-        }
+-
++    ): UniFile? = inputStream.use { input ->
++        val directory = fileSystem.getMangaDirectory(manga.url) ?: return null
+         val targetFile = find(manga.url) ?: directory.createFile(DEFAULT_COVER_NAME)!!
+ 
+-        inputStream.use { input ->
+-            targetFile.openOutputStream().use { output ->
+-                input.copyTo(output)
+-            }
++        targetFile.openOutputStream().use { output ->
++            input.copyTo(output)
+         }
+ 
+         DiskUtil.createNoMediaFile(directory, context)
+ 
+         manga.thumbnail_url = targetFile.uri.toString()
+-        return targetFile
++        targetFile
+     }
+ }
 diff --git a/source-local/src/main/kotlin/tachiyomi/source/local/io/Format.kt b/source-local/src/main/kotlin/tachiyomi/source/local/io/Format.kt
 index ad53d407c7432ba878ae205ff143d28086d9a4fa..5ddf27c57b7cde54f97882e90f670fb89b430232 100644
 --- a/source-local/src/main/kotlin/tachiyomi/source/local/io/Format.kt
