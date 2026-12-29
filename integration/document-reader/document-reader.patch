@@ -100112,10 +100112,10 @@ index 0000000000000000000000000000000000000000..cbc6d1f0dfe0fa7def67fc2cf97395aa
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..f5051c0017e4d98c32180d0e2a87c621967be58e
+index 0000000000000000000000000000000000000000..bbdf86e0f2b80411d61c838846a9d14e0fddc649
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/more/settings/screen/data/LibrarySyncPreference.kt
-@@ -0,0 +1,535 @@
+@@ -0,0 +1,537 @@
 +package eu.kanade.presentation.more.settings.screen.data
 +
 +import android.app.Activity
@@ -100249,7 +100249,7 @@ index 0000000000000000000000000000000000000000..f5051c0017e4d98c32180d0e2a87c621
 +                        account,
 +                        LibrarySyncComparison.compare(device, account),
 +                        plan.pendingCount,
-+                        if (plan.legacy) plan.missingSourceIds.mapNotNull(account.sourceNames::get).sorted() else
++                        if (plan.inventory.packages.isEmpty()) plan.missingSourceIds.mapNotNull(account.sourceNames::get).sorted() else
 +                            plan.inventory.packages.map { it.name },
 +                        plan,
 +                    )
@@ -100606,7 +100606,9 @@ index 0000000000000000000000000000000000000000..f5051c0017e4d98c32180d0e2a87c621
 +                                val changed = withContext(Dispatchers.IO) {
 +                                    AutomaticLibrarySync.session.withLock {
 +                                        val owner = preview.store.account()
-+                                        val result = ApplyLibrarySync().apply(preview.account)
++                                        val result = ApplyLibrarySync().apply(
++                                            preview.account, ApplyLibrarySync.availableRestoreSources(),
++                                        )
 +                                        localApplied = true
 +                                        preview.account.restoreAdvancedDiagnostics(Injekt.get<BasePreferences>().advancedDiagnostics)
 +                                        val local = BackupCreator(context, isAutoBackup = false).createLibrarySyncSnapshot()
@@ -100619,7 +100621,7 @@ index 0000000000000000000000000000000000000000..f5051c0017e4d98c32180d0e2a87c621
 +                                        result
 +                                    }
 +                                }
-+                                if (changed.libraryWorks > 0 || changed.newHints > 0) {
++                                if (changed.shouldRecoverLibrary) {
 +                                    LibraryUpdateJob.startPendingRecovery(context)
 +                                }
 +                                message = context.contextStringResource(
@@ -112782,13 +112784,14 @@ index 0000000000000000000000000000000000000000..0d127fa2de5db0bc6ee80da2a144c644
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce112fe47d
+index 0000000000000000000000000000000000000000..d912a75fa4bc2a2cb671487684f2f8fb418bf180
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/ApplyLibrarySync.kt
-@@ -0,0 +1,450 @@
+@@ -0,0 +1,482 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.download.interactor.DeleteDownload
++import eu.kanade.domain.source.service.SourcePreferences
 +import eu.kanade.tachiyomi.data.backup.create.creators.toBackupManga
 +import java.util.Date
 +import kotlinx.coroutines.Dispatchers
@@ -112814,6 +112817,7 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +import tachiyomi.domain.manga.model.WorkSourceHint
 +import tachiyomi.domain.manga.model.WorkSources
 +import tachiyomi.domain.manga.repository.MangaRepository
++import tachiyomi.domain.source.service.SourceManager
 +import uy.kohesive.injekt.Injekt
 +import uy.kohesive.injekt.api.get
 +
@@ -112834,9 +112838,13 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +        val pendingAmbiguousMatches: Int,
 +        val pendingTitleConflicts: Int,
 +        val pendingRouteConflicts: Int,
-+    )
++        val recoverableWorks: Int,
++    ) {
++        val shouldRecoverLibrary: Boolean
++            get() = libraryWorks > 0 || newHints > 0 || recoverableWorks > 0
++    }
 +
-+    suspend fun apply(account: LibrarySyncSnapshot): Result = withContext(Dispatchers.IO) {
++    suspend fun apply(account: LibrarySyncSnapshot, availableSources: Set<Long> = emptySet()): Result = withContext(Dispatchers.IO) {
 +        val newlyRead = mutableMapOf<Manga, List<Chapter>>()
 +        val result = database.transactionWithResult {
 +            val library = (mangaRepository.getFavorites() + mangaRepository.getReadMangaNotInLibrary())
@@ -112860,11 +112868,14 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +            var pendingTitleConflicts = 0
 +            var pendingRouteConflicts = 0
 +            var newHints = 0
++            val importedPrimaryHints = mutableMapOf<Long, WorkSourceHint>()
 +            for (remote in comparison.accountOnly) {
 +                if (!remote.favorite) continue
-+                val locator = (listOfNotNull(remote.locator) + remote.verifiedLocators)
-+                    .firstOrNull { it.belongsTo(remote) }
-+                if (locator == null) {
++                val routes = (listOfNotNull(remote.locator) + remote.verifiedLocators)
++                    .filter { it.belongsTo(remote) }
++                    .distinct()
++                    .sortedByDescending { it.source in availableSources }
++                if (routes.isEmpty()) {
 +                    pendingWithoutRoute++
 +                    continue
 +                }
@@ -112886,7 +112897,12 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +                    continue
 +                }
 +                val cover = LibrarySyncSnapshot.shareableCover(remote.coverUrl)
-+                val cached = mangaRepository.getMangaByUrlAndSourceId(locator.path, locator.source)
++                var cached: Manga? = null
++                for (route in routes) {
++                    cached = mangaRepository.getMangaByUrlAndSourceId(route.path, route.source)
++                    if (cached != null) break
++                }
++                val locator = routes.first()
 +                val manga = cached ?: mangaRepository.insertNetworkManga(
 +                    listOf(
 +                        Manga.create().copy(
@@ -112904,11 +112920,15 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +                    pendingRouteConflicts++
 +                    continue
 +                }
++                remote.locator?.takeIf {
++                    it.belongsTo(remote) && (it.source != manga.source || it.path != manga.url)
++                }?.let { importedPrimaryHints[manga.id] = WorkSourceHint(it.source, it.path) }
 +                byWork[local] = manga
 +                matches += LibrarySyncComparison.Match(local, remote)
 +            }
 +            val pendingProgressWorks = mutableSetOf<Long>()
 +            var changedChapters = 0
++            var recoverableWorks = 0
 +            val changedWorks = mutableSetOf<Long>()
 +            val declaredCategories = account.categories.toSet()
 +            val requestedCategories = matches.associate { (local, remote) ->
@@ -112942,7 +112962,14 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +                        changedWorks += manga.id
 +                    }
 +                }
-+                val hints = remote.verifiedHints()
++                val hints = remote.verifiedHints() + listOfNotNull(importedPrimaryHints[manga.id])
++                val state = WorkSources.from(manga.memo)
++                if ((local.favorite || addFavorite) && state.pinned == null) {
++                    val hasOnlineHint = state.syncedHints.any { it.sourceId in availableSources }
++                    if (hasOnlineHint || (state.chaptersPending || state.coverPending) && manga.source in availableSources) {
++                        recoverableWorks++
++                    }
++                }
 +                if ((local.favorite || addFavorite) && (hints.isNotEmpty() || remote.chapterCoverage != null)) {
 +                    mangaRepository.updateMemo(manga.id) { memo ->
 +                        val state = WorkSources.from(memo)
@@ -113163,7 +113190,7 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +            val pending = pendingWithoutRoute + pendingTitleConflicts + pendingRouteConflicts + pendingAmbiguousMatches
 +            Result(
 +                changedWorks.size, changedChapters, pending, newHints, pendingWithoutRoute, pendingProgressWorks.size,
-+                pendingAmbiguousMatches, pendingTitleConflicts, pendingRouteConflicts,
++                pendingAmbiguousMatches, pendingTitleConflicts, pendingRouteConflicts, recoverableWorks,
 +            )
 +        }
 +        if (newlyRead.isNotEmpty()) {
@@ -113176,6 +113203,13 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +    data class Reading(val lastReadAt: Long?, val page: Long?)
 +
 +    companion object {
++        fun availableRestoreSources(): Set<Long> {
++            val disabled = Injekt.get<SourcePreferences>().disabledSources.get()
++            return Injekt.get<SourceManager>().getOnlineSources()
++                .filterNot { it.id.toString() in disabled }
++                .mapTo(hashSetOf()) { it.id }
++        }
++
 +        fun sharedReadTargets(
 +            incoming: LibrarySyncSnapshot.Progress,
 +            editions: List<Chapter>,
@@ -113238,10 +113272,10 @@ index 0000000000000000000000000000000000000000..fcb1137a2849e59c3a7a0ded554173ce
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..f655044a9415c8f3843add47d24bd9fab000dc66
+index 0000000000000000000000000000000000000000..fb66b08c86a65233b471b0a7fbd59545b06ba902
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/AutomaticLibrarySync.kt
-@@ -0,0 +1,358 @@
+@@ -0,0 +1,361 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
@@ -113315,7 +113349,9 @@ index 0000000000000000000000000000000000000000..f655044a9415c8f3843add47d24bd9fa
 +            val remote = store.readOtherDevice(id)
 +            if (connectedAccount(context) != expected) return@withLock Result.success()
 +            stage = "apply_remote"
-+            val change = remote?.let { ApplyLibrarySync().apply(it) }
++            val change = remote?.let {
++                ApplyLibrarySync().apply(it, ApplyLibrarySync.availableRestoreSources())
++            }
 +            if (connectedAccount(context) == expected) {
 +                remote?.restoreAdvancedDiagnostics(Injekt.get<BasePreferences>().advancedDiagnostics)
 +            }
@@ -113345,12 +113381,13 @@ index 0000000000000000000000000000000000000000..f655044a9415c8f3843add47d24bd9fa
 +                            "pending_title_conflicts" to change.pendingTitleConflicts,
 +                            "pending_route_conflicts" to change.pendingRouteConflicts,
 +                            "new_hints" to change.newHints,
++                            "recoverable_works" to change.recoverableWorks,
 +                            "pending_repositories" to plan.inventory.repositories.size,
 +                            "missing_sources" to plan.missingSourceIds.size,
 +                        )
 +                    }
 +                }
-+                if (change != null && (change.newHints > 0 || change.libraryWorks > 0)) {
++                if (change?.shouldRecoverLibrary == true) {
 +                    eu.kanade.tachiyomi.data.library.LibraryUpdateJob.startPendingRecovery(context)
 +                }
 +                if (retrySources) return@withLock Result.retry()
@@ -114419,10 +114456,10 @@ index 0000000000000000000000000000000000000000..df59ba3ae75e4c0114d093f547bc0c8a
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncSourceRestorer.kt b/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncSourceRestorer.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..7134b88af29766cacb6b82dc5bd5a74280f047e1
+index 0000000000000000000000000000000000000000..27c6b155e095f872599fe2db0865b24fb3492cd0
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/tachiyomi/data/sync/SyncSourceRestorer.kt
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,270 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.domain.source.service.SourcePreferences
@@ -114510,7 +114547,8 @@ index 0000000000000000000000000000000000000000..7134b88af29766cacb6b82dc5bd5a742
 +) {
 +    val hasWork get() = inventory.repositories.isNotEmpty() || inventory.packages.isNotEmpty() || missingSourceIds.isNotEmpty()
 +
-+    val pendingCount: Int get() = if (legacy) missingSourceIds.size else inventory.packages.size
++    val pendingCount: Int
++        get() = inventory.packages.size.takeIf { it > 0 } ?: missingSourceIds.size
 +
 +    fun matches(extension: Extension.Available, target: SyncSourceInventory.Package?): Boolean {
 +        if (target == null) {
@@ -182097,10 +182135,10 @@ index 0000000000000000000000000000000000000000..f10fe884f94a52535d25ab6fedbcfc97
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..30b4c125756d695759a87e646280a7ca9ca5ddbd
+index 0000000000000000000000000000000000000000..a44a77e2a614a4fd3f6971ee476f294da6ee499c
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/backup/restore/BackupSqliteRestoreTest.kt
-@@ -0,0 +1,910 @@
+@@ -0,0 +1,959 @@
 +package eu.kanade.tachiyomi.data.backup.restore
 +
 +import android.content.ContentResolver
@@ -182436,6 +182474,55 @@ index 0000000000000000000000000000000000000000..30b4c125756d695759a87e646280a7ca
 +        }
 +        assertEquals(0, sync.apply(account).libraryWorks)
 +        assertEquals(6, mangas.getFavorites().size)
++    }
++
++    @Test
++    fun `Google restores a favorite through an installed verified alternative and retains its original route`() = runTest {
++        val remote = entry(0).apply {
++            thumbnailUrl = "https://cover.example.net/work.jpg"
++            categories = listOf(5)
++            memo = MemoColumnAdapter.encode(WorkSources(candidates = listOf(
++                WorkSource(84, "Fonte alternativa", "pt-BR", "/alternate/work", title, readability = "sample_passed"),
++                WorkSource(85, "Fonte sem confirmação", "pt-BR", "/unverified/work", title),
++            )).attach(JsonObject(emptyMap())))
++        }
++        val account = LibrarySyncSnapshot.fromBackup(Backup(
++            backupManga = listOf(remote),
++            backupCategories = listOf(BackupCategory("Finalizado", order = 5, id = 15, flags = 0)),
++        ))
++        val sync = ApplyLibrarySync(
++            database, mangas, CategoryRepositoryImpl(database), ChapterRepositoryImpl(database),
++            HistoryRepositoryImpl(database),
++        )
++
++        val first = sync.apply(account, availableSources = setOf(84, 85))
++        val restored = mangas.getFavorites().single()
++        assertEquals(1, first.libraryWorks)
++        assertEquals(0, first.pendingWorks)
++        assertEquals(84L, restored.source)
++        assertEquals("/alternate/work", restored.url)
++        assertEquals(remote.thumbnailUrl, restored.thumbnailUrl)
++        assertEquals(listOf("Finalizado"), categories.await(restored.id).map { it.name })
++        assertTrue(WorkSources.from(restored.memo).syncedHints.any { it.sourceId == 42L && it.path == "/work" })
++        assertEquals(0, sync.apply(account, availableSources = setOf(42, 84, 85)).libraryWorks)
++        assertEquals(listOf(restored.id), mangas.getFavorites().map { it.id })
++    }
++
++    @Test
++    fun `a previously imported work can resume recovery when its source becomes available`() = runTest {
++        val account = LibrarySyncSnapshot.fromBackup(Backup(backupManga = listOf(entry(0))))
++        val sync = ApplyLibrarySync(
++            database, mangas, CategoryRepositoryImpl(database), ChapterRepositoryImpl(database),
++            HistoryRepositoryImpl(database),
++        )
++        sync.apply(account)
++        val stillUnavailable = sync.apply(account)
++        assertFalse(stillUnavailable.shouldRecoverLibrary)
++        val sourceReady = sync.apply(account, availableSources = setOf(42L))
++        assertEquals(0, sourceReady.libraryWorks)
++        assertEquals(0, sourceReady.newHints)
++        assertEquals(1, sourceReady.recoverableWorks)
++        assertTrue(sourceReady.shouldRecoverLibrary)
 +    }
 +
 +    @Test
@@ -184870,10 +184957,10 @@ index 0000000000000000000000000000000000000000..49aee26b6d335363f0114705229d41ce
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/data/sync/SyncSourceInventoryTest.kt b/app/src/test/java/eu/kanade/tachiyomi/data/sync/SyncSourceInventoryTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..0d08c6b5a6bdc537ab24b50b51ec6a7179db79cf
+index 0000000000000000000000000000000000000000..91c9a591c1245c348dc2a0b920638c3b8f5d5906
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/data/sync/SyncSourceInventoryTest.kt
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,144 @@
 +package eu.kanade.tachiyomi.data.sync
 +
 +import eu.kanade.tachiyomi.extension.model.Extension
@@ -184901,6 +184988,14 @@ index 0000000000000000000000000000000000000000..0d08c6b5a6bdc537ab24b50b51ec6a71
 +        assertEquals(207, plan.missingSourceIds.size)
 +        assertEquals(1, plan.pendingCount)
 +        assertEquals(207, PendingSyncSources.compare(remote.copy(sourceInventory = null), empty).pendingCount)
++    }
++
++    @Test
++    fun `missing source IDs stay visible even when there are no pending packages`() {
++        val remote = empty.copy(installedSources = setOf(12L), sourceInventory = SyncSourceInventory())
++        val plan = PendingSyncSources.compare(remote, empty)
++        assertFalse(plan.legacy)
++        assertEquals(1, plan.pendingCount)
 +    }
 +
 +    @Test
@@ -208598,7 +208693,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..84c1eaf89684e59fce86cb2dc8a665e98d32a20b 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..d7b859ae5078554e79fa16ad81088cdbf59d0b1a 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -209071,7 +209166,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..84c1eaf89684e59fce86cb2dc8a665e9
 +    <string name="polaris_sync_pending_progress">Reading progress awaiting matching chapters: %1$d works</string>
 +    <string name="polaris_sync_pending_no_route">Without a confirmed source: %1$d</string>
 +    <string name="polaris_sync_pending_identity">Work identity needs confirmation: %1$d</string>
-+    <string name="polaris_sync_missing_sources">Extensions pending on this device: %1$d</string>
++    <string name="polaris_sync_missing_sources">Sources or extensions pending on this device: %1$d</string>
 +    <string name="polaris_sync_close">Close</string>
 +    <string name="polaris_update_cover_pending">Cover awaiting a readable image</string>
 +    <string name="polaris_update_chapters_pending">Chapters awaiting a readable source</string>
@@ -209158,7 +209253,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..84c1eaf89684e59fce86cb2dc8a665e9
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..38f25aa51a09fdf4d3b61a3342316acb8fdee69f 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..195360e4d54df6b4f8b12e3b42c91cd02766c60a 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -209631,7 +209726,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..38f25aa51a09fdf4d3b61a3342316acb
 +    <string name="polaris_sync_pending_progress">Progresso aguardando capítulos correspondentes: %1$d obras</string>
 +    <string name="polaris_sync_pending_no_route">Sem fonte confirmada: %1$d</string>
 +    <string name="polaris_sync_pending_identity">Obras que precisam de confirmação: %1$d</string>
-+    <string name="polaris_sync_missing_sources">Extensões pendentes neste aparelho: %1$d</string>
++    <string name="polaris_sync_missing_sources">Fontes ou extensões pendentes neste aparelho: %1$d</string>
 +    <string name="polaris_sync_close">Fechar</string>
 +    <string name="polaris_update_cover_pending">Capa aguardando uma imagem válida</string>
 +    <string name="polaris_update_chapters_pending">Capítulos aguardando uma fonte legível</string>
