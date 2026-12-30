@@ -90470,7 +90470,7 @@ index 914cb5e79220aa71c08efe867eed331a03c80b19..952df77e013640deba0c16e83103397d
          },
          dismissButton = {
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/GlobalSearchScreen.kt b/app/src/main/java/eu/kanade/presentation/browse/GlobalSearchScreen.kt
-index 1f9e2d44722118a7852d947c5008301c72d0e836..3ae234ea2972c483a8d5dc8b56166d19025f3ed6 100644
+index 1f9e2d44722118a7852d947c5008301c72d0e836..d2e04b26ac223cb8d87e2f86ddee2f0830204a3a 100644
 --- a/app/src/main/java/eu/kanade/presentation/browse/GlobalSearchScreen.kt
 +++ b/app/src/main/java/eu/kanade/presentation/browse/GlobalSearchScreen.kt
 @@ -1,10 +1,14 @@
@@ -90498,23 +90498,21 @@ index 1f9e2d44722118a7852d947c5008301c72d0e836..3ae234ea2972c483a8d5dc8b56166d19
  
  @Composable
  fun GlobalSearchScreen(
-@@ -30,6 +36,9 @@ fun GlobalSearchScreen(
+@@ -30,6 +36,8 @@ fun GlobalSearchScreen(
      onClickSource: (Source) -> Unit,
      onClickItem: (Manga) -> Unit,
      onLongClickItem: (Manga) -> Unit,
 +    onToggleSourceView: () -> Unit = {},
-+    onSearchNovels: (() -> Unit)? = null,
-+    emptySourceMessage: String? = null,
++    onManageNovelSources: (() -> Unit)? = null,
  ) {
      Scaffold(
          topBar = { scrollBehavior ->
-@@ -46,17 +55,25 @@ fun GlobalSearchScreen(
+@@ -46,17 +54,22 @@ fun GlobalSearchScreen(
                  onlyShowHasResults = state.onlyShowHasResults,
                  onToggleResults = onToggleResults,
                  scrollBehavior = scrollBehavior,
 +                showSourceResults = state.showSourceResults.takeIf { state.unifiedSearch },
 +                onToggleSourceView = onToggleSourceView,
-+                onSearchNovels = onSearchNovels,
              )
 -        },
 +        }
@@ -90527,10 +90525,8 @@ index 1f9e2d44722118a7852d947c5008301c72d0e836..3ae234ea2972c483a8d5dc8b56166d19
 -            onClickItem = onClickItem,
 -            onLongClickItem = onLongClickItem,
 -        )
-+        if (emptySourceMessage != null && state.hasSearched && state.total == 0) {
-+            Text(emptySourceMessage, modifier = Modifier.padding(paddingValues).padding(16.dp))
-+        } else if (state.unifiedSearch && !state.showSourceResults) {
-+            UnifiedWorkSearchContent(state, paddingValues, getManga, onClickItem, onLongClickItem)
++        if (state.unifiedSearch && !state.showSourceResults) {
++            UnifiedWorkSearchContent(state, paddingValues, getManga, onClickItem, onLongClickItem, onManageNovelSources)
 +        } else
 +            GlobalSearchContent(
 +                items = state.filteredItems,
@@ -90543,7 +90539,7 @@ index 1f9e2d44722118a7852d947c5008301c72d0e836..3ae234ea2972c483a8d5dc8b56166d19
      }
  }
  
-@@ -70,15 +87,21 @@ internal fun GlobalSearchContent(
+@@ -70,15 +83,21 @@ internal fun GlobalSearchContent(
      onLongClickItem: (Manga) -> Unit,
      fromSourceId: Long? = null,
  ) {
@@ -90586,10 +90582,10 @@ index e796fe32640a19fb6e6ca25466d77f9c06738251..988aa74a97954f9323c1acec6951549d
      onLongClickItem: (Source) -> Unit,
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/UnifiedWorkSearchContent.kt b/app/src/main/java/eu/kanade/presentation/browse/UnifiedWorkSearchContent.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d721f6bdaf1710b610862dae42599d8e980b4013
+index 0000000000000000000000000000000000000000..03fa514fbee1a943089bd7331d591b0eae71f65c
 --- /dev/null
 +++ b/app/src/main/java/eu/kanade/presentation/browse/UnifiedWorkSearchContent.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,85 @@
 +package eu.kanade.presentation.browse
 +
 +import androidx.compose.foundation.layout.*
@@ -90601,6 +90597,7 @@ index 0000000000000000000000000000000000000000..d721f6bdaf1710b610862dae42599d8e
 +import eu.kanade.presentation.browse.components.InLibraryBadge
 +import eu.kanade.presentation.library.components.CommonMangaItemDefaults
 +import eu.kanade.presentation.library.components.MangaComfortableGridItem
++import eu.kanade.tachiyomi.source.INovelSource
 +import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchItemResult
 +import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SearchViewModel
 +import tachiyomi.domain.manga.model.Manga
@@ -90615,6 +90612,7 @@ index 0000000000000000000000000000000000000000..d721f6bdaf1710b610862dae42599d8e
 +    getManga: @Composable (Manga) -> State<Manga>,
 +    onClick: (Manga) -> Unit,
 +    onLongClick: (Manga) -> Unit,
++    onManageNovelSources: (() -> Unit)? = null,
 +) {
 +    val works = state.visibleWorks
 +    LazyVerticalGrid(
@@ -90631,6 +90629,17 @@ index 0000000000000000000000000000000000000000..d721f6bdaf1710b610862dae42599d8e
 +                    style = MaterialTheme.typography.bodySmall,
 +                )
 +                if (state.resolvingWorks) LinearProgressIndicator(Modifier.fillMaxWidth())
++                if (state.includesNovels && state.hasSearched && !state.resolvingWorks &&
++                    state.items.keys.none { it is INovelSource }
++                ) {
++                    Text(
++                        stringResource(MR.strings.polaris_novel_search_no_sources),
++                        style = MaterialTheme.typography.bodySmall,
++                    )
++                    onManageNovelSources?.let { action ->
++                        TextButton(onClick = action) { Text(stringResource(MR.strings.polaris_manage_novel_sources)) }
++                    }
++                }
 +                val failed = state.items.values.count { it is SearchItemResult.Error }
 +                if (failed > 0)
 +                    Text(
@@ -90649,7 +90658,8 @@ index 0000000000000000000000000000000000000000..d721f6bdaf1710b610862dae42599d8e
 +        items(works, key = { it.key }) { group ->
 +            val stored by getManga(group.representative)
 +            MangaComfortableGridItem(
-+                title = stored.title,
++                title = if (group.editions.first().isComic) stored.title
++                else stringResource(MR.strings.polaris_novel_search_result, stored.title),
 +                titleMaxLines = 3,
 +                coverData = stored.asMangaCover(),
 +                coverBadgeStart = { InLibraryBadge(enabled = stored.favorite) },
@@ -91117,28 +91127,19 @@ index 0000000000000000000000000000000000000000..efe26829470f079292c5558a71800f83
 +    }
 +}
 diff --git a/app/src/main/java/eu/kanade/presentation/browse/components/GlobalSearchToolbar.kt b/app/src/main/java/eu/kanade/presentation/browse/components/GlobalSearchToolbar.kt
-index dd67afbbf1172f7718ebc177660e0405ff14cc95..dda67188d6900827b6b520e63cc51f0e8a5291a3 100644
+index dd67afbbf1172f7718ebc177660e0405ff14cc95..d78cab1f366f143bc028ba7fe43dc5834c1510b8 100644
 --- a/app/src/main/java/eu/kanade/presentation/browse/components/GlobalSearchToolbar.kt
 +++ b/app/src/main/java/eu/kanade/presentation/browse/components/GlobalSearchToolbar.kt
-@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.DoneAll
- import androidx.compose.material.icons.outlined.FilterList
- import androidx.compose.material.icons.outlined.PushPin
- import androidx.compose.material3.FilterChip
-+import androidx.compose.material3.AssistChip
- import androidx.compose.material3.FilterChipDefaults
- import androidx.compose.material3.HorizontalDivider
- import androidx.compose.material3.Icon
-@@ -46,6 +47,9 @@ fun GlobalSearchToolbar(
+@@ -46,6 +46,8 @@ fun GlobalSearchToolbar(
      onlyShowHasResults: Boolean,
      onToggleResults: () -> Unit,
      scrollBehavior: TopAppBarScrollBehavior,
 +    showSourceResults: Boolean? = null,
 +    onToggleSourceView: () -> Unit = {},
-+    onSearchNovels: (() -> Unit)? = null,
  ) {
      Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
          Box {
-@@ -60,19 +64,33 @@ fun GlobalSearchToolbar(
+@@ -60,19 +62,28 @@ fun GlobalSearchToolbar(
              if (progress in 1..<total) {
                  LinearProgressIndicator(
                      progress = { progress / total.toFloat() },
@@ -91159,11 +91160,6 @@ index dd67afbbf1172f7718ebc177660e0405ff14cc95..dda67188d6900827b6b520e63cc51f0e
 +                    .padding(horizontal = MaterialTheme.padding.small),
              horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
          ) {
-+            if (onSearchNovels != null) {
-+                AssistChip(onClick = onSearchNovels, label = {
-+                    Text(stringResource(tachiyomi.i18n.at.ATMR.strings.browse_novels))
-+                })
-+            }
 +            if (showSourceResults != null) {
 +                FilterChip(
 +                    selected = showSourceResults,
@@ -91178,7 +91174,7 @@ index dd67afbbf1172f7718ebc177660e0405ff14cc95..dda67188d6900827b6b520e63cc51f0e
              // TODO: make this UX better; it only applies when triggering a new search
              if (!hideSourceFilter) {
                  FilterChip(
-@@ -82,13 +100,10 @@ fun GlobalSearchToolbar(
+@@ -82,13 +93,10 @@ fun GlobalSearchToolbar(
                          Icon(
                              imageVector = Icons.Outlined.PushPin,
                              contentDescription = null,
@@ -91194,7 +91190,7 @@ index dd67afbbf1172f7718ebc177660e0405ff14cc95..dda67188d6900827b6b520e63cc51f0e
                  )
                  FilterChip(
                      selected = sourceFilter == SourceFilter.All,
-@@ -97,13 +112,10 @@ fun GlobalSearchToolbar(
+@@ -97,13 +105,10 @@ fun GlobalSearchToolbar(
                          Icon(
                              imageVector = Icons.Outlined.DoneAll,
                              contentDescription = null,
@@ -91210,7 +91206,7 @@ index dd67afbbf1172f7718ebc177660e0405ff14cc95..dda67188d6900827b6b520e63cc51f0e
                  )
  
                  VerticalDivider()
-@@ -116,13 +128,10 @@ fun GlobalSearchToolbar(
+@@ -116,13 +121,10 @@ fun GlobalSearchToolbar(
                      Icon(
                          imageVector = Icons.Outlined.FilterList,
                          contentDescription = null,
@@ -119444,10 +119440,10 @@ index cd9b40fadd34e614e2c4004c0cb14aaf09167f60..c75124310a7dad87ab00791d252f0984
      }
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/NovelExtensionManager.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/novel/NovelExtensionManager.kt
-index d273543e9f44a49efeb1dff1119e23f1108463ad..3e3cdb82775b8ec61416adacde8b2b0edb340366 100644
+index d273543e9f44a49efeb1dff1119e23f1108463ad..d38ab08c3e7cde360761a918582c5e5ac7b1dfac 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/NovelExtensionManager.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/extension/novel/NovelExtensionManager.kt
-@@ -6,6 +6,8 @@ import eu.kanade.tachiyomi.extension.novel.model.NovelPlugin
+@@ -6,12 +6,19 @@ import eu.kanade.tachiyomi.extension.novel.model.NovelPlugin
  import eu.kanade.tachiyomi.network.GET
  import eu.kanade.tachiyomi.network.NetworkHelper
  import eu.kanade.tachiyomi.network.awaitSuccess
@@ -119456,7 +119452,18 @@ index d273543e9f44a49efeb1dff1119e23f1108463ad..3e3cdb82775b8ec61416adacde8b2b0e
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.SupervisorJob
-@@ -22,8 +24,6 @@ import okio.sink
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.StateFlow
+ import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.launch
+ import kotlinx.serialization.encodeToString
+ import kotlinx.serialization.json.Json
+@@ -22,8 +29,6 @@ import okio.sink
  import tachiyomi.core.common.util.system.logcat
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
@@ -119465,7 +119472,7 @@ index d273543e9f44a49efeb1dff1119e23f1108463ad..3e3cdb82775b8ec61416adacde8b2b0e
  
  class NovelExtensionManager(
      private val app: Application = Injekt.get(),
-@@ -35,10 +35,12 @@ class NovelExtensionManager(
+@@ -35,51 +40,81 @@ class NovelExtensionManager(
      private val pluginsDir = File(app.filesDir, "novel_plugins").apply { mkdirs() }
  
      private val _installedExtensions = MutableStateFlow<List<NovelExtension.Installed>>(emptyList())
@@ -119480,7 +119487,26 @@ index d273543e9f44a49efeb1dff1119e23f1108463ad..3e3cdb82775b8ec61416adacde8b2b0e
  
      private val _isRefreshing = MutableStateFlow(false)
      val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
-@@ -50,36 +52,50 @@ class NovelExtensionManager(
+ 
++    private val refreshRequests = MutableStateFlow(0L)
++
+     init {
+         loadInstalledExtensions()
+-        refreshAvailablePlugins()
++        scope.launch {
++            val indexes = extensionStoreRepository.getAllAsFlow()
++                .map { stores ->
++                    stores.filter {
++                        it.signingKey == "NOVEL_REPO" ||
++                            it.badgeLabel.equals("Novel", ignoreCase = true) ||
++                            it.indexUrl.contains("plugins", ignoreCase = true)
++                    }.map { it.extensionListUrl ?: it.indexUrl }.distinct()
++                }
++                .distinctUntilChanged()
++            combine(indexes, refreshRequests) { urls, _ -> urls }
++                .collectLatest { urls -> loadAvailablePlugins(urls) }
++        }
+     }
  
      fun loadInstalledExtensions() {
          val installed = mutableListOf<NovelExtension.Installed>()
@@ -119554,35 +119580,48 @@ index d273543e9f44a49efeb1dff1119e23f1108463ad..3e3cdb82775b8ec61416adacde8b2b0e
      }
  
      private fun isNewerVersion(available: String, installed: String): Boolean {
-@@ -99,9 +115,12 @@ class NovelExtensionManager(
-         scope.launch {
-             _isRefreshing.value = true
-             try {
+@@ -96,55 +131,66 @@ class NovelExtensionManager(
+     }
+ 
+     fun refreshAvailablePlugins() {
+-        scope.launch {
+-            _isRefreshing.value = true
+-            try {
 -                val stores = extensionStoreRepository.getAll().filter {
 -                    it.signingKey == "NOVEL_REPO" || it.badgeLabel.equals("Novel", ignoreCase = true) || it.indexUrl.contains("plugins", ignoreCase = true)
 -                }
-+                val stores =
-+                    extensionStoreRepository.getAll().filter {
-+                        it.signingKey == "NOVEL_REPO" ||
-+                            it.badgeLabel.equals("Novel", ignoreCase = true) ||
-+                            it.indexUrl.contains("plugins", ignoreCase = true)
-+                    }
-                 val allPlugins = mutableListOf<NovelPlugin>()
-                 for (store in stores) {
-                     try {
-@@ -112,24 +131,33 @@ class NovelExtensionManager(
-                     } catch (e: CancellationException) {
-                         throw e
-                     } catch (e: Exception) {
+-                val allPlugins = mutableListOf<NovelPlugin>()
+-                for (store in stores) {
+-                    try {
+-                        val response = network.client.newCall(GET(store.indexUrl)).awaitSuccess()
+-                        val content = response.body.string()
+-                        val plugins = json.decodeFromString<List<NovelPlugin>>(content)
+-                        allPlugins.addAll(plugins)
+-                    } catch (e: CancellationException) {
+-                        throw e
+-                    } catch (e: Exception) {
 -                        logcat(LogPriority.ERROR, e) { "Failed to load novel plugins from ${store.indexUrl}" }
-+                        logcat(LogPriority.ERROR, e) {
-+                            "Failed to load novel plugins from ${store.indexUrl}"
-+                        }
++        refreshRequests.update { it + 1 }
++    }
++
++    private suspend fun loadAvailablePlugins(indexUrls: List<String>) {
++        _isRefreshing.value = true
++        try {
++            val allPlugins = mutableListOf<NovelPlugin>()
++            for (indexUrl in indexUrls) {
++                try {
++                    val response = network.client.newCall(GET(indexUrl)).awaitSuccess()
++                    val plugins = response.use { json.decodeFromString<List<NovelPlugin>>(it.body.string()) }
++                    allPlugins.addAll(plugins)
++                } catch (error: CancellationException) {
++                    throw error
++                } catch (error: Exception) {
++                    logcat(LogPriority.ERROR, error) {
++                        "Failed to load novel plugins from $indexUrl"
                      }
                  }
 -                
-+
-                 val availableMap = allPlugins.associateBy { it.id }
+-                val availableMap = allPlugins.associateBy { it.id }
 -                val updatedInstalled = _installedExtensions.value.map { inst ->
 -                    val avail = availableMap[inst.plugin.id]
 -                    val hasUpdate = if (avail != null && avail.version.isNotBlank() && inst.plugin.version.isNotBlank()) {
@@ -119590,33 +119629,32 @@ index d273543e9f44a49efeb1dff1119e23f1108463ad..3e3cdb82775b8ec61416adacde8b2b0e
 -                    } else false
 -                    inst.copy(hasUpdate = hasUpdate)
 -                }
-+                val updatedInstalled =
-+                    _installedExtensions.value.map { inst ->
-+                        val avail = availableMap[inst.plugin.id]
-+                        val hasUpdate =
-+                            if (
-+                                avail != null &&
-+                                    avail.version.isNotBlank() &&
-+                                    inst.plugin.version.isNotBlank()
-+                            ) {
-+                                isNewerVersion(avail.version, inst.plugin.version)
-+                            } else false
-+                        inst.copy(hasUpdate = hasUpdate)
-+                    }
-                 _installedExtensions.value = updatedInstalled
+-                _installedExtensions.value = updatedInstalled
++            }
  
-                 val installedIds = updatedInstalled.map { it.plugin.id }.toSet()
+-                val installedIds = updatedInstalled.map { it.plugin.id }.toSet()
 -                _availableExtensions.value = allPlugins
 -                    .filterNot { installedIds.contains(it.id) }
 -                    .map { NovelExtension.Available(it) }
-+                _availableExtensions.value =
-+                    allPlugins
-+                        .filterNot { installedIds.contains(it.id) }
-+                        .map { NovelExtension.Available(it) }
-             } finally {
-                 _isRefreshing.value = false
+-            } finally {
+-                _isRefreshing.value = false
++            val available = allPlugins.associateBy { it.id }
++            _installedExtensions.update { installed ->
++                installed.map { entry ->
++                    val update = available[entry.plugin.id]
++                    val hasUpdate = update != null && update.version.isNotBlank() &&
++                        entry.plugin.version.isNotBlank() && isNewerVersion(update.version, entry.plugin.version)
++                    entry.copy(hasUpdate = hasUpdate)
++                }
              }
-@@ -137,14 +165,25 @@ class NovelExtensionManager(
++            val installedIds = _installedExtensions.value.mapTo(hashSetOf()) { it.plugin.id }
++            _availableExtensions.value = allPlugins
++                .distinctBy { it.id }
++                .filterNot { it.id in installedIds }
++                .map { NovelExtension.Available(it) }
++        } finally {
++            _isRefreshing.value = false
+         }
      }
  
      fun installPlugin(plugin: NovelPlugin, onComplete: (Boolean) -> Unit) {
@@ -119646,7 +119684,7 @@ index d273543e9f44a49efeb1dff1119e23f1108463ad..3e3cdb82775b8ec61416adacde8b2b0e
                  metaFile.writeText(json.encodeToString(plugin))
                  loadInstalledExtensions()
                  refreshAvailablePlugins()
-@@ -157,11 +196,19 @@ class NovelExtensionManager(
+@@ -157,11 +203,19 @@ class NovelExtensionManager(
      }
  
      fun uninstallPlugin(pluginId: String) {
@@ -119802,6 +119840,19 @@ index e80d27251a312b39576f96095df78fb7ca87a52a..d6ea5af832fd83cd5b3441039d92b79e
      fun getDownloadedChapterText(mangaId: Long, chapterId: Long): String? {
          val file = getChapterFile(mangaId, chapterId)
          return if (file.exists()) file.readText() else null
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/repo/NovelPluginRepoUrls.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/novel/repo/NovelPluginRepoUrls.kt
+index d90bea56da5574de340cf3e60e94247eaebfc0e2..aaf1e4e37fda577d8a0e5663e5b122598cfc9745 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/repo/NovelPluginRepoUrls.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/extension/novel/repo/NovelPluginRepoUrls.kt
+@@ -1,5 +1,8 @@
+ package eu.kanade.tachiyomi.extension.novel.repo
+ 
++internal const val LNREADER_PLUGIN_INDEX =
++    "https://raw.githubusercontent.com/lnreader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json"
++
+ /**
+  * Resolve as URLs de índice de repositórios de plugins de Novel (compatível com LNReader e Keiyoushi).
+  */
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/tts/NovelAudioPlayer.kt b/app/src/main/java/eu/kanade/tachiyomi/extension/novel/tts/NovelAudioPlayer.kt
 index 0c58e7f0545ed41123b799171ddccdbee88fd92b..e583cf378a29f0545aa03f16b1ef701f30ceff0c 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/extension/novel/tts/NovelAudioPlayer.kt
@@ -127047,7 +127098,7 @@ index 0000000000000000000000000000000000000000..cc0a035eeb2aafe56884261334e70326
 +    return if (automaticAstratoons && configured.none { it.origin.host == builtin.origin.host }) configured + builtin else configured
 +}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/BrowseTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/BrowseTab.kt
-index c666b8258be974fb958391669b643d920e9de325..7af63d4f709c4040e146d0f1a67d17a633f3ee87 100644
+index c666b8258be974fb958391669b643d920e9de325..12de898c13e6b56ba7e19760aa13c6afe33449ed 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/BrowseTab.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/BrowseTab.kt
 @@ -11,11 +11,17 @@ import androidx.compose.runtime.getValue
@@ -127160,7 +127211,7 @@ index c666b8258be974fb958391669b643d920e9de325..7af63d4f709c4040e146d0f1a67d17a6
 +    }
 +}
 +
-+private data class BrowseExtrasScreen(val initialPage: Int) : Screen() {
++internal data class BrowseExtrasScreen(val initialPage: Int) : Screen() {
 +    @Composable
 +    override fun Content() {
 +        val navigator = LocalNavigator.currentOrThrow
@@ -128327,11 +128378,33 @@ index e754957138b105e21a6644e7df2cb09675c2c0cf..8220aca407567cd04d1ca69a172af055
                  onToggleSortingDirection = viewModel::toggleSortingDirection,
                  onToggleSortingMode = viewModel::toggleSortingMode,
              )
+diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/novel/NovelSourcesTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/novel/NovelSourcesTab.kt
+index ee0e887c59201954d10b3cbd0308c568fe807b6f..993a27a0f984e96faaa13eeafc211c02bc383cfa 100644
+--- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/novel/NovelSourcesTab.kt
++++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/novel/NovelSourcesTab.kt
+@@ -14,7 +14,7 @@ import eu.kanade.presentation.browse.SourcesScreen
+ import eu.kanade.presentation.components.AppBar
+ import eu.kanade.presentation.components.TabContent
+ import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
+-import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalNovelSearchScreen
++import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
+ import tachiyomi.i18n.MR
+ import tachiyomi.presentation.core.i18n.stringResource
+ 
+@@ -30,7 +30,7 @@ fun novelSourcesTab(): TabContent {
+             AppBar.Action(
+                 title = stringResource(MR.strings.action_global_search),
+                 icon = Icons.Outlined.TravelExplore,
+-                onClick = { navigator.push(GlobalNovelSearchScreen()) },
++                onClick = { navigator.push(GlobalSearchScreen()) },
+             ),
+         ),
+         content = { contentPadding, _ ->
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/novel/NovelsTab.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/novel/NovelsTab.kt
-index 9fc8ef94b1664285e4fe9ef36a9ce053315c13eb..5bcbb2c134a96d0f62e6db144bae582d5488604a 100644
+index 9fc8ef94b1664285e4fe9ef36a9ce053315c13eb..1baf12c4987085b05fef725f0a185ecd47d12017 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/novel/NovelsTab.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/novel/NovelsTab.kt
-@@ -9,9 +9,11 @@ import androidx.compose.runtime.getValue
+@@ -9,23 +9,24 @@ import androidx.compose.runtime.getValue
  import androidx.compose.ui.Modifier
  import cafe.adriel.voyager.navigator.LocalNavigator
  import cafe.adriel.voyager.navigator.currentOrThrow
@@ -128340,10 +128413,12 @@ index 9fc8ef94b1664285e4fe9ef36a9ce053315c13eb..5bcbb2c134a96d0f62e6db144bae582d
  import eu.kanade.presentation.components.TabContent
  import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 +import eu.kanade.tachiyomi.ui.webview.WebViewScreen
++import eu.kanade.tachiyomi.extension.novel.repo.LNREADER_PLUGIN_INDEX
  import tachiyomi.i18n.MR
++import tachiyomi.i18n.at.ATMR
  import tachiyomi.presentation.core.components.material.PullRefresh
  import tachiyomi.presentation.core.i18n.stringResource
-@@ -19,13 +21,10 @@ import tachiyomi.presentation.core.screens.EmptyScreen
+ import tachiyomi.presentation.core.screens.EmptyScreen
  import tachiyomi.presentation.core.screens.EmptyScreenAction
  import tachiyomi.presentation.core.screens.LoadingScreen
  
@@ -128359,7 +128434,7 @@ index 9fc8ef94b1664285e4fe9ef36a9ce053315c13eb..5bcbb2c134a96d0f62e6db144bae582d
      val state by viewModel.state.collectAsState()
      val searchQuery by viewModel.searchQuery.collectAsState()
  
-@@ -33,16 +32,21 @@ fun novelsTab(
+@@ -33,16 +34,21 @@ fun novelsTab(
          titleRes = MR.strings.label_novels,
          badgeNumber = state.updates.size.takeIf { it > 0 },
          searchEnabled = true,
@@ -128390,7 +128465,7 @@ index 9fc8ef94b1664285e4fe9ef36a9ce053315c13eb..5bcbb2c134a96d0f62e6db144bae582d
          content = { contentPadding, _ ->
              PullRefresh(
                  refreshing = state.isRefreshing,
-@@ -55,29 +59,31 @@ fun novelsTab(
+@@ -55,29 +61,36 @@ fun novelsTab(
                          EmptyScreen(
                              stringRes = MR.strings.empty_screen,
                              modifier = Modifier.padding(contentPadding),
@@ -128401,6 +128476,11 @@ index 9fc8ef94b1664285e4fe9ef36a9ce053315c13eb..5bcbb2c134a96d0f62e6db144bae582d
 -                                    onClick = { navigator.push(ExtensionStoresScreen()) },
 +                            actions =
 +                                listOf(
++                                    EmptyScreenAction(
++                                        stringRes = ATMR.strings.polaris_add_novel_repository,
++                                        icon = Icons.Outlined.Settings,
++                                        onClick = { navigator.push(ExtensionStoresScreen(LNREADER_PLUGIN_INDEX)) },
++                                    ),
 +                                    EmptyScreenAction(
 +                                        stringRes = MR.strings.extensionStores,
 +                                        icon = Icons.Outlined.Settings,
@@ -128833,65 +128913,127 @@ index bfbf9865c3581783c1e35d0c414ab9810f71c398..c5ebc83804b6721098e854395ffa962b
      }
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalNovelSearchScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalNovelSearchScreen.kt
-index 9bd67c8030146c14b748ce19a94b0ca0ffab3156..94d1d908bce0e6f2d6bd39d62a0e67edefd56442 100644
+deleted file mode 100644
+index 9bd67c8030146c14b748ce19a94b0ca0ffab3156..0000000000000000000000000000000000000000
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalNovelSearchScreen.kt
-+++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalNovelSearchScreen.kt
-@@ -13,6 +13,8 @@ import eu.kanade.presentation.util.Screen
- import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
- import eu.kanade.tachiyomi.ui.manga.MangaScreen
- import tachiyomi.presentation.core.screens.LoadingScreen
-+import tachiyomi.i18n.at.ATMR
-+import tachiyomi.presentation.core.i18n.stringResource
- 
- class GlobalNovelSearchScreen(
-     val searchQuery: String = "",
-@@ -48,6 +50,7 @@ class GlobalNovelSearchScreen(
-             },
-             onClickItem = { navigator.push(MangaScreen(it.id, true)) },
-             onLongClickItem = { navigator.push(MangaScreen(it.id, true)) },
-+            emptySourceMessage = stringResource(ATMR.strings.polaris_novel_search_no_sources),
-         )
-     }
- }
++++ /dev/null
+@@ -1,53 +0,0 @@
+-package eu.kanade.tachiyomi.ui.browse.source.globalsearch
+-
+-import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.collectAsState
+-import androidx.compose.runtime.getValue
+-import androidx.lifecycle.viewmodel.CreationExtras
+-import androidx.lifecycle.viewmodel.compose.viewModel
+-import cafe.adriel.voyager.navigator.LocalNavigator
+-import cafe.adriel.voyager.navigator.currentOrThrow
+-import eu.kanade.core.util.ifSourcesLoaded
+-import eu.kanade.presentation.browse.GlobalSearchScreen
+-import eu.kanade.presentation.util.Screen
+-import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
+-import eu.kanade.tachiyomi.ui.manga.MangaScreen
+-import tachiyomi.presentation.core.screens.LoadingScreen
+-
+-class GlobalNovelSearchScreen(
+-    val searchQuery: String = "",
+-) : Screen() {
+-
+-    @Composable
+-    override fun Content() {
+-        if (!ifSourcesLoaded()) {
+-            LoadingScreen()
+-            return
+-        }
+-
+-        val navigator = LocalNavigator.currentOrThrow
+-
+-        val viewModel = viewModel<GlobalNovelSearchViewModel>(
+-            factory = GlobalNovelSearchViewModel.Factory,
+-            extras = CreationExtras {
+-                set(GlobalNovelSearchViewModel.INITIAL_QUERY_KEY, searchQuery)
+-            },
+-        )
+-        val state by viewModel.state.collectAsState()
+-
+-        GlobalSearchScreen(
+-            state = state,
+-            navigateUp = navigator::pop,
+-            onChangeSearchQuery = viewModel::updateSearchQuery,
+-            onSearch = { viewModel.search() },
+-            getManga = { viewModel.getManga(it) },
+-            onChangeSearchFilter = viewModel::setSourceFilter,
+-            onToggleResults = viewModel::toggleFilterResults,
+-            onClickSource = {
+-                navigator.push(BrowseSourceScreen(it.id, state.searchQuery))
+-            },
+-            onClickItem = { navigator.push(MangaScreen(it.id, true)) },
+-            onLongClickItem = { navigator.push(MangaScreen(it.id, true)) },
+-        )
+-    }
+-}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalNovelSearchViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalNovelSearchViewModel.kt
-index fe9397ff3078bb02face6c8a23e569d4c57ebb6d..0c5c2871e078d46b6be8920fb5f5ad37c170348b 100644
+deleted file mode 100644
+index fe9397ff3078bb02face6c8a23e569d4c57ebb6d..0000000000000000000000000000000000000000
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalNovelSearchViewModel.kt
-+++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalNovelSearchViewModel.kt
-@@ -11,7 +11,7 @@ import uy.kohesive.injekt.api.get
- class GlobalNovelSearchViewModel(
-     initialQuery: String,
-     private val sourceManager: SourceManager = Injekt.get(),
++++ /dev/null
+@@ -1,44 +0,0 @@
+-package eu.kanade.tachiyomi.ui.browse.source.globalsearch
+-
+-import androidx.lifecycle.viewmodel.CreationExtras
+-import androidx.lifecycle.viewmodel.initializer
+-import androidx.lifecycle.viewmodel.viewModelFactory
+-import eu.kanade.tachiyomi.source.Source
+-import tachiyomi.domain.source.service.SourceManager
+-import uy.kohesive.injekt.Injekt
+-import uy.kohesive.injekt.api.get
+-
+-class GlobalNovelSearchViewModel(
+-    initialQuery: String,
+-    private val sourceManager: SourceManager = Injekt.get(),
 -) : SearchViewModel(State(searchQuery = initialQuery)) {
-+) : SearchViewModel(State(searchQuery = initialQuery, sourceFilter = SourceFilter.All), sourceManager = sourceManager) {
- 
-     companion object {
-         val INITIAL_QUERY_KEY = CreationExtras.Key<String>()
-@@ -34,6 +34,8 @@ class GlobalNovelSearchViewModel(
-     override fun getEnabledSources(): List<Source> {
-         return sourceManager.getAll()
-             .filter { it is eu.kanade.tachiyomi.source.INovelSource }
-+            .filter { "${it.id}" !in disabledSources }
-+            .filter { state.value.sourceFilter != SourceFilter.PinnedOnly || "${it.id}" in pinnedSources }
-             .sortedWith(
-                 compareBy(
-                     { "${it.id}" !in pinnedSources },
-@@ -41,4 +43,11 @@ class GlobalNovelSearchViewModel(
-                 ),
-             )
-     }
-+
-+    override fun sourceSearchQuery(query: String): String = novelSearchTitle(query)
- }
-+
-+private val trailingNovelFormat = Regex("\\s*\\(\\s*(?:light\\s+|web\\s+)?novel\\s*\\)\\s*$", RegexOption.IGNORE_CASE)
-+
-+internal fun novelSearchTitle(query: String): String =
-+    query.replace(trailingNovelFormat, "").trim().ifEmpty { query.trim() }
+-
+-    companion object {
+-        val INITIAL_QUERY_KEY = CreationExtras.Key<String>()
+-
+-        val Factory = viewModelFactory {
+-            initializer {
+-                GlobalNovelSearchViewModel(
+-                    initialQuery = get(INITIAL_QUERY_KEY) ?: "",
+-                )
+-            }
+-        }
+-    }
+-
+-    init {
+-        if (initialQuery.isNotBlank()) {
+-            search()
+-        }
+-    }
+-
+-    override fun getEnabledSources(): List<Source> {
+-        return sourceManager.getAll()
+-            .filter { it is eu.kanade.tachiyomi.source.INovelSource }
+-            .sortedWith(
+-                compareBy(
+-                    { "${it.id}" !in pinnedSources },
+-                    { "${it.name.lowercase()} (${it.lang})" },
+-                ),
+-            )
+-    }
+-}
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalSearchScreen.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalSearchScreen.kt
-index a7c138d6ce4c62b0d88363a3255302a3b86330f3..0174b1b760bcb04ce0326dfc4d573a680c88b1a3 100644
+index a7c138d6ce4c62b0d88363a3255302a3b86330f3..745aa7134ae7d9879ad431f3aeb1703058d7e313 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalSearchScreen.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalSearchScreen.kt
-@@ -32,28 +32,33 @@ class GlobalSearchScreen(
+@@ -15,6 +15,7 @@ import eu.kanade.core.util.ifSourcesLoaded
+ import eu.kanade.presentation.browse.GlobalSearchScreen
+ import eu.kanade.presentation.util.Screen
+ import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
++import eu.kanade.tachiyomi.ui.browse.BrowseExtrasScreen
+ import eu.kanade.tachiyomi.ui.manga.MangaScreen
+ import tachiyomi.presentation.core.screens.LoadingScreen
+ 
+@@ -32,28 +33,33 @@ class GlobalSearchScreen(
  
          val navigator = LocalNavigator.currentOrThrow
  
@@ -128936,18 +129078,7 @@ index a7c138d6ce4c62b0d88363a3255302a3b86330f3..0174b1b760bcb04ce0326dfc4d573a68
                          } else {
                              // Backoff to result screen
                              showSingleLoadingScreen = false
-@@ -67,15 +72,27 @@ class GlobalSearchScreen(
-                 state = state,
-                 navigateUp = navigator::pop,
-                 onChangeSearchQuery = viewModel::updateSearchQuery,
--                onSearch = { viewModel.search() },
-+                onSearch = { query ->
-+                    if (extensionFilter.isNullOrEmpty() && novelSearchTitle(query) != query.trim()) {
-+                        navigator.push(GlobalNovelSearchScreen(query))
-+                    } else {
-+                        viewModel.search()
-+                    }
-+                },
+@@ -71,11 +77,15 @@ class GlobalSearchScreen(
                  getManga = { viewModel.getManga(it) },
                  onChangeSearchFilter = viewModel::setSourceFilter,
                  onToggleResults = viewModel::toggleFilterResults,
@@ -128963,17 +129094,15 @@ index a7c138d6ce4c62b0d88363a3255302a3b86330f3..0174b1b760bcb04ce0326dfc4d573a68
 -                onClickItem = { navigator.push(MangaScreen(it.id, true)) },
 -                onLongClickItem = { navigator.push(MangaScreen(it.id, true)) },
 +                onToggleSourceView = viewModel::toggleSourceResults,
-+                onSearchNovels = if (extensionFilter.isNullOrEmpty()) {
-+                    { navigator.push(GlobalNovelSearchScreen(state.searchQuery.orEmpty())) }
-+                } else null,
++                onManageNovelSources = { navigator.push(BrowseExtrasScreen(1)) },
              )
          }
      }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalSearchViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalSearchViewModel.kt
-index cfb48e51aef089483870d217ec2280d38ed88850..101468e84db5db0b6e793bea9db636f4752b4ad6 100644
+index cfb48e51aef089483870d217ec2280d38ed88850..28f7a8f0b840923693592b7ee48a76987e44bb64 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalSearchViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/GlobalSearchViewModel.kt
-@@ -1,14 +1,29 @@
+@@ -1,14 +1,36 @@
  package eu.kanade.tachiyomi.ui.browse.source.globalsearch
  
 +import androidx.lifecycle.viewModelScope
@@ -128981,6 +129110,8 @@ index cfb48e51aef089483870d217ec2280d38ed88850..101468e84db5db0b6e793bea9db636f4
  import androidx.lifecycle.viewmodel.initializer
  import androidx.lifecycle.viewmodel.viewModelFactory
  import eu.kanade.tachiyomi.source.Source
++import eu.kanade.tachiyomi.source.INovelSource
++import eu.kanade.tachiyomi.source.online.HttpSource
 +import eu.kanade.tachiyomi.source.selection.*
 +import kotlin.coroutines.coroutineContext
 +import kotlinx.coroutines.ensureActive
@@ -128999,12 +129130,17 @@ index cfb48e51aef089483870d217ec2280d38ed88850..101468e84db5db0b6e793bea9db636f4
 +    private val unifiedWorkSearch: UnifiedWorkSearch = Injekt.get(),
 +) :
 +    SearchViewModel(
-+        State(searchQuery = initialQuery, sourceFilter = SourceFilter.All, unifiedSearch = true)
++        State(
++            searchQuery = initialQuery,
++            sourceFilter = SourceFilter.All,
++            unifiedSearch = true,
++            includesNovels = initialExtensionFilter.isNullOrBlank(),
++        ),
 +    ) {
  
      companion object {
          val INITIAL_QUERY_KEY = CreationExtras.Key<String>()
-@@ -35,8 +50,132 @@ class GlobalSearchViewModel(
+@@ -35,8 +57,129 @@ class GlobalSearchViewModel(
          }
      }
  
@@ -129106,7 +129242,7 @@ index cfb48e51aef089483870d217ec2280d38ed88850..101468e84db5db0b6e793bea9db636f4
 +                // A fresh atomic transform retains pins and changes made while search was running.
 +                try {
 +                    val visibleGroup =
-+                        group?.let {
++                        group?.takeIf { it.editions.any(WorkSearchHit::isComic) }?.let {
 +                            contentFilter.snapshot().filterGroups(listOf(it)).singleOrNull()
 +                        }
 +                    if (visibleGroup != null)
@@ -129129,26 +129265,24 @@ index cfb48e51aef089483870d217ec2280d38ed88850..101468e84db5db0b6e793bea9db636f4
      override fun getEnabledSources(): List<Source> {
          return super.getEnabledSources()
 -            .filter { state.value.sourceFilter != SourceFilter.PinnedOnly || "${it.id}" in pinnedSources }
-+            .filter {
-+                it is eu.kanade.tachiyomi.source.online.HttpSource &&
-+                    it !is eu.kanade.tachiyomi.source.INovelSource
-+            }
++            .filter { it is HttpSource || it is INovelSource }
 +            .filter {
 +                state.value.sourceFilter != SourceFilter.PinnedOnly || "${it.id}" in pinnedSources
 +            }
      }
  }
 diff --git a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/SearchViewModel.kt b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/SearchViewModel.kt
-index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170216f70b1 100644
+index 03900aa9f499d20f97dec9435a1906789f2164ac..712d9d0ef51bab6a1deaf8c82feaaf75a8019aff 100644
 --- a/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/SearchViewModel.kt
 +++ b/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/SearchViewModel.kt
-@@ -5,18 +5,31 @@ import androidx.compose.runtime.Immutable
+@@ -5,18 +5,34 @@ import androidx.compose.runtime.Immutable
  import androidx.compose.runtime.produceState
  import androidx.lifecycle.viewModelScope
  import eu.kanade.domain.source.service.SourcePreferences
 +import eu.kanade.tachiyomi.data.diagnostics.AdvancedDiagnostics
  import eu.kanade.tachiyomi.extension.ExtensionManager
  import eu.kanade.tachiyomi.source.Source
++import eu.kanade.tachiyomi.source.INovelSource
 +import eu.kanade.tachiyomi.source.selection.WorkSearchGroup
 +import eu.kanade.tachiyomi.source.selection.WorkSearchGrouping
 +import eu.kanade.tachiyomi.source.selection.WorkSearchHit
@@ -129164,12 +129298,14 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.flow.asFlow
  import kotlinx.coroutines.flow.collectLatest
++import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.drop
  import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flatMapMerge
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.merge
++import kotlinx.coroutines.flow.map
  import kotlinx.coroutines.flow.update
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
@@ -129178,7 +129314,7 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
  import mihon.core.viewmodel.StateViewModel
  import mihon.domain.manga.model.toDomainManga
  import tachiyomi.core.common.preference.toggle
-@@ -27,23 +40,26 @@ import tachiyomi.domain.manga.model.Manga
+@@ -27,23 +43,27 @@ import tachiyomi.domain.manga.model.Manga
  import tachiyomi.domain.source.service.SourceManager
  import uy.kohesive.injekt.Injekt
  import uy.kohesive.injekt.api.get
@@ -129202,6 +129338,7 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
 +        get() = sourceManager
 +
      private var searchJob: Job? = null
++    private val includeNovelSources = initialState.includesNovels
  
      private val enabledLanguages = sourcePreferences.enabledLanguages.get()
 -    private val disabledSources = sourcePreferences.disabledSources.get()
@@ -129209,7 +129346,24 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
      protected val pinnedSources = sourcePreferences.pinnedSources.get()
  
      private var lastQuery: String? = null
-@@ -65,28 +81,47 @@ abstract class SearchViewModel(
+@@ -60,33 +80,66 @@ abstract class SearchViewModel(
+     }
+ 
+     init {
++        if (includeNovelSources) {
++            viewModelScope.launch {
++                sourceManager.sources
++                    .map { sources -> sources.filterIsInstance<INovelSource>().map { it.id }.toSet() }
++                    .distinctUntilChanged()
++                    .drop(1)
++                    .collectLatest {
++                        searchJob?.cancel()
++                        search()
++                    }
++            }
++        }
+         viewModelScope.launch {
+             preferences.globalSearchFilterState.changes().collectLatest { state ->
                  mutableState.update { it.copy(onlyShowHasResults = state) }
              }
          }
@@ -129250,10 +129404,14 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
  
      open fun getEnabledSources(): List<Source> {
 -        return sourceManager.getAll()
+-            .filter { it !is eu.kanade.tachiyomi.source.INovelSource }
+-            .filter { it.lang in enabledLanguages && "${it.id}" !in disabledSources }
 +        return sourceManager
 +            .getAll()
-             .filter { it !is eu.kanade.tachiyomi.source.INovelSource }
-             .filter { it.lang in enabledLanguages && "${it.id}" !in disabledSources }
++            .filter { source ->
++                "${source.id}" !in disabledSources &&
++                    if (source is INovelSource) includeNovelSources else source.lang in enabledLanguages
++            }
              .sortedWith(
                  compareBy(
                      { "${it.id}" !in pinnedSources },
@@ -129263,7 +129421,7 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
              )
      }
  
-@@ -117,6 +152,7 @@ abstract class SearchViewModel(
+@@ -117,6 +170,7 @@ abstract class SearchViewModel(
          preferences.globalSearchFilterState.toggle()
      }
  
@@ -129271,7 +129429,7 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
      fun search() {
          val query = state.value.searchQuery
          val sourceFilter = state.value.sourceFilter
-@@ -124,71 +160,152 @@ abstract class SearchViewModel(
+@@ -124,71 +178,150 @@ abstract class SearchViewModel(
          if (query.isNullOrBlank()) return
  
          val sameQuery = this.lastQuery == query
@@ -129371,7 +129529,7 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
 +                                try {
 +                                    val page =
 +                                        withTimeoutOrNull(30_000L) {
-+                                            source.getSearchManga(1, sourceSearchQuery(query), source.getFilterList())
++                                            source.getSearchManga(1, queryForSource(query, source), source.getFilterList())
 +                                        } ?: throw SocketTimeoutException("Source search timed out")
 +
 +                                    val visibility = contentFilter.snapshot()
@@ -129438,8 +129596,6 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
 +    protected open suspend fun refineResults(query: String, items: Map<Source, SearchItemResult>) =
 +        Unit
 +
-+    protected open fun sourceSearchQuery(query: String): String = query
-+
      private fun updateItems(items: Map<Source, SearchItemResult>) {
 -        mutableState.update {
 -            it.copy(
@@ -129468,12 +129624,13 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
      }
  
      fun setMigrateDialog(currentId: Long, target: Manga) {
-@@ -210,8 +327,17 @@ abstract class SearchViewModel(
+@@ -210,8 +343,18 @@ abstract class SearchViewModel(
          val onlyShowHasResults: Boolean = false,
          val items: Map<Source, SearchItemResult> = mapOf(),
          val dialog: Dialog? = null,
 +        val hasSearched: Boolean = false,
 +        val unifiedSearch: Boolean = false,
++        val includesNovels: Boolean = false,
 +        val showSourceResults: Boolean = false,
 +        val resolvingWorks: Boolean = false,
 +        val workResults: List<WorkSearchGroup>? = null,
@@ -129486,21 +129643,42 @@ index 03900aa9f499d20f97dec9435a1906789f2164ac..02054747d427a94159159436b2154170
          val total: Int = items.size
          val filteredItems = items.filter { (_, result) -> result.isVisible(onlyShowHasResults) }
      }
-@@ -221,6 +347,13 @@ abstract class SearchViewModel(
+@@ -221,6 +364,34 @@ abstract class SearchViewModel(
      }
  }
  
 +internal fun Map<Source, SearchItemResult>.toWorkSearchHits(): List<WorkSearchHit> =
 +    flatMap { (source, result) ->
 +        (result as? SearchItemResult.Success)?.result.orEmpty().map {
-+            WorkSearchHit(it, source.name, source.lang)
++            WorkSearchHit(it, source.name, source.lang, isComic = source !is INovelSource)
 +        }
 +    }
++
++private val trailingNovelFormat = Regex("\\s*\\(\\s*(?:light\\s+|web\\s+)?novel\\s*\\)\\s*$", RegexOption.IGNORE_CASE)
++private const val TBATE_EN = "The Beginning After the End"
++private const val TBATE_PT_BR = "O Começo Depois do Fim"
++
++internal fun novelSearchTitle(query: String): String =
++    query.replace(trailingNovelFormat, "").trim().ifEmpty { query.trim() }
++
++internal fun queryForSource(query: String, source: Source): String {
++    if (source !is INovelSource) return query
++    val title = novelSearchTitle(query)
++    val normalizedTitle = tachiyomi.domain.manga.model.WorkIdentityText.title(title)
++    val language = tachiyomi.domain.manga.model.WorkIdentityText.title(source.lang)
++    return if (normalizedTitle == "the beginning after the end" && (language.startsWith("pt") || language == "portugues")) {
++        TBATE_PT_BR
++    } else if (normalizedTitle == "o comeco depois do fim" && (language == "en" || language == "english")) {
++        TBATE_EN
++    } else {
++        title
++    }
++}
 +
  enum class SourceFilter {
      All,
      PinnedOnly,
-@@ -229,13 +362,9 @@ enum class SourceFilter {
+@@ -229,13 +400,9 @@ enum class SourceFilter {
  sealed interface SearchItemResult {
      data object Loading : SearchItemResult
  
@@ -195072,14 +195250,15 @@ index 0000000000000000000000000000000000000000..d8d7e811fe51a9799ae78ba7f69745fb
 +}
 diff --git a/app/src/test/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/AdultSearchViewModelTest.kt b/app/src/test/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/AdultSearchViewModelTest.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..62a66331c6fefd674a798e6b187180da50c8e8df
+index 0000000000000000000000000000000000000000..3d8bba5a94460507318ee09991c94d0c757a962c
 --- /dev/null
 +++ b/app/src/test/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/AdultSearchViewModelTest.kt
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,330 @@
 +package eu.kanade.tachiyomi.ui.browse.source.globalsearch
 +
 +import androidx.lifecycle.ViewModelStore
 +import eu.kanade.domain.source.service.SourcePreferences
++import eu.kanade.tachiyomi.source.INovelSource
 +import eu.kanade.tachiyomi.source.Source
 +import eu.kanade.tachiyomi.source.model.FilterList
 +import eu.kanade.tachiyomi.source.model.MangasPage
@@ -195124,16 +195303,17 @@ index 0000000000000000000000000000000000000000..62a66331c6fefd674a798e6b187180da
 +        unmockkAll()
 +    }
 +
-+    private class Provider(
++    private open class Provider(
 +        override val id: Long,
 +        private val rows: List<SManga>,
 +        private val gate: CompletableDeferred<Unit>? = null,
++        override val lang: String = "en",
 +    ) : HttpSource() {
 +        override val baseUrl = "https://example.invalid"
 +        override val name = "Provider"
-+        override val lang = "en"
 +        override val supportsLatest = false
 +        val calls = AtomicInteger()
++        val queries = ConcurrentLinkedQueue<String>()
 +        val started = CompletableDeferred<Unit>()
 +
 +        override suspend fun getSearchManga(
@@ -195142,11 +195322,15 @@ index 0000000000000000000000000000000000000000..62a66331c6fefd674a798e6b187180da
 +            filters: FilterList,
 +        ): MangasPage {
 +            calls.incrementAndGet()
++            queries.add(query)
 +            started.complete(Unit)
 +            gate?.await()
 +            return MangasPage(rows, false)
 +        }
 +    }
++
++    private class NovelProvider(id: Long, rows: List<SManga>) :
++        Provider(id, rows, lang = "Português"), INovelSource
 +
 +    private class Manager(private val entries: List<Provider>, initialized: Boolean = true) :
 +        SourceManager {
@@ -195170,12 +195354,15 @@ index 0000000000000000000000000000000000000000..62a66331c6fefd674a798e6b187180da
 +        normalizer: NetworkToLocalManga,
 +        filter: AdultContentFilter,
 +        unifiedSearch: Boolean = false,
++        includesNovels: Boolean = false,
++        query: String = "star",
 +    ) :
 +        SearchViewModel(
 +            State(
-+                searchQuery = "star",
++                searchQuery = query,
 +                sourceFilter = SourceFilter.All,
 +                unifiedSearch = unifiedSearch,
++                includesNovels = includesNovels,
 +            ),
 +            sourcePreferences = prefs,
 +            sourceManager = manager,
@@ -195241,6 +195428,29 @@ index 0000000000000000000000000000000000000000..62a66331c6fefd674a798e6b187180da
 +        assertEquals("The Beginning After the End", novelSearchTitle("The Beginning After the End (novel)"))
 +        assertEquals("The Beginning After the End", novelSearchTitle("The Beginning After the End (Light Novel)"))
 +        assertEquals("The Star (Remake)", novelSearchTitle("The Star (Remake)"))
++    }
++
++    @Test
++    fun `one search queries comics and also finds the Portuguese novel as a separate result`() = runBlocking {
++        val title = "O Começo Depois do Fim"
++        val comic = Provider(1, listOf(row("/comic", "Action").apply { this.title = title }))
++        val novel = NovelProvider(2, listOf(row("/novel", "Fantasy").apply { this.title = title }))
++        val normalizer = mockk<NetworkToLocalManga>()
++        coEvery { normalizer(any<List<Manga>>()) } coAnswers { firstArg<List<Manga>>() }
++        val model = Model(
++            prefs(), Manager(listOf(comic, novel)), normalizer, AdultContentFilter(),
++            unifiedSearch = true, includesNovels = true, query = "The Beginning After the End",
++        )
++        store.put("search", model)
++
++        model.search()
++        val ready = withTimeout(10_000) {
++            model.state.first { it.hasSearched && !it.resolvingWorks && it.visibleWorks.size == 2 }
++        }
++        assertEquals(listOf("The Beginning After the End"), comic.queries.toList())
++        assertEquals(listOf(title), novel.queries.toList())
++        assertEquals("/novel", ready.visibleWorks.single { !it.editions.single().isComic }.representative.url)
++        assertEquals("/comic", ready.visibleWorks.single { it.editions.single().isComic }.representative.url)
 +    }
 +
 +    @Test
@@ -210710,7 +210920,7 @@ index 9839272b6790a8ad3a7cc253e641b0b981689daa..0ac8bddbec18db9ce4056dce6fe59ad4
 \ No newline at end of file
 +voyager = ["voyager-navigator", "voyager-tabNavigator", "voyager-transitions"]
 diff --git a/i18n-at/src/commonMain/moko-resources/base/strings.xml b/i18n-at/src/commonMain/moko-resources/base/strings.xml
-index aab8cdd4cca8c167df83dad14f137c394cfa7217..b2b30095953947815e4de360ca00718454281869 100644
+index aab8cdd4cca8c167df83dad14f137c394cfa7217..7755759b5bef395ce3fbbc0168e1467c119eee98 100644
 --- a/i18n-at/src/commonMain/moko-resources/base/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/base/strings.xml
 @@ -10,7 +10,7 @@
@@ -210722,7 +210932,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..b2b30095953947815e4de360ca007184
      <string name="pref_group_setup">Translation Setup</string>
      <string name="pref_translate_from">Translate From</string>
      <string name="pref_translate_to">Translate To</string>
-@@ -54,4 +54,548 @@
+@@ -54,4 +54,551 @@
      <string name="translation_notification_text_progress">Translating the text from %1$d pages</string>
      <string name="translation_notification_chapter_progress">Chapter %1$d of %2$d</string>
      <string name="translation_notification_error">Could not finish the translation</string>
@@ -211087,6 +211297,9 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..b2b30095953947815e4de360ca007184
 +    <string name="browse_active_extensions">Extension sources</string>
 +    <string name="browse_novels">Light novels</string>
 +    <string name="polaris_novel_search_no_sources">No novel sources match this filter. Select All or check your novel extensions in Browse.</string>
++    <string name="polaris_manage_novel_sources">Novel extensions</string>
++    <string name="polaris_add_novel_repository">Add LNReader repository</string>
++    <string name="polaris_novel_search_result">%1$s · Novel</string>
 +    <string name="preparation_default_filters">English and Portuguese · Adult sources hidden</string>
 +    <string name="browse_manage_sources">Manage sources</string>
 +    <string name="discovery_title">Discover</string>
@@ -211272,7 +211485,7 @@ index aab8cdd4cca8c167df83dad14f137c394cfa7217..b2b30095953947815e4de360ca007184
 +    <string name="polaris_support_code">View the source code</string>
  </resources>
 diff --git a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
-index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..fbcddef0e235142a3a0e729cae88d08d9fecedb4 100644
+index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..651e1cbf51956e1b72a39cdf50b9652dfa6a97b3 100644
 --- a/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 +++ b/i18n-at/src/commonMain/moko-resources/pt-rBR/strings.xml
 @@ -10,7 +10,7 @@
@@ -211284,7 +211497,7 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..fbcddef0e235142a3a0e729cae88d08d
      <string name="pref_group_setup">Configuração da tradução</string>
      <string name="pref_translate_from">Traduzir de</string>
      <string name="pref_translate_to">Traduzir para</string>
-@@ -54,4 +54,548 @@
+@@ -54,4 +54,551 @@
      <string name="translation_notification_text_progress">Traduzindo os textos de %1$d páginas</string>
      <string name="translation_notification_chapter_progress">Capítulo %1$d de %2$d</string>
      <string name="translation_notification_error">Não foi possível concluir a tradução</string>
@@ -211649,6 +211862,9 @@ index 3a4b6eb77ad281ac10174a0804fb342b73a2dc77..fbcddef0e235142a3a0e729cae88d08d
 +    <string name="browse_active_extensions">Fontes de extensões</string>
 +    <string name="browse_novels">Light novels</string>
 +    <string name="polaris_novel_search_no_sources">Nenhuma fonte de novels corresponde ao filtro. Selecione Todas ou confira as extensões de novels em Navegar.</string>
++    <string name="polaris_manage_novel_sources">Extensões de novels</string>
++    <string name="polaris_add_novel_repository">Adicionar repositório LNReader</string>
++    <string name="polaris_novel_search_result">%1$s · Novel</string>
 +    <string name="preparation_default_filters">Português e inglês · Fontes adultas ocultas</string>
 +    <string name="browse_manage_sources">Gerenciar fontes</string>
 +    <string name="discovery_title">Descobrir</string>
