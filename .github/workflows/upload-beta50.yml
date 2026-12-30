@@ -1,0 +1,23 @@
+name: Upload verified beta.50 assets
+on:
+  push:
+    branches: [transport/beta50-apk]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify and upload reviewed assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cat polaris-apk.part-* > Polaris-0.1.0-beta.50-universal.apk
+          sha256sum -c SHA256SUMS.txt
+          test "$(gh release view v0.1.0-beta.50 --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = true
+          gh release upload v0.1.0-beta.50 Polaris-0.1.0-beta.50-universal.apk manifest.json SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
