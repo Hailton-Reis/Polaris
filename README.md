@@ -8,13 +8,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Hailton-Reis/Polaris/releases/tag/v0.1.0-beta.49"><strong>Baixar beta.49 →</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Hailton-Reis/Polaris/releases/tag/v0.1.0-beta.50"><strong>Baixar beta.50 →</strong></a> &nbsp; · &nbsp;
   <a href="docs/COMECE_AQUI.md"><strong>Comece aqui</strong></a> &nbsp; · &nbsp;
   <a href="CHANGELOG.md"><strong>Versões e novidades</strong></a> &nbsp; · &nbsp;
   <a href="docs/ARMAZENAMENTO.md"><strong>Armazenamento</strong></a>
 </p>
 
-**Beta pública atual · [0.1.0-beta.49](https://github.com/Hailton-Reis/Polaris/releases/tag/v0.1.0-beta.49)** · Android 8 ou superior, APK universal ARM32 e ARM64.
+**Beta pública atual · [0.1.0-beta.50](https://github.com/Hailton-Reis/Polaris/releases/tag/v0.1.0-beta.50)** · Android 8 ou superior, APK universal ARM32 e ARM64.
 
 <table>
   <tr>
@@ -56,7 +56,7 @@ O candidato consulta as Releases do **Polaris** ao abrir o aplicativo, com limit
 
 **Receber atualizações experimentais** começa desativado. Ative para encontrar betas e outras prévias publicadas; desligar não rebaixa a instalação. Baixar e instalar continuam sendo escolhas suas.
 
-[Baixe o APK universal da beta.49](https://github.com/Hailton-Reis/Polaris/releases/download/v0.1.0-beta.49/Polaris-0.1.0-beta.49-universal.apk) ou atualize no Polaris em **Sobre → Verificar atualizações**, com o canal experimental ativo. A beta.49 mantém o identificador e a assinatura da beta.48.
+[Baixe o APK universal da beta.50](https://github.com/Hailton-Reis/Polaris/releases/download/v0.1.0-beta.50/Polaris-0.1.0-beta.50-universal.apk) ou atualize no Polaris em **Sobre → Verificar atualizações**, com o canal experimental ativo. A beta.50 mantém o identificador e a assinatura da beta.49.
 
 ## Prepare as fontes pelo aplicativo
 
@@ -124,14 +124,13 @@ O painel **Dados e armazenamento → Armazenamento do Polaris** ajuda a separar 
 
 **A revisão de armazenamento continua prioritária.** A meta de cache é parcial e a importação pode duplicar documentos. O pico de espaço, as falhas com armazenamento cheio e o consumo total precisam ser verificados nos aparelhos. [Leia a análise crítica e as próximas verificações →](docs/ARMAZENAMENTO.md)
 
-## O que mudou na beta.49
+## O que mudou na beta.50
 
-- Obras com capítulos salvos podem mostrar a lista enquanto as extensões carregam. A lista também reaproveita consultas de capítulos e traduções.
-- O leitor faz menos consultas ao localizar downloads e identifica imagens em uma passagem pelos arquivos compactados. Tradução e capas locais reaproveitam a mesma varredura.
-- O leitor libera arquivos quando a abertura é cancelada, descarta resultados que chegam depois do fechamento e respeita os limites de leituras parciais.
-- Se a tradução salva falhar ao carregar, o Polaris preserva o arquivo e tenta abrir as páginas originais.
+- A busca principal pesquisa quadrinhos e novels, com o filtro de conteúdo adulto aplicado aos dois formatos.
+- A busca de *The Beginning After the End* consulta fontes de novels em português pelo título *O Começo Depois do Fim*.
+- Quando nenhuma fonte de novels está disponível, a busca oferece acesso às extensões e à configuração do catálogo LNReader.
 
-A validação do travamento e dos tempos de abertura no Galaxy A12 segue pendente. [Notas e arquivos da beta.49](https://github.com/Hailton-Reis/Polaris/releases/tag/v0.1.0-beta.49).
+A validação em aparelhos continua pendente. [Notas e arquivos da beta.50](https://github.com/Hailton-Reis/Polaris/releases/tag/v0.1.0-beta.50).
 
 O resultado em inglês foi confirmado pelo mantenedor em um candidato anterior. Japonês, chinês simplificado/tradicional e coreano continuam com validação de OCR e tradução nas imagens pendente, incluindo japonês vertical. A automação global desses idiomas é opcional neste estágio; PaddleOCR permanece apenas em inglês.
 
